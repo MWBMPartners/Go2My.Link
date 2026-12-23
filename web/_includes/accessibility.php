@@ -40,11 +40,27 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 👁️ Screen Reader Only (Visually Hidden)
@@ -88,6 +104,85 @@ function srHeading(string $text, int $level = 2): string
     return '<h' . $level . ' class="visually-hidden">'
         . htmlspecialchars($text, ENT_QUOTES, 'UTF-8')
         . '</h' . $level . '>';
+}
+
+/**
+ * The words "(opens in a new tab)" for screen-reader users, as a visually
+ * hidden span.
+ *
+ * A link with target="_blank" opens a new tab. Sighted users can often tell
+ * from the page; a screen-reader user cannot, and is surprised when the Back
+ * button then does nothing (#287). Put this inside the link, straight after
+ * the link text, so the words become part of the link's name.
+ *
+ * The text is translated (key common.opens_new_tab). On a database that has
+ * not had that seed loaded yet, __() hands back the key itself, so the English
+ * is used instead, the same way skipToContent() does it.
+ *
+ * A link whose text is filled in later by JavaScript cannot hold the span
+ * inside it (the script would overwrite it). For that case pass an id, print
+ * the span beside the link, and point the link's aria-describedby at the id.
+ *
+ * @param  string $id  Optional id for the span (default: none)
+ * @return string      HTML span element with visually-hidden class
+ *
+ * Usage example:
+ *   echo '<a href="..." target="_blank" rel="noopener noreferrer">Docs' . newTabNotice() . '</a>';
+ */
+function newTabNotice(string $id = ''): string
+{
+    if (function_exists('__')) {
+        $notice = __('common.opens_new_tab');
+    } else {
+        $notice = '(opens in a new tab)';
+    }
+
+    // A missing translation comes back as its key, so use the English words instead.
+    if ($notice === 'common.opens_new_tab') {
+        $notice = '(opens in a new tab)';
+    }
+
+    // The optional id attribute for the notice, empty when no id was asked for.
+    $idAttribute = '';
+    if ($id !== '') {
+        $idAttribute = ' id="' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '"';
+    }
+
+    return '<span' . $idAttribute . ' class="visually-hidden"> '
+        . htmlspecialchars($notice, ENT_QUOTES, 'UTF-8')
+        . '</span>';
+}
+
+/**
+ * Add the "(opens in a new tab)" words to every target="_blank" link inside a
+ * piece of ready-made HTML, such as a translated sentence that contains a link.
+ *
+ * Only links written with target="_blank" (double quotes) are changed; every
+ * other part of the HTML is returned exactly as it was. The text is trusted
+ * HTML from the translation table, the same as when it is printed directly.
+ *
+ * @param  string $html  HTML that may contain target="_blank" links
+ * @return string        The same HTML with the notice added inside each such link
+ */
+function newTabNoticeInLinks(string $html): string
+{
+    $notice = newTabNotice();
+
+    // Add the notice inside each new-tab link.
+    $result = preg_replace_callback(
+        '~(<a\b[^>]*\btarget="_blank"[^>]*>)(.*?)(</a>)~is',
+        function (array $matches) use ($notice): string {
+            return $matches[1] . $matches[2] . $notice . $matches[3];
+        },
+        $html
+    );
+
+    // If the pattern failed, hand back the HTML unchanged.
+    if ($result === null) {
+        return $html;
+    }
+
+    return $result;
 }
 
 // ============================================================================
@@ -195,41 +290,144 @@ function skipToContent(string $targetID = 'main-content', ?string $text = null):
  */
 function formField(array $options): string
 {
-    $id          = $options['id'] ?? 'field-' . uniqid();
-    $name        = $options['name'] ?? $id;
-    $label       = $options['label'] ?? '';
-    $type        = $options['type'] ?? 'text';
-    $value       = $options['value'] ?? '';
-    $placeholder = $options['placeholder'] ?? '';
-    $required    = $options['required'] ?? false;
-    $helpText    = $options['helpText'] ?? '';
-    $error       = $options['error'] ?? '';
-    $autocomplete = $options['autocomplete'] ?? '';
-    $extraClass  = $options['class'] ?? '';
+    // Read the input id, with a default when the caller gave none.
+    if (isset($options['id'])) // The caller gave a value.
+    {
+        $id = $options['id']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $id = 'field-' . uniqid(); // Use the default.
+    }
 
+    // Read the input name, with a default when the caller gave none.
+    if (isset($options['name'])) // The caller gave a value.
+    {
+        $name = $options['name']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $name = $id; // Use the default.
+    }
+
+    // Read the label text, with a default when the caller gave none.
+    if (isset($options['label'])) // The caller gave a value.
+    {
+        $label = $options['label']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $label = ''; // Use the default.
+    }
+
+    // Read the input type, with a default when the caller gave none.
+    if (isset($options['type'])) // The caller gave a value.
+    {
+        $type = $options['type']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $type = 'text'; // Use the default.
+    }
+
+    // Read the current value, with a default when the caller gave none.
+    if (isset($options['value'])) // The caller gave a value.
+    {
+        $value = $options['value']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $value = ''; // Use the default.
+    }
+
+    // Read the placeholder text, with a default when the caller gave none.
+    if (isset($options['placeholder'])) // The caller gave a value.
+    {
+        $placeholder = $options['placeholder']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $placeholder = ''; // Use the default.
+    }
+
+    // Read whether the field is required, with a default when the caller gave none.
+    if (isset($options['required'])) // The caller gave a value.
+    {
+        $required = $options['required']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $required = false; // Use the default.
+    }
+
+    // Read the help text, with a default when the caller gave none.
+    if (isset($options['helpText'])) // The caller gave a value.
+    {
+        $helpText = $options['helpText']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $helpText = ''; // Use the default.
+    }
+
+    // Read the error message, with a default when the caller gave none.
+    if (isset($options['error'])) // The caller gave a value.
+    {
+        $error = $options['error']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $error = ''; // Use the default.
+    }
+
+    // Read the autocomplete value, with a default when the caller gave none.
+    if (isset($options['autocomplete'])) // The caller gave a value.
+    {
+        $autocomplete = $options['autocomplete']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $autocomplete = ''; // Use the default.
+    }
+
+    // Read the extra CSS classes, with a default when the caller gave none.
+    if (isset($options['class'])) // The caller gave a value.
+    {
+        $extraClass = $options['class']; // Use it.
+    }
+    else // Not given, or given as null.
+    {
+        $extraClass = ''; // Use the default.
+    }
+
+    // Make the values safe to print inside HTML attributes and text.
     $safeId          = htmlspecialchars($id, ENT_QUOTES, 'UTF-8');
     $safeName        = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
     $safeLabel       = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
     $safeValue       = htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
     $safePlaceholder = htmlspecialchars($placeholder, ENT_QUOTES, 'UTF-8');
 
+    // Open the wrapper for the label, input and messages.
     $html = '<div class="mb-3">';
 
     // Label (always visible, always associated via for/id)
     $html .= '<label for="' . $safeId . '" class="form-label">';
     $html .= $safeLabel;
 
+    // Mark a required field with a star for sighted users and the word "required" for screen readers.
     if ($required)
     {
         $html .= ' <span class="text-danger" aria-hidden="true">*</span>';
         $html .= srOnly('(required)');
     }
 
+    // Close the label.
     $html .= '</label>';
 
     // Input/textarea field
     $inputClass = 'form-control ' . trim($extraClass);
 
+    // An invalid field gets the invalid style.
     if ($error !== '')
     {
         $inputClass .= ' is-invalid';
@@ -240,16 +438,26 @@ function formField(array $options): string
         . ' id="' . $safeId . '"'
         . ' name="' . $safeName . '"';
 
+    // Print the placeholder only when one was given.
     if ($safePlaceholder !== '')
     {
         $sharedAttrs .= ' placeholder="' . $safePlaceholder . '"';
     }
 
+    // Tell the browser and assistive technology that the field is required.
     if ($required)
     {
         $sharedAttrs .= ' required aria-required="true"';
     }
 
+    // An optional limit on how many characters can be typed (#352):
+    // https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/maxlength
+    if (isset($options['maxlength'])) // A limit was given.
+    {
+        $sharedAttrs .= ' maxlength="' . (int) $options['maxlength'] . '"'; // A whole number only.
+    }
+
+    // Print the autocomplete hint only when one was given.
     if ($autocomplete !== '')
     {
         $sharedAttrs .= ' autocomplete="' . htmlspecialchars($autocomplete, ENT_QUOTES, 'UTF-8') . '"';
@@ -258,17 +466,24 @@ function formField(array $options): string
     // Link input to help text and error message via aria-describedby
     $describedBy = [];
 
+    // The help text is described to assistive technology by its id.
     if ($helpText !== '')
     {
         $describedBy[] = $safeId . '-help';
     }
 
+    // The error message is described too, and the field is marked invalid.
     if ($error !== '')
     {
         $describedBy[] = $safeId . '-error';
         $sharedAttrs .= ' aria-invalid="true"';
+
+        // Move the keyboard to the problem. Where several fields have errors
+        // the browser focuses the first one on the page (#293).
+        $sharedAttrs .= ' autofocus';
     }
 
+    // Point the field at the messages that describe it.
     if (!empty($describedBy))
     {
         $sharedAttrs .= ' aria-describedby="' . implode(' ', $describedBy) . '"';
@@ -277,7 +492,17 @@ function formField(array $options): string
     // Render textarea or input based on type
     if ($type === 'textarea')
     {
-        $rows = (int) ($options['rows'] ?? 3);
+        // The number of rows, 3 when none was given.
+        if (isset($options['rows'])) // The caller gave a row count.
+        {
+            $rows = (int) $options['rows']; // Make it a whole number.
+        }
+        else // Not given, or given as null.
+        {
+            $rows = 3; // The default row count.
+        }
+
+        // The textarea, with its rows and its value inside.
         $html .= '<textarea' . $sharedAttrs . ' rows="' . $rows . '">';
         $html .= $safeValue;
         $html .= '</textarea>';
@@ -305,6 +530,7 @@ function formField(array $options): string
         $html .= '</div>';
     }
 
+    // Close the wrapper.
     $html .= '</div>';
 
     return $html;
@@ -329,16 +555,20 @@ function accessibleAlert(string $message, string $type = 'info', bool $dismissib
         $safeType = 'info';
     }
 
+    // Start with the alert's base class.
     $classes = 'alert alert-' . $safeType;
 
+    // A dismissible alert also gets the classes that let it fade and close.
     if ($dismissible)
     {
         $classes .= ' alert-dismissible fade show';
     }
 
+    // Open the alert and put the message inside it.
     $html = '<div class="' . $classes . '" role="alert">';
     $html .= $safeMessage;
 
+    // A dismissible alert gets a close button with a label.
     if ($dismissible)
     {
         if (function_exists('_e')) {
@@ -350,6 +580,7 @@ function accessibleAlert(string $message, string $type = 'info', bool $dismissib
         $html .= ' aria-label="' . $closeLabel . '"></button>';
     }
 
+    // Close the alert.
     $html .= '</div>';
 
     return $html;

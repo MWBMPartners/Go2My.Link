@@ -65,62 +65,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlLinkspageTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlLinkspageTestHost === false || $g2mlLinkspageTestHost === '')
     {
         $g2mlLinkspageTestHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlLinkspageTestHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlLinkspageTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlLinkspageTestPortRaw === false || $g2mlLinkspageTestPortRaw === '')
     {
         $g2mlLinkspageTestPortRaw = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlLinkspageTestPortRaw);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlLinkspageTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlLinkspageTestUser === false || $g2mlLinkspageTestUser === '')
     {
         $g2mlLinkspageTestUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlLinkspageTestUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlLinkspageTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlLinkspageTestPass === false)
     {
         $g2mlLinkspageTestPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlLinkspageTestPass);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlLinkspageTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlLinkspageTestName === false || $g2mlLinkspageTestName === '')
     {
         $g2mlLinkspageTestName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlLinkspageTestName);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -158,6 +173,7 @@ function g2ml_linkspage_test_insert_template(mysqli $db, string $templateSlug): 
 {
     $templateName = 'LinksPage Test Template';
 
+    // Write the template's HTML with placeholders for each part of the page.
     $templateHTML = '<div class="lp-test">'
         . '<img class="lp-avatar" src="{{avatar}}" alt="{{name}}">'
         . '<h1 class="lp-name">{{name}}</h1>'
@@ -166,8 +182,10 @@ function g2ml_linkspage_test_insert_template(mysqli $db, string $templateSlug): 
         . '<div class="lp-social">{{social}}</div>'
         . '</div>';
 
+    // Write the template's style rules with colour placeholders.
     $templateCSS = '.lp-test { background: {{background}}; } .lp-test .lp-accent { color: {{theme}}; }';
 
+    // Prepare the insert of the test template, updating it if it already exists.
     $statement = mysqli_prepare(
         $db,
         'INSERT INTO `tblLinksPageTemplates`
@@ -180,15 +198,19 @@ function g2ml_linkspage_test_insert_template(mysqli $db, string $templateSlug): 
             `isActive`     = 1'
     );
 
+    // Stop with an error when the insert could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (tblLinksPageTemplates insert) failed: ' . mysqli_error($db));
     }
 
+    // Attach the template values to the statement.
     mysqli_stmt_bind_param($statement, 'ssss', $templateSlug, $templateName, $templateHTML, $templateCSS);
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -196,6 +218,7 @@ function g2ml_linkspage_test_insert_template(mysqli $db, string $templateSlug): 
         throw new RuntimeException('Insert (tblLinksPageTemplates) failed: ' . $error);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 
     // ON DUPLICATE KEY UPDATE does not reliably report insert_id on every
@@ -207,6 +230,7 @@ function g2ml_linkspage_test_insert_template(mysqli $db, string $templateSlug): 
     $row    = mysqli_fetch_assoc($result);
     mysqli_stmt_close($selectStatement);
 
+    // Stop with an error when the template number could not be read back.
     if (!is_array($row) || !isset($row['templateUID']))
     {
         throw new RuntimeException('Could not read back templateUID for slug: ' . $templateSlug);
@@ -272,11 +296,13 @@ function g2ml_linkspage_test_insert_page(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
 
+    // Stop with an error when the page insert could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (tblLinksPages insert) failed: ' . mysqli_error($db));
     }
 
+    // Attach the page values to the statement.
     mysqli_stmt_bind_param(
         $statement,
         'sssisssisii',
@@ -293,8 +319,10 @@ function g2ml_linkspage_test_insert_page(
         $isActive
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -302,6 +330,7 @@ function g2ml_linkspage_test_insert_page(
         throw new RuntimeException('Insert (tblLinksPages) failed: ' . $error);
     }
 
+    // Take the new page's number and close the statement.
     $pageUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -336,15 +365,19 @@ function g2ml_linkspage_test_insert_item(
          VALUES (?, ?, ?, ?, ?, ?)'
     );
 
+    // Stop with an error when the item insert could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (tblLinksPageItems insert) failed: ' . mysqli_error($db));
     }
 
+    // Attach the item values to the statement.
     mysqli_stmt_bind_param($statement, 'isssii', $pageUID, $itemTitle, $itemURL, $itemDescription, $sortOrder, $isActive);
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -352,6 +385,7 @@ function g2ml_linkspage_test_insert_item(
         throw new RuntimeException('Insert (tblLinksPageItems) failed: ' . $error);
     }
 
+    // Take the new item's number and close the statement.
     $itemUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -367,11 +401,13 @@ $g2mlLinkspageTemplateUID = g2ml_linkspage_test_insert_template($db, 'linkspage-
 // ✅ Happy path — published page + items + a system template renders correctly
 // ============================================================================
 
+// Test: linkspageRender: a published page renders substituted name/bio/links, ordered by sortOrder
 test('linkspageRender: a published page renders substituted name/bio/links, ordered by sortOrder', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-happy-path';
     g2ml_linkspage_test_delete_page($db, $slug);
 
+    // Add a published page with a name and bio.
     $pageUID = g2ml_linkspage_test_insert_page(
         $db,
         $slug,
@@ -384,15 +420,19 @@ test('linkspageRender: a published page renders substituted name/bio/links, orde
     g2ml_linkspage_test_insert_item($db, $pageUID, 'Second Link', 'https://example.com/second', null, 2);
     g2ml_linkspage_test_insert_item($db, $pageUID, 'First Link', 'https://example.com/first', 'A short description', 1);
 
+    // Resolve the page by its slug.
     $model = g2ml_resolveLinksPage($slug);
 
+    // Check the page resolved with both active items, in sort order.
     assert_true(is_array($model), 'A published page with a valid system template must resolve');
     assert_same(2, count($model['items']), 'Both active items must be returned');
     assert_same('First Link', $model['items'][0]['itemTitle'], 'Items must be ordered by sortOrder ascending');
     assert_same('Second Link', $model['items'][1]['itemTitle'], 'The higher sortOrder item must come second');
 
+    // Render the page.
     $html = g2ml_renderLinksPage($model);
 
+    // Check the name, the escaped bio, both items and the description appear.
     assert_contains('Ada Lovelace', $html, 'The substituted name must appear in the rendered HTML');
     assert_contains('Mathematician &amp; writer.', $html, 'The bio must appear, HTML-escaped');
     assert_contains('First Link', $html, 'The first item title must appear');
@@ -400,6 +440,7 @@ test('linkspageRender: a published page renders substituted name/bio/links, orde
     assert_contains('Second Link', $html, 'The second item title must appear');
     assert_contains('A short description', $html, "An item's description must appear");
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 
@@ -407,11 +448,13 @@ test('linkspageRender: a published page renders substituted name/bio/links, orde
 // 🛡️ XSS payloads are escaped, never emitted raw
 // ============================================================================
 
+// Test: linkspageRender: an XSS payload in pageTitle and itemTitle is escaped, not emitted raw
 test('linkspageRender: an XSS payload in pageTitle and itemTitle is escaped, not emitted raw', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-xss';
     g2ml_linkspage_test_delete_page($db, $slug);
 
+    // Add a page whose title is a script tag.
     $pageUID = g2ml_linkspage_test_insert_page(
         $db,
         $slug,
@@ -420,19 +463,25 @@ test('linkspageRender: an XSS payload in pageTitle and itemTitle is escaped, not
         $g2mlLinkspageTemplateUID
     );
 
+    // Add an item whose title is an image tag with an event handler.
     g2ml_linkspage_test_insert_item($db, $pageUID, '<img src=x onerror=alert(2)>', 'https://example.com/xss', null, 1);
 
+    // Check the page resolves.
     $model = g2ml_resolveLinksPage($slug);
     assert_true(is_array($model), 'The page must resolve');
 
+    // Render the page.
     $html = g2ml_renderLinksPage($model);
 
+    // Check the raw script tag is not in the output and the title is escaped.
     assert_false(str_contains($html, '<script>alert(1)</script>'), 'The raw <script> tag must never appear in the output');
     assert_contains('&lt;script&gt;alert(1)&lt;/script&gt;', $html, 'The pageTitle XSS payload must be HTML-escaped');
 
+    // Check the raw image tag is not in the output and the item title is escaped.
     assert_false(str_contains($html, '<img src=x onerror=alert(2)>'), 'The raw onerror payload must never appear in the output');
     assert_contains('&lt;img src=x onerror=alert(2)&gt;', $html, 'The itemTitle XSS payload must be HTML-escaped');
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 
@@ -440,11 +489,13 @@ test('linkspageRender: an XSS payload in pageTitle and itemTitle is escaped, not
 // 🔗 A javascript: itemURL is rejected outright
 // ============================================================================
 
+// Test: linkspageRender: a javascript: itemURL is rejected — the item never appears in an href (or at all)
 test('linkspageRender: a javascript: itemURL is rejected — the item never appears in an href (or at all)', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-jsurl';
     g2ml_linkspage_test_delete_page($db, $slug);
 
+    // Add a published page for the unsafe-address check.
     $pageUID = g2ml_linkspage_test_insert_page(
         $db,
         $slug,
@@ -453,20 +504,25 @@ test('linkspageRender: a javascript: itemURL is rejected — the item never appe
         $g2mlLinkspageTemplateUID
     );
 
+    // Add one item with a javascript address and one with a safe address.
     g2ml_linkspage_test_insert_item($db, $pageUID, 'DangerousLinkMarkerXYZ', 'javascript:alert(document.domain)', null, 1);
     g2ml_linkspage_test_insert_item($db, $pageUID, 'SafeLinkMarkerXYZ', 'https://example.com/safe', null, 2);
 
+    // Check the page resolves with both items stored.
     $model = g2ml_resolveLinksPage($slug);
     assert_true(is_array($model), 'The page must resolve');
     assert_same(2, count($model['items']), 'Both items are stored, even though one is unsafe — the RENDERER rejects it, not the resolver');
 
+    // Render the page.
     $html = g2ml_renderLinksPage($model);
 
+    // Check the unsafe item is left out entirely and the safe one is shown.
     assert_false(str_contains($html, 'javascript:'), 'The javascript: scheme must never appear anywhere in the rendered output');
     assert_false(str_contains($html, 'DangerousLinkMarkerXYZ'), 'An item with an unsafe URL must be omitted entirely, including its title');
     assert_contains('SafeLinkMarkerXYZ', $html, 'The sibling item with a safe https URL must still render');
     assert_contains('https://example.com/safe', $html, 'The safe item URL must appear as an href');
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 
@@ -474,6 +530,7 @@ test('linkspageRender: a javascript: itemURL is rejected — the item never appe
 // 🎨 An invalid themeColour is never injected
 // ============================================================================
 
+// Test: linkspageRender: an invalid (non-hex) themeColour is never injected — the safe default is used instead
 test('linkspageRender: an invalid (non-hex) themeColour is never injected — the safe default is used instead', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-badtheme';
@@ -492,14 +549,18 @@ test('linkspageRender: an invalid (non-hex) themeColour is never injected — th
         '#ZZZZZZ'
     );
 
+    // Check the page resolves.
     $model = g2ml_resolveLinksPage($slug);
     assert_true(is_array($model), 'The page must resolve');
 
+    // Render the page.
     $html = g2ml_renderLinksPage($model);
 
+    // Check the invalid theme colour is not used and the default is.
     assert_false(str_contains($html, '#ZZZZZZ'), 'An invalid themeColour value must never be injected into the output');
     assert_contains(g2ml_linkspageDefaultThemeColour(), $html, 'The safe built-in default theme colour must be used instead');
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 
@@ -507,6 +568,7 @@ test('linkspageRender: an invalid (non-hex) themeColour is never injected — th
 // 🚫 Unpublished / missing slugs resolve to null (caller serves a branded 404)
 // ============================================================================
 
+// Test: linkspageRender: an unpublished page resolves to null
 test('linkspageRender: an unpublished page resolves to null', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-unpublished';
@@ -526,12 +588,15 @@ test('linkspageRender: an unpublished page resolves to null', function () use ($
         0 // isPublished = 0
     );
 
+    // Check an unpublished page resolves to nothing.
     $model = g2ml_resolveLinksPage($slug);
     assert_true($model === null, 'An unpublished page must resolve to null, not a partial page');
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 
+// Test: linkspageRender: a slug that was never created resolves to null
 test('linkspageRender: a slug that was never created resolves to null', function (): void
 {
     $model = g2ml_resolveLinksPage('lptest-never-existed-marker-abc123');
@@ -542,11 +607,13 @@ test('linkspageRender: a slug that was never created resolves to null', function
 // 🔒 customHTML stored on the page is NEVER emitted
 // ============================================================================
 
+// Test: linkspageRender: customHTML stored on the page row is NEVER emitted, even though it exists in the database
 test('linkspageRender: customHTML stored on the page row is NEVER emitted, even though it exists in the database', function () use ($db, $g2mlLinkspageTemplateUID): void
 {
     $slug = 'lptest-customhtml';
     g2ml_linkspage_test_delete_page($db, $slug);
 
+    // Add a page that has custom HTML stored.
     g2ml_linkspage_test_insert_page(
         $db,
         $slug,
@@ -556,16 +623,20 @@ test('linkspageRender: customHTML stored on the page row is NEVER emitted, even 
         '<div id="should-never-appear">INJECTED-CUSTOM-HTML-MARKER</div>'
     );
 
+    // Check the page resolves and the custom HTML is not read.
     $model = g2ml_resolveLinksPage($slug);
     assert_true(is_array($model), 'The page must resolve');
     assert_false(isset($model['page']['customHTML']), 'g2ml_resolveLinksPage() must never even SELECT customHTML');
 
+    // Render the page.
     $html = g2ml_renderLinksPage($model);
 
+    // Check the custom HTML never appears but the normal fields do.
     assert_false(str_contains($html, 'INJECTED-CUSTOM-HTML-MARKER'), 'customHTML content must never appear in the rendered output');
     assert_false(str_contains($html, 'should-never-appear'), 'customHTML content must never appear in the rendered output');
     assert_contains('Custom HTML Guard Page', $html, 'The normal, escaped fields must still render');
 
+    // Remove the test page.
     g2ml_linkspage_test_delete_page($db, $slug);
 });
 

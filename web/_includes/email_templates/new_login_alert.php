@@ -33,20 +33,62 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'there';
-$deviceInfo  = $deviceInfo ?? 'Unknown device';
-$ipAddress   = $ipAddress ?? 'Unknown';
-if (!isset($loginAt))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $loginAt = date('j M Y, H:i T');
+    $firstName = 'there'; // Use the default.
 }
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $deviceInfo, used when the caller gave none.
+if (!isset($deviceInfo)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $deviceInfo = 'Unknown device'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $ipAddress, used when the caller gave none.
+if (!isset($ipAddress)) // Not given, or given as null.
+{
+    $ipAddress = 'Unknown'; // Use the default.
+}
+
+// Default for $loginAt, used when the caller gave none.
+if (!isset($loginAt)) // Not given, or given as null.
+{
+    $loginAt = date('j M Y, H:i T'); // Use the default.
+}
+
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $dashboardURL, used when the caller gave none.
+if (!isset($dashboardURL)) // Not given, or given as null.
+{
+    $dashboardURL = 'https://admin.go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -92,7 +134,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-header" style="background-color:#0d6efd; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -105,11 +147,11 @@ $preheader   = $preheader ?? '';
                             </h2>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,
+                                Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,
                             </p>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                We detected a new sign-in to your <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account. Here are the details:
+                                We detected a new sign-in to your <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account. Here are the details:
                             </p>
 
                             <!-- Details Box -->
@@ -117,7 +159,7 @@ $preheader   = $preheader ?? '';
                                 <tr>
                                     <td style="padding:20px;">
                                         <p class="g2ml-text" style="margin:0 0 8px; color:#495057; font-size:14px;">
-                                            <strong>Device:</strong> <?php echo htmlspecialchars($deviceInfo, ENT_QUOTES, 'UTF-8'); ?>
+                                            <strong>Device:</strong> <?php echo htmlspecialchars($deviceInfo, ENT_QUOTES, 'UTF-8'); // Show $deviceInfo, made safe for HTML. ?>
                                         </p>
                                         <p class="g2ml-text" style="margin:0 0 8px; color:#495057; font-size:14px;">
                                             <strong>IP Address:</strong> <?php echo htmlspecialchars($ipAddress, ENT_QUOTES, 'UTF-8'); ?>
@@ -141,14 +183,14 @@ $preheader   = $preheader ?? '';
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0;">
                                 <tr>
                                     <td style="background-color:#dc3545; border-radius:6px; margin-right:10px;">
-                                        <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); ?>"
+                                        <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // The forgotten-password page's address, made safe for HTML. ?>"
                                            style="display:inline-block; padding:12px 24px; color:#ffffff; text-decoration:none; font-size:14px; font-weight:600;">
                                             Change Password
                                         </a>
                                     </td>
                                     <td style="width:10px;">&nbsp;</td>
                                     <td style="background-color:#6c757d; border-radius:6px;">
-                                        <a href="https://admin.go2my.link/profile/sessions"
+                                        <a href="<?php echo htmlspecialchars($dashboardURL, ENT_QUOTES, 'UTF-8'); ?>/profile/sessions"
                                            style="display:inline-block; padding:12px 24px; color:#ffffff; text-decoration:none; font-size:14px; font-weight:600;">
                                             Review Sessions
                                         </a>
@@ -162,7 +204,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

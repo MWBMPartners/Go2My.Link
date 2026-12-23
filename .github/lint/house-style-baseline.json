@@ -1,0 +1,7 @@
+{
+    "note": "House-style problems still allowed, per file and kind (D-053). This list is empty since #336 finished, so the check allows no problems. Keep it empty: fix the code, never add entries.",
+    "rulesVersion": 2,
+    "rulesNote": "Version 2: inline HTML is split per line, so each block of a page template is its own group; groups of declare/use/require, a lone final return and lone closers are exempt; scripts/ is scanned; anonymous class members are not statements. Version 1 was the first set of comment rules (#336 P0).",
+    "total": 0,
+    "files": {}
+}

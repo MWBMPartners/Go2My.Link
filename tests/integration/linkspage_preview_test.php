@@ -79,62 +79,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlLpPreviewEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the standard local address if the environment names none.
     if ($g2mlLpPreviewEnvHost === false || $g2mlLpPreviewEnvHost === '')
     {
         $g2mlLpPreviewEnvHost = '127.0.0.1';
     }
 
+    // Define the host constant the application's database code reads.
     define('DB_HOST', $g2mlLpPreviewEnvHost);
 }
 
+// Only define the port if no earlier test file already did.
 if (!defined('DB_PORT'))
 {
     $g2mlLpPreviewEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port if none was set.
     if ($g2mlLpPreviewEnvPort === false || $g2mlLpPreviewEnvPort === '')
     {
         $g2mlLpPreviewEnvPort = '3306';
     }
 
+    // Define the port as a whole number.
     define('DB_PORT', (int) $g2mlLpPreviewEnvPort);
 }
 
+// Only define the user if no earlier test file already did.
 if (!defined('DB_USER'))
 {
     $g2mlLpPreviewEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the root user if none was set.
     if ($g2mlLpPreviewEnvUser === false || $g2mlLpPreviewEnvUser === '')
     {
         $g2mlLpPreviewEnvUser = 'root';
     }
 
+    // Define the user constant.
     define('DB_USER', $g2mlLpPreviewEnvUser);
 }
 
+// Only define the password if no earlier test file already did.
 if (!defined('DB_PASS'))
 {
     $g2mlLpPreviewEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An empty password is allowed, but a missing one becomes empty text.
     if ($g2mlLpPreviewEnvPass === false)
     {
         $g2mlLpPreviewEnvPass = '';
     }
 
+    // Define the password constant.
     define('DB_PASS', $g2mlLpPreviewEnvPass);
 }
 
+// Only define the database name if no earlier test file already did.
 if (!defined('DB_NAME'))
 {
     $g2mlLpPreviewEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual test database name if none was set.
     if ($g2mlLpPreviewEnvName === false || $g2mlLpPreviewEnvName === '')
     {
         $g2mlLpPreviewEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Define the database name constant.
     define('DB_NAME', $g2mlLpPreviewEnvName);
 }
 
+// Only define the character set if no earlier test file already did.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -163,12 +178,14 @@ $g2mlLpPreviewExec = function (mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // A failed setup query is a fault in the test itself, so stop with the database's message.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
     }
 };
 
+// Make sure the free tier exists, because organisations must have one.
 $g2mlLpPreviewExec(
     $db,
     "INSERT INTO `tblSubscriptionTiers` (`tierID`, `tierName`) "
@@ -176,6 +193,7 @@ $g2mlLpPreviewExec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists, because users must belong to one.
 $g2mlLpPreviewExec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -183,6 +201,7 @@ $g2mlLpPreviewExec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// The organisation every test user belongs to.
 $g2mlLpPreviewOrgHandle = '[default]';
 
 // ----------------------------------------------------------------------------
@@ -215,17 +234,20 @@ function g2ml_lppreview_test_insert_user(mysqli $db, string $orgHandle, string $
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, 1)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, 1, NOW())'
     );
 
+    // Made-up details for the new user, so the test never touches a real person.
     $username     = $marker;
     $email        = $marker . '@lppv47.test';
     $passwordHash = 'x';
 
+    // Insert the user, then check it worked.
     mysqli_stmt_bind_param($statement, 'ssss', $orgHandle, $username, $email, $passwordHash);
     $ok = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault, so close the statement and stop with its message.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -233,6 +255,7 @@ function g2ml_lppreview_test_insert_user(mysqli $db, string $orgHandle, string $
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Remember the new user's number, then free the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -274,11 +297,13 @@ function g2ml_lppreview_test_insert_page(
          VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
 
+    // A failed prepare is a setup fault, so stop with the database's message.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (tblLinksPages insert) failed: ' . mysqli_error($db));
     }
 
+    // Hand the page's values to the prepared insert in the order of the placeholders.
     mysqli_stmt_bind_param(
         $statement,
         'isssisi',
@@ -291,8 +316,10 @@ function g2ml_lppreview_test_insert_page(
         $isPublished
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault, so close the statement and stop with its message.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -300,6 +327,7 @@ function g2ml_lppreview_test_insert_page(
         throw new RuntimeException('Insert (tblLinksPages) failed: ' . $error);
     }
 
+    // Remember the new page's number, then free the statement.
     $pageUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -322,9 +350,11 @@ function g2ml_lppreview_test_insert_item(mysqli $db, int $pageUID, string $itemT
         'INSERT INTO `tblLinksPageItems` (`pageUID`, `itemTitle`, `itemURL`) VALUES (?, ?, ?)'
     );
 
+    // Insert the item, then check it worked.
     mysqli_stmt_bind_param($statement, 'iss', $pageUID, $itemTitle, $itemURL);
     $ok = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault, so close the statement and stop with its message.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -332,6 +362,7 @@ function g2ml_lppreview_test_insert_item(mysqli $db, int $pageUID, string $itemT
         throw new RuntimeException('Insert (tblLinksPageItems) failed: ' . $error);
     }
 
+    // Remember the new item's number, then free the statement.
     $itemUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -371,6 +402,7 @@ function g2ml_lppreview_test_lookup_template_uid(mysqli $db, string $templateSlu
     $row    = mysqli_fetch_assoc($result);
     mysqli_stmt_close($statement);
 
+    // A template that is not there is a fault in the test setup, so stop.
     if (!is_array($row) || !isset($row['templateUID']))
     {
         throw new RuntimeException('Could not find seeded template with slug: ' . $templateSlug);
@@ -384,38 +416,51 @@ function g2ml_lppreview_test_lookup_template_uid(mysqli $db, string $templateSlu
 //     system templates, and now carries templateHTML/templateCSS
 // ============================================================================
 
+// Check the picker lists only active system templates, each with its HTML.
 test('picker: lists only active system templates, and every row includes templateHTML for the live-render thumbnail', function () use ($db): void
 {
     $baselineTemplates = g2ml_linkspageManageListSystemTemplates();
     $baselineCount     = count($baselineTemplates);
 
+    // The five templates that come with the system must all be listed.
     assert_true($baselineCount >= 5, 'The 5 seeded system templates (004_linkspage_templates.sql) must all be listed');
 
     foreach ($baselineTemplates as $templateRow)
     {
-        assert_true(isset($templateRow['templateHTML']) && is_string($templateRow['templateHTML']) && $templateRow['templateHTML'] !== '', 'Every listed template must carry a non-empty templateHTML for the picker\'s live-render thumbnail: ' . ($templateRow['templateName'] ?? '?'));
+        $templateNameForMessage = '?'; // Shown in the failure message when the row has no name.
+        if (isset($templateRow['templateName'])) // The row has a name.
+        {
+            $templateNameForMessage = $templateRow['templateName']; // Use it to say which template failed.
+        }
+        assert_true(isset($templateRow['templateHTML']) && is_string($templateRow['templateHTML']) && $templateRow['templateHTML'] !== '', 'Every listed template must carry a non-empty templateHTML for the picker\'s live-render thumbnail: ' . $templateNameForMessage);
         assert_true(array_key_exists('templateCSS', $templateRow), 'Every listed template row must include the templateCSS column');
         assert_true(array_key_exists('templateThumbnail', $templateRow), 'Every listed template row must include the templateThumbnail column (the fallback path)');
     }
 });
 
+// Check a template switched off is not offered in the picker.
 test('picker: an INACTIVE system template is excluded from the picker list', function () use ($db, $g2mlLpPreviewExec): void
 {
     $marker           = g2ml_lppreview_test_marker('inactive-template');
     $inactiveSlug     = $marker . '-slug';
 
+    // Add a system template that is switched off.
     $g2mlLpPreviewExec(
         $db,
         "INSERT INTO `tblLinksPageTemplates` (`templateSlug`, `templateName`, `templateHTML`, `isSystem`, `isActive`, `sortOrder`) "
         . "VALUES ('" . $inactiveSlug . "', 'Inactive Test Template', '<div>{{name}}</div>', 1, 0, 999)"
     );
 
+    // Remember its number so it can be found and removed.
     $insertedUID = mysqli_insert_id($db);
 
+    // Ask for the picker's list.
     $templatesAfterInsert = g2ml_linkspageManageListSystemTemplates();
 
+    // Assume it is not in the list until it is found.
     $foundInactive = false;
 
+    // Look through the list for the switched-off template.
     foreach ($templatesAfterInsert as $templateRow)
     {
         if ((int) $templateRow['templateUID'] === (int) $insertedUID)
@@ -424,8 +469,10 @@ test('picker: an INACTIVE system template is excluded from the picker list', fun
         }
     }
 
+    // The switched-off template must never be listed.
     assert_false($foundInactive, 'An isActive = 0 system template row must NEVER appear in the picker list');
 
+    // Remove the template this test added.
     $g2mlLpPreviewExec($db, 'DELETE FROM `tblLinksPageTemplates` WHERE `templateUID` = ' . (int) $insertedUID);
 });
 
@@ -433,37 +480,54 @@ test('picker: an INACTIVE system template is excluded from the picker list', fun
 // 💾 Picker — selecting a template on create/update PERSISTS templateUID
 // ============================================================================
 
+// Check that choosing a template on create, and switching it on update, is saved.
 test('picker: selecting a template on CREATE persists templateUID, and switching it on UPDATE persists the change', function () use ($db, $g2mlLpPreviewOrgHandle): void
 {
     $defaultTemplateUID = g2ml_lppreview_test_lookup_template_uid($db, 'default');
     $modernTemplateUID  = g2ml_lppreview_test_lookup_template_uid($db, 'modern');
 
+    // Make a made-up user to own the page.
     $marker  = g2ml_lppreview_test_marker('picker-persist');
     $userUID = g2ml_lppreview_test_insert_user($db, $g2mlLpPreviewOrgHandle, $marker);
 
+    // Create a page with the first template chosen.
     $createResult = g2ml_linkspageManageCreatePage($userUID, $g2mlLpPreviewOrgHandle, [
         'slug'        => $marker . '-slug',
         'pageTitle'   => 'Picker Persistence Test',
         'templateUID' => (string) $defaultTemplateUID,
     ]);
 
-    assert_true($createResult['success'], 'A create with a valid templateUID must succeed: ' . ($createResult['error'] ?? ''));
+    $createErrorText = ''; // No error text unless the create reported one.
+    if (isset($createResult['error'])) // The create reported an error.
+    {
+        $createErrorText = $createResult['error']; // Show it in the failure message.
+    }
+    assert_true($createResult['success'], 'A create with a valid templateUID must succeed: ' . $createErrorText);
     $pageUID = $createResult['pageUID'];
 
+    // Read the page back: it must hold the template that was chosen.
     $afterCreate = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same($defaultTemplateUID, (int) $afterCreate['templateUID'], 'Selecting a template on CREATE must persist the exact templateUID chosen');
 
+    // Switch the page to the second template.
     $updateResult = g2ml_linkspageManageUpdatePage($userUID, $pageUID, [
         'slug'        => $marker . '-slug',
         'pageTitle'   => 'Picker Persistence Test',
         'templateUID' => (string) $modernTemplateUID,
     ]);
 
-    assert_true($updateResult['success'], 'Switching to a different valid templateUID on UPDATE must succeed: ' . ($updateResult['error'] ?? ''));
+    $updateErrorText = ''; // No error text unless the update reported one.
+    if (isset($updateResult['error'])) // The update reported an error.
+    {
+        $updateErrorText = $updateResult['error']; // Show it in the failure message.
+    }
+    assert_true($updateResult['success'], 'Switching to a different valid templateUID on UPDATE must succeed: ' . $updateErrorText);
 
+    // Read the page back again: it must hold the new template.
     $afterUpdate = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     assert_same($modernTemplateUID, (int) $afterUpdate['templateUID'], 'Switching templates on UPDATE must persist the NEW templateUID');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $pageUID);
 });
 
@@ -471,6 +535,7 @@ test('picker: selecting a template on CREATE persists templateUID, and switching
 // 👁️ Owner preview — renders an OWNER'S OWN UNPUBLISHED page
 // ============================================================================
 
+// Check the owner can preview their own page even though it is not published.
 test('owner preview: renders the owner\'s own UNPUBLISHED (draft) page — something the public resolver would never return', function () use ($db, $g2mlLpPreviewOrgHandle): void
 {
     $marker  = g2ml_lppreview_test_marker('draft-preview');
@@ -487,6 +552,7 @@ test('owner preview: renders the owner\'s own UNPUBLISHED (draft) page — somet
         0 // isPublished = 0 — a draft.
     );
 
+    // Give the page one link to show.
     g2ml_lppreview_test_insert_item($db, $draftPageUID, 'My Sample Link', 'https://example.com/sample');
 
     // Confirm the PUBLIC resolver genuinely refuses this page (proves the
@@ -499,28 +565,36 @@ test('owner preview: renders the owner\'s own UNPUBLISHED (draft) page — somet
     $ownedPage  = g2ml_linkspageManageGetPageForOwner($draftPageUID, $userUID);
     $ownedItems = g2ml_linkspageManageListItemsForPage($draftPageUID, $userUID);
 
+    // The owner must be able to load their own draft page.
     assert_true(is_array($ownedPage), 'The owner must be able to load their own draft page for preview');
     assert_same(0, (int) $ownedPage['isPublished'], 'The loaded page must genuinely be a draft (isPublished = 0)');
 
+    // Build the preview and draw it as a page.
     $previewModel = g2ml_linkspageBuildOwnerPreviewModel($ownedPage, $ownedItems);
     assert_true(is_array($previewModel), 'g2ml_linkspageBuildOwnerPreviewModel() must build a model for an owner-verified draft page');
 
+    // Draw the page from the preview model.
     $renderedHTML = g2ml_renderLinksPage($previewModel);
 
+    // The draft's title, link title and address must all appear in the drawn page.
     assert_contains('My Draft Page', $renderedHTML, 'The draft page\'s title must appear in the preview render');
     assert_contains('My Sample Link', $renderedHTML, 'The draft page\'s item must appear in the preview render');
     assert_contains('https://example.com/sample', $renderedHTML, 'The draft page\'s item URL must appear in the preview render');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $draftPageUID);
 });
 
+// Check a script tag in the page title is escaped in the preview, never output as it is.
 test('owner preview: an XSS payload in pageTitle is HTML-escaped in the rendered preview, never emitted raw', function () use ($db, $g2mlLpPreviewOrgHandle): void
 {
     $marker  = g2ml_lppreview_test_marker('xss-preview');
     $userUID = g2ml_lppreview_test_insert_user($db, $g2mlLpPreviewOrgHandle, $marker);
 
+    // A harmless-looking test payload that would run a script if it were output raw.
     $xssPayload = '<script>alert(1)</script>';
 
+    // Add a draft page whose title is that payload.
     $pageUID = g2ml_lppreview_test_insert_page(
         $db,
         $userUID,
@@ -532,15 +606,19 @@ test('owner preview: an XSS payload in pageTitle is HTML-escaped in the rendered
         0
     );
 
+    // Load the page and its items the way the preview route does.
     $ownedPage  = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     $ownedItems = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
 
+    // Build the preview and draw it as a page.
     $previewModel = g2ml_linkspageBuildOwnerPreviewModel($ownedPage, $ownedItems);
     $renderedHTML = g2ml_renderLinksPage($previewModel);
 
+    // The raw script tag must not appear, but its escaped form must.
     assert_false(str_contains($renderedHTML, $xssPayload), 'The raw <script> payload must NEVER appear unescaped in the preview render');
     assert_contains('&lt;script&gt;alert(1)&lt;/script&gt;', $renderedHTML, 'The XSS payload must be present, but fully HTML-escaped');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $pageUID);
 });
 
@@ -558,8 +636,10 @@ test('owner preview: stored customHTML is NOT rendered unless the org is permitt
     $marker  = g2ml_lppreview_test_marker('customhtml-preview');
     $userUID = g2ml_lppreview_test_insert_user($db, $g2mlLpPreviewOrgHandle, $marker);
 
+    // A marker block of HTML that must never show up in the preview.
     $customHTMLSentinel = '<div id="should-never-appear-in-preview-customhtml-sentinel">C6 GATED CONTENT</div>';
 
+    // Add a draft page that holds that block as its custom HTML.
     $pageUID = g2ml_lppreview_test_insert_page(
         $db,
         $userUID,
@@ -571,11 +651,13 @@ test('owner preview: stored customHTML is NOT rendered unless the org is permitt
         0
     );
 
+    // Load the page as its owner.
     $ownedPage = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
     // The owner CAN retrieve their own stored customHTML (for editing).
     assert_true(array_key_exists('customHTML', $ownedPage), 'The owner-verified row now includes the owner\'s own customHTML (for the C.6 editor/preview)');
 
+    // Build the preview and draw it as a page.
     $ownedItems   = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     $previewModel = g2ml_linkspageBuildOwnerPreviewModel($ownedPage, $ownedItems);
     $renderedHTML = g2ml_renderLinksPage($previewModel);
@@ -585,9 +667,11 @@ test('owner preview: stored customHTML is NOT rendered unless the org is permitt
     assert_false(str_contains($renderedHTML, 'should-never-appear-in-preview-customhtml-sentinel'), 'An UNPERMITTED org\'s customHTML must NOT reach the rendered preview');
     assert_false(str_contains($renderedHTML, 'C6 GATED CONTENT'), 'The gated customHTML sentinel text must not appear when the feature is not permitted');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $pageUID);
 });
 
+// Check a page with no template chosen falls back to the default system template.
 test('owner preview: a page with no templateUID falls back to the default active system template, exactly like the public resolver', function () use ($db, $g2mlLpPreviewOrgHandle): void
 {
     $marker  = g2ml_lppreview_test_marker('template-fallback');
@@ -604,13 +688,16 @@ test('owner preview: a page with no templateUID falls back to the default active
         0
     );
 
+    // Load the page and its items, then build the preview.
     $ownedPage    = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
     $ownedItems   = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
     $previewModel = g2ml_linkspageBuildOwnerPreviewModel($ownedPage, $ownedItems);
 
+    // The preview must still be built, and the fallback template must have some HTML.
     assert_true(is_array($previewModel), 'A page with no templateUID must still resolve a usable preview model (falling back to the default system template)');
     assert_true(isset($previewModel['template']['templateHTML']) && $previewModel['template']['templateHTML'] !== '', 'The fallback default template must carry a non-empty templateHTML');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $pageUID);
 });
 
@@ -618,6 +705,7 @@ test('owner preview: a page with no templateUID falls back to the default active
 // 🔒 Owner preview — IDOR: a cross-user preview attempt is denied
 // ============================================================================
 
+// Check a second user cannot load the first user's page for preview.
 test('owner preview: IDOR — user B cannot load user A\'s page for preview (denied identically to not-found)', function () use ($db, $g2mlLpPreviewOrgHandle): void
 {
     $markerA = g2ml_lppreview_test_marker('idor-ownerA');
@@ -625,6 +713,7 @@ test('owner preview: IDOR — user B cannot load user A\'s page for preview (den
     $userA   = g2ml_lppreview_test_insert_user($db, $g2mlLpPreviewOrgHandle, $markerA);
     $userB   = g2ml_lppreview_test_insert_user($db, $g2mlLpPreviewOrgHandle, $markerB);
 
+    // Add a draft page owned by user A.
     $pageUID = g2ml_lppreview_test_insert_page(
         $db,
         $userA,
@@ -644,6 +733,7 @@ test('owner preview: IDOR — user B cannot load user A\'s page for preview (den
     $crossOwnerAttempt = g2ml_linkspageManageGetPageForOwner($pageUID, $userB);
     assert_same(null, $crossOwnerAttempt, 'User B must NOT be able to load user A\'s draft page for preview — this is the sole gate protecting the preview route from IDOR');
 
+    // A page number that does not exist must give the same answer as another user's page, so nobody can tell them apart.
     $nonExistentAttempt = g2ml_linkspageManageGetPageForOwner(999999999, $userB);
     assert_same($crossOwnerAttempt, $nonExistentAttempt, 'A cross-owner pageUID and a wholly non-existent pageUID must be indistinguishable (both null) — no existence oracle');
 
@@ -651,5 +741,6 @@ test('owner preview: IDOR — user B cannot load user A\'s page for preview (den
     $ownedByA = g2ml_linkspageManageGetPageForOwner($pageUID, $userA);
     assert_true(is_array($ownedByA), 'The real owner must still be able to load their own page for preview');
 
+    // Remove the page this test made.
     g2ml_lppreview_test_delete_page($db, $pageUID);
 });

@@ -34,6 +34,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('linkspage.title');
 } else {
@@ -45,27 +46,47 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your LinksPage listing pages and their links.';
 }
 
+// Find the signed-in person, their user number and their organisation.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 $orgHandle   = $currentUser['orgHandle'];
 
+// The message to show after a change that worked (kept across the redirect), and no error yet.
 $actionSuccess = '';
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $actionSuccess = (string) $GLOBALS['_g2ml_saved']['message']; // Left by the redirect that followed a change that worked.
+}
 $actionError   = '';
 
 // ============================================================================
 // Handle POST actions (delete / publish-toggle quick actions)
 // ============================================================================
 
+// Handle a form sent by one of the row buttons.
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken  = $_POST['_csrf_token'] ?? '';
-    $actionType = $_POST['action_type'] ?? '';
-    $pageUID    = (int) ($_POST['page_uid'] ?? 0);
+    // The security token, the action and the page number as sent; each is empty (or 0) when not sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
+    $pageUID = 0;
+    if (isset($_POST['page_uid']))
+    {
+        $pageUID = (int) $_POST['page_uid']; // Made a whole number.
+    }
 
     // 🔒 Each row on this list renders its OWN publish/unpublish/delete form,
-    // and g2ml_generateCSRFToken() overwrites the single session slot for a
-    // given form name every time it is called — so a form name shared across
-    // every row would leave only the LAST-rendered row's token valid. The
+    // and g2ml_generateCSRFToken() keeps only the newest few tokens for a
+    // given form name (see security.php) — so a form name shared across
+    // every row would leave only the last few rows' tokens valid. The
     // form name is therefore namespaced by pageUID + action, matching
     // exactly what g2ml_csrfField() below is called with when the form was
     // rendered, so every row's own token stays independently valid.
@@ -78,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         $csrfFormName = 'linkspage_page_status_' . $pageUID;
     }
 
+    // Refuse the action when the form's security token is not valid.
     if (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
         $actionError = 'Your session has expired. Please reload the page and try again.';
@@ -88,8 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         {
             case 'delete_page':
 
+                // Ask the shared code to delete the page; it checks that this person owns it.
                 $deleteResult = g2ml_linkspageManageDeletePage($userUID, $pageUID);
 
+                // Report success, or the reason it failed.
                 if ($deleteResult['success'] === true)
                 {
                     $actionSuccess = 'LinksPage deleted.';
@@ -100,10 +124,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Publish a page.
             case 'publish_page':
 
+                // Ask the shared code to publish the page; it checks that this person owns it.
                 $publishResult = g2ml_linkspageManageSetPublished($userUID, $pageUID, true);
 
+                // Report success, or the reason it failed.
                 if ($publishResult['success'] === true)
                 {
                     $actionSuccess = 'LinksPage published.';
@@ -114,10 +141,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Unpublish a page, so visitors can no longer see it.
             case 'unpublish_page':
 
+                // Ask the shared code to unpublish the page; it checks that this person owns it.
                 $unpublishResult = g2ml_linkspageManageSetPublished($userUID, $pageUID, false);
 
+                // Report success, or the reason it failed.
                 if ($unpublishResult['success'] === true)
                 {
                     $actionSuccess = 'LinksPage unpublished.';
@@ -128,21 +158,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 break;
 
+            // Any other action is not recognised: change nothing and say so.
             default:
-                $actionError = 'Unknown action.';
+                $actionError = g2ml_words('errors.unknown_action', 'That action was not recognised, so nothing was changed. Reload the page and try again.');
                 break;
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess];
 }
 
 // ============================================================================
 // Load data
 // ============================================================================
 
+// Load this person's pages.
 $pages = g2ml_linkspageManageListPagesForUser($userUID);
 
+// Count their active pages, then check that count against the plan's limit for LinksPages.
 $currentPageCount = g2ml_linkspageManageCountActivePagesForUser($userUID);
 $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCount);
+
+// ============================================================================
+// ❓ Confirm box for "Unpublish" (#286)
+// ============================================================================
+// Unpublishing takes a page off the internet, so it asks first, the same way
+// "Delete" does. The text is the same for every row, so it is
+// built once here. It sits inside a JavaScript string inside an HTML
+// attribute: json_encode() makes it a safe JavaScript string (the JSON_HEX
+// flags turn quotes, angle brackets and ampersands into escapes), and
+// htmlspecialchars() then makes the whole handler safe for the attribute.
+if (function_exists('__')) {
+    $unpublishConfirmText = __('linkspage.unpublish_confirm');
+} else {
+    $unpublishConfirmText = 'Unpublish this LinksPage? Visitors will no longer be able to see it at its public address. You can publish it again later.';
+}
+
+// Turn the confirm text into a safe JavaScript string.
+$unpublishConfirmJson = json_encode(
+    $unpublishConfirmText,
+    JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE
+);
+
+// If that failed, use an empty JavaScript string.
+if ($unpublishConfirmJson === false)
+{
+    $unpublishConfirmJson = '""';
+}
+
+// Make the whole confirm handler safe to put inside an HTML attribute.
+$unpublishConfirmAttr = htmlspecialchars('return confirm(' . $unpublishConfirmJson . ');', ENT_QUOTES, 'UTF-8');
 ?>
 
 <section class="py-4" aria-labelledby="linkspage-heading">
@@ -151,11 +220,11 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <h1 id="linkspage-heading" class="h2 mb-0">
                 <i class="fas fa-address-card" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('linkspage.heading'); } else { echo 'LinksPage'; } ?>
+                <?php if (function_exists('__')) { echo __('linkspage.heading'); } else { echo 'LinksPage'; } // The page heading, translated when possible. ?>
                 <span class="badge bg-secondary fs-6"><?php echo count($pages); ?></span>
             </h1>
 
-            <?php if ($limitStatus['allowed'] === true) { ?>
+            <?php if ($limitStatus['allowed'] === true) { // The plan allows another page, so show the create button. ?>
             <a href="/linkspage/create" class="btn btn-primary">
                 <i class="fas fa-plus" aria-hidden="true"></i>
                 <?php if (function_exists('__')) { echo __('linkspage.create_new'); } else { echo 'Create LinksPage'; } ?>
@@ -168,7 +237,7 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
             <?php } ?>
         </div>
 
-        <?php if ($actionSuccess !== '') { ?>
+        <?php if ($actionSuccess !== '') { // Show the success message when there is one. ?>
         <div class="alert alert-success alert-dismissible fade show" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
@@ -176,7 +245,7 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger alert-dismissible fade show" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -187,10 +256,8 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
         <?php if ($limitStatus['allowed'] === false) { ?>
         <div class="alert alert-warning" role="status">
             <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('linkspage.limit_reached'); } else { ?>
-            You have reached your plan's LinksPage limit<?php if ($limitStatus['limit'] !== null) { echo ' of ' . (int) $limitStatus['limit']; } ?>.
-            Please upgrade your plan to create more LinksPages.
-            <?php } ?>
+            <?php if (function_exists('__')) { echo __('linkspage.limit_reached_v2'); } else { echo 'You have reached your plan\'s LinksPage limit. To make room, delete a LinksPage you no longer need. Paid plans are coming and cannot be bought yet.'; } ?>
+            <?php if (function_exists('g2ml_testCopyLiveNote')) { echo g2ml_sanitiseOutput(g2ml_testCopyLiveNote('maxLinksPages')); } // A test copy says when live refused (D-086). ?>
         </div>
         <?php } ?>
 
@@ -199,10 +266,10 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
         <!-- ================================================================ -->
         <div class="card shadow-sm">
             <div class="card-header">
-                <h2 class="h5 mb-0">Your LinksPages (<?php echo count($pages); ?>)</h2>
+                <h2 class="h5 mb-0">Your LinksPages (<?php echo count($pages); // How many pages the person has. ?>)</h2>
             </div>
 
-            <?php if (count($pages) === 0) { ?>
+            <?php if (count($pages) === 0) { // No pages yet, so say so. ?>
             <div class="card-body text-center text-body-secondary py-4">
                 <i class="fas fa-address-card fa-2x mb-2" aria-hidden="true"></i>
                 <p class="mb-0">
@@ -224,7 +291,7 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
                     <tbody>
                         <?php foreach ($pages as $pageRow) { ?>
                         <?php
-                        $publicURL = 'https://lnks.page/' . $pageRow['slug'];
+                        $publicURL = g2ml_currentSiteURL('linkspage', '/' . $pageRow['slug']);
 
                         if ((int) $pageRow['isPublished'] === 1)
                         {
@@ -243,8 +310,8 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
                             </td>
                             <td>
                                 <?php if ((int) $pageRow['isPublished'] === 1) { ?>
-                                <a href="<?php echo g2ml_sanitiseOutput($publicURL); ?>" target="_blank" rel="noopener noreferrer">
-                                    <?php echo g2ml_sanitiseOutput('lnks.page/' . $pageRow['slug']); ?>
+                                <a href="<?php echo g2ml_sanitiseOutput($publicURL); ?>" target="_blank" rel="noopener noreferrer" class="text-break">
+                                    <?php echo g2ml_sanitiseOutput('lnks.page/' . $pageRow['slug']); ?><?php echo newTabNotice(); ?>
                                 </a>
                                 <?php } else { ?>
                                 <span class="text-body-secondary"><?php echo g2ml_sanitiseOutput('lnks.page/' . $pageRow['slug']); ?></span>
@@ -254,8 +321,8 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
                                 <span class="badge <?php echo $statusBadgeClass; ?>"><?php echo $statusLabel; ?></span>
                             </td>
                             <td>
-                                <time datetime="<?php echo g2ml_sanitiseOutput((string) $pageRow['updatedAt']); ?>">
-                                    <?php echo date('j M Y', strtotime((string) $pageRow['updatedAt'])); ?>
+                                <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute((string) $pageRow['updatedAt'])); // UTC, marked as UTC. ?>">
+                                    <?php echo g2ml_sanitiseOutput(g2ml_userDate((string) $pageRow['updatedAt'])); // In the person's time zone (#353). ?>
                                 </time>
                             </td>
                             <td class="text-end">
@@ -266,7 +333,7 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
                                     <i class="fas fa-eye" aria-hidden="true"></i>
                                 </a>
 
-                                <a href="/linkspage/edit?id=<?php echo (int) $pageRow['pageUID']; ?>"
+                                <a href="/linkspage/edit?id=<?php echo (int) $pageRow['pageUID']; // The page's number. ?>"
                                    class="btn btn-sm btn-outline-primary"
                                    title="Edit" aria-label="Edit <?php echo g2ml_sanitiseOutput($pageRow['pageTitle']); ?>">
                                     <i class="fas fa-edit" aria-hidden="true"></i>
@@ -280,8 +347,9 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
                                 $rowDeleteFormName = 'linkspage_page_delete_' . (int) $pageRow['pageUID'];
                                 ?>
 
-                                <?php if ((int) $pageRow['isPublished'] === 1) { ?>
-                                <form action="/linkspage" method="POST" class="d-inline">
+                                <?php if ((int) $pageRow['isPublished'] === 1) { // A published page offers Unpublish; a draft offers Publish. ?>
+                                <form action="/linkspage" method="POST" class="d-inline"
+                                      onsubmit="<?php echo $unpublishConfirmAttr; ?>">
                                     <?php echo g2ml_csrfField($rowStatusFormName); ?>
                                     <input type="hidden" name="action_type" value="unpublish_page">
                                     <input type="hidden" name="page_uid" value="<?php echo (int) $pageRow['pageUID']; ?>">
@@ -304,7 +372,7 @@ $limitStatus      = g2ml_checkLimit($orgHandle, 'maxLinksPages', $currentPageCou
 
                                 <form action="/linkspage" method="POST" class="d-inline"
                                       onsubmit="return confirm('Delete this LinksPage and all of its links? This cannot be undone.');">
-                                    <?php echo g2ml_csrfField($rowDeleteFormName); ?>
+                                    <?php echo g2ml_csrfField($rowDeleteFormName); // This row's security token for the delete form. ?>
                                     <input type="hidden" name="action_type" value="delete_page">
                                     <input type="hidden" name="page_uid" value="<?php echo (int) $pageRow['pageUID']; ?>">
                                     <button type="submit" class="btn btn-sm btn-outline-danger"

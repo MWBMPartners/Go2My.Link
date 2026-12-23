@@ -53,9 +53,10 @@
     --g2ml-chart-surface:       #fcfcfb;
     --g2ml-chart-ink-primary:   #0b0b0b;
     --g2ml-chart-ink-secondary: #52514e;
-    --g2ml-chart-ink-muted:     #898781;
+    --g2ml-chart-ink-muted:     #6b6a65; /* Axis labels: at least 4.5 to 1. */
     --g2ml-chart-gridline:      #e1e0d9;
     --g2ml-chart-baseline:      #c3c2b7;
+    --g2ml-chart-slice-edge:    #fcfcfb; /* A gap between ring slices. */
 
     /* ----- Categorical series (fixed order — never cycled/reassigned) ----- */
     --g2ml-chart-series-1: #2a78d6;  /* blue    */
@@ -85,6 +86,7 @@
     --g2ml-chart-ink-muted:     #898781;
     --g2ml-chart-gridline:      #2c2c2a;
     --g2ml-chart-baseline:      #383835;
+    --g2ml-chart-slice-edge:    #1a1a19; /* A gap between ring slices. */
 
     --g2ml-chart-series-1: #3987e5;
     --g2ml-chart-series-2: #199e70;
@@ -154,3 +156,212 @@
         transition: none;
     }
 }
+
+
+/* >>> display colours (#354) >>> */
+/* ========================================================================== */
+/* SECTION 5: Colour-blind friendly and high-contrast charts (#354)           */
+/* ========================================================================== */
+/* The colour-blind series are the Okabe-Ito set. In the colour-blind and     */
+/* high-contrast states each ring slice is outlined in the text colour, and   */
+/* analytics.js adds a shape for each series.                                 */
+/* ========================================================================== */
+
+html[data-g2ml-palette="cvd"][data-bs-theme="light"] {
+    --g2ml-chart-surface: #ffffff; /* Chart background. */
+    --g2ml-chart-ink-primary: #0b0b0b; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #333333; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #5c5b57; /* Axis labels. */
+    --g2ml-chart-gridline: #e1e0d9; /* Grid lines. */
+    --g2ml-chart-baseline: #c3c2b7; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #0b0b0b; /* Line between ring slices. */
+    --g2ml-chart-series-1: #0072b2; /* Series 1. */
+    --g2ml-chart-series-2: #e69f00; /* Series 2. */
+    --g2ml-chart-series-3: #009e73; /* Series 3. */
+    --g2ml-chart-series-4: #d55e00; /* Series 4. */
+    --g2ml-chart-series-5: #56b4e9; /* Series 5. */
+    --g2ml-chart-series-6: #cc79a7; /* Series 6. */
+    --g2ml-chart-series-7: #f0e442; /* Series 7. */
+    --g2ml-chart-series-8: #000000; /* Series 8. */
+}
+
+html[data-g2ml-palette="cvd"][data-bs-theme="dark"],
+html[data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+    --g2ml-chart-surface: #1a1a19; /* Chart background. */
+    --g2ml-chart-ink-primary: #ffffff; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #e0e0dc; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #a8a69f; /* Axis labels. */
+    --g2ml-chart-gridline: #2c2c2a; /* Grid lines. */
+    --g2ml-chart-baseline: #383835; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #ffffff; /* Line between ring slices. */
+    --g2ml-chart-series-1: #56b4e9; /* Series 1. */
+    --g2ml-chart-series-2: #e69f00; /* Series 2. */
+    --g2ml-chart-series-3: #009e73; /* Series 3. */
+    --g2ml-chart-series-4: #d55e00; /* Series 4. */
+    --g2ml-chart-series-5: #0072b2; /* Series 5. */
+    --g2ml-chart-series-6: #cc79a7; /* Series 6. */
+    --g2ml-chart-series-7: #f0e442; /* Series 7. */
+    --g2ml-chart-series-8: #ffffff; /* Series 8. */
+}
+
+html[data-g2ml-contrast="more"][data-bs-theme="light"] {
+    --g2ml-chart-surface: #ffffff; /* Chart background. */
+    --g2ml-chart-ink-primary: #000000; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #000000; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #1a1a1a; /* Axis labels. */
+    --g2ml-chart-gridline: #666666; /* Grid lines. */
+    --g2ml-chart-baseline: #000000; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #000000; /* Line between ring slices. */
+    --g2ml-chart-series-1: #0a3d7a; /* Series 1. */
+    --g2ml-chart-series-2: #0b5e46; /* Series 2. */
+    --g2ml-chart-series-3: #6e4600; /* Series 3. */
+    --g2ml-chart-series-4: #0b4713; /* Series 4. */
+    --g2ml-chart-series-5: #3b2a80; /* Series 5. */
+    --g2ml-chart-series-6: #800a14; /* Series 6. */
+    --g2ml-chart-series-7: #7a1f52; /* Series 7. */
+    --g2ml-chart-series-8: #7a2e00; /* Series 8. */
+}
+
+html[data-g2ml-contrast="more"][data-bs-theme="dark"],
+html[data-g2ml-contrast="more"] [data-bs-theme="dark"] {
+    --g2ml-chart-surface: #000000; /* Chart background. */
+    --g2ml-chart-ink-primary: #ffffff; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #ffffff; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #f0f0f0; /* Axis labels. */
+    --g2ml-chart-gridline: #8c8c8c; /* Grid lines. */
+    --g2ml-chart-baseline: #ffffff; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #ffffff; /* Line between ring slices. */
+    --g2ml-chart-series-1: #9ecbff; /* Series 1. */
+    --g2ml-chart-series-2: #5fe0ac; /* Series 2. */
+    --g2ml-chart-series-3: #ffc04d; /* Series 3. */
+    --g2ml-chart-series-4: #8ce99a; /* Series 4. */
+    --g2ml-chart-series-5: #c3b8ff; /* Series 5. */
+    --g2ml-chart-series-6: #ffb3b3; /* Series 6. */
+    --g2ml-chart-series-7: #ffadd6; /* Series 7. */
+    --g2ml-chart-series-8: #ffb380; /* Series 8. */
+}
+
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-bs-theme="light"] {
+    --g2ml-chart-surface: #ffffff; /* Chart background. */
+    --g2ml-chart-ink-primary: #000000; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #000000; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #1a1a1a; /* Axis labels. */
+    --g2ml-chart-gridline: #666666; /* Grid lines. */
+    --g2ml-chart-baseline: #000000; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #000000; /* Line between ring slices. */
+    --g2ml-chart-series-1: #00528a; /* Series 1. */
+    --g2ml-chart-series-2: #e69f00; /* Series 2. */
+    --g2ml-chart-series-3: #009e73; /* Series 3. */
+    --g2ml-chart-series-4: #a84a00; /* Series 4. */
+    --g2ml-chart-series-5: #56b4e9; /* Series 5. */
+    --g2ml-chart-series-6: #a14a80; /* Series 6. */
+    --g2ml-chart-series-7: #f0e442; /* Series 7. */
+    --g2ml-chart-series-8: #000000; /* Series 8. */
+}
+
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-bs-theme="dark"],
+html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+    --g2ml-chart-surface: #000000; /* Chart background. */
+    --g2ml-chart-ink-primary: #ffffff; /* Strong chart text. */
+    --g2ml-chart-ink-secondary: #ffffff; /* Legend and tooltip text. */
+    --g2ml-chart-ink-muted: #f0f0f0; /* Axis labels. */
+    --g2ml-chart-gridline: #8c8c8c; /* Grid lines. */
+    --g2ml-chart-baseline: #ffffff; /* Base line and tooltip edge. */
+    --g2ml-chart-slice-edge: #ffffff; /* Line between ring slices. */
+    --g2ml-chart-series-1: #8fd0f5; /* Series 1. */
+    --g2ml-chart-series-2: #e69f00; /* Series 2. */
+    --g2ml-chart-series-3: #009e73; /* Series 3. */
+    --g2ml-chart-series-4: #d55e00; /* Series 4. */
+    --g2ml-chart-series-5: #0072b2; /* Series 5. */
+    --g2ml-chart-series-6: #cc79a7; /* Series 6. */
+    --g2ml-chart-series-7: #f0e442; /* Series 7. */
+    --g2ml-chart-series-8: #ffffff; /* Series 8. */
+}
+
+/* The same for "same as my device" when the device asks for more contrast. */
+@media (prefers-contrast: more) {
+
+    html[data-g2ml-contrast="auto"][data-bs-theme="light"] {
+        --g2ml-chart-surface: #ffffff; /* Chart background. */
+        --g2ml-chart-ink-primary: #000000; /* Strong chart text. */
+        --g2ml-chart-ink-secondary: #000000; /* Legend and tooltip text. */
+        --g2ml-chart-ink-muted: #1a1a1a; /* Axis labels. */
+        --g2ml-chart-gridline: #666666; /* Grid lines. */
+        --g2ml-chart-baseline: #000000; /* Base line and tooltip edge. */
+        --g2ml-chart-slice-edge: #000000; /* Line between ring slices. */
+        --g2ml-chart-series-1: #0a3d7a; /* Series 1. */
+        --g2ml-chart-series-2: #0b5e46; /* Series 2. */
+        --g2ml-chart-series-3: #6e4600; /* Series 3. */
+        --g2ml-chart-series-4: #0b4713; /* Series 4. */
+        --g2ml-chart-series-5: #3b2a80; /* Series 5. */
+        --g2ml-chart-series-6: #800a14; /* Series 6. */
+        --g2ml-chart-series-7: #7a1f52; /* Series 7. */
+        --g2ml-chart-series-8: #7a2e00; /* Series 8. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-bs-theme="dark"],
+    html[data-g2ml-contrast="auto"] [data-bs-theme="dark"] {
+        --g2ml-chart-surface: #000000; /* Chart background. */
+        --g2ml-chart-ink-primary: #ffffff; /* Strong chart text. */
+        --g2ml-chart-ink-secondary: #ffffff; /* Legend and tooltip text. */
+        --g2ml-chart-ink-muted: #f0f0f0; /* Axis labels. */
+        --g2ml-chart-gridline: #8c8c8c; /* Grid lines. */
+        --g2ml-chart-baseline: #ffffff; /* Base line and tooltip edge. */
+        --g2ml-chart-slice-edge: #ffffff; /* Line between ring slices. */
+        --g2ml-chart-series-1: #9ecbff; /* Series 1. */
+        --g2ml-chart-series-2: #5fe0ac; /* Series 2. */
+        --g2ml-chart-series-3: #ffc04d; /* Series 3. */
+        --g2ml-chart-series-4: #8ce99a; /* Series 4. */
+        --g2ml-chart-series-5: #c3b8ff; /* Series 5. */
+        --g2ml-chart-series-6: #ffb3b3; /* Series 6. */
+        --g2ml-chart-series-7: #ffadd6; /* Series 7. */
+        --g2ml-chart-series-8: #ffb380; /* Series 8. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-bs-theme="light"] {
+        --g2ml-chart-surface: #ffffff; /* Chart background. */
+        --g2ml-chart-ink-primary: #000000; /* Strong chart text. */
+        --g2ml-chart-ink-secondary: #000000; /* Legend and tooltip text. */
+        --g2ml-chart-ink-muted: #1a1a1a; /* Axis labels. */
+        --g2ml-chart-gridline: #666666; /* Grid lines. */
+        --g2ml-chart-baseline: #000000; /* Base line and tooltip edge. */
+        --g2ml-chart-slice-edge: #000000; /* Line between ring slices. */
+        --g2ml-chart-series-1: #00528a; /* Series 1. */
+        --g2ml-chart-series-2: #e69f00; /* Series 2. */
+        --g2ml-chart-series-3: #009e73; /* Series 3. */
+        --g2ml-chart-series-4: #a84a00; /* Series 4. */
+        --g2ml-chart-series-5: #56b4e9; /* Series 5. */
+        --g2ml-chart-series-6: #a14a80; /* Series 6. */
+        --g2ml-chart-series-7: #f0e442; /* Series 7. */
+        --g2ml-chart-series-8: #000000; /* Series 8. */
+    }
+
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-bs-theme="dark"],
+    html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
+        --g2ml-chart-surface: #000000; /* Chart background. */
+        --g2ml-chart-ink-primary: #ffffff; /* Strong chart text. */
+        --g2ml-chart-ink-secondary: #ffffff; /* Legend and tooltip text. */
+        --g2ml-chart-ink-muted: #f0f0f0; /* Axis labels. */
+        --g2ml-chart-gridline: #8c8c8c; /* Grid lines. */
+        --g2ml-chart-baseline: #ffffff; /* Base line and tooltip edge. */
+        --g2ml-chart-slice-edge: #ffffff; /* Line between ring slices. */
+        --g2ml-chart-series-1: #8fd0f5; /* Series 1. */
+        --g2ml-chart-series-2: #e69f00; /* Series 2. */
+        --g2ml-chart-series-3: #009e73; /* Series 3. */
+        --g2ml-chart-series-4: #d55e00; /* Series 4. */
+        --g2ml-chart-series-5: #0072b2; /* Series 5. */
+        --g2ml-chart-series-6: #cc79a7; /* Series 6. */
+        --g2ml-chart-series-7: #f0e442; /* Series 7. */
+        --g2ml-chart-series-8: #ffffff; /* Series 8. */
+    }
+}
+
+/* Forced colours do not repaint a drawing, so it keeps its own background. */
+@media (forced-colors: active) {
+
+    .g2ml-chart-canvas-wrap {
+        forced-color-adjust: none; /* Keep our colours. */
+        background-color: var(--g2ml-chart-surface); /* Behind the chart text. */
+    }
+}
+/* <<< display colours (#354) <<< */

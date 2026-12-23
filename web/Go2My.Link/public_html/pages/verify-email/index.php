@@ -22,6 +22,10 @@
  * ============================================================================
  */
 
+// Kept out of search results (#282).
+$pageRobots = 'noindex, nofollow';
+
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('verify_email.title');
 } else {
@@ -37,10 +41,18 @@ if (function_exists('__')) {
 // Process the verification token
 // ============================================================================
 
-$token       = $_GET['token'] ?? '';
+if (isset($_GET['token'])) // The address carries a token.
+{
+    $token = $_GET['token']; // Use what was sent.
+}
+else // The address carries no token.
+{
+    $token = ''; // Treat it as empty.
+}
 $verified    = false;
 $verifyError = '';
 
+// With no token there is nothing to check, so say so; otherwise ask whether the token confirms an address.
 if ($token === '')
 {
     if (function_exists('__')) {
@@ -53,6 +65,7 @@ else
 {
     $result = verifyEmail($token);
 
+    // A good token marks the address as verified; any other gives the reason it did not work.
     if ($result['success'])
     {
         $verified = true;
@@ -70,7 +83,7 @@ else
 <section class="page-header text-center" aria-labelledby="verify-heading">
     <div class="container">
         <h1 id="verify-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('verify_email.heading'); } else { echo 'Email Verification'; } ?>
+            <?php if (function_exists('__')) { echo __('verify_email.heading'); } else { echo 'Email Verification'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
     </div>
 </section>
@@ -85,7 +98,7 @@ else
                 <div class="card shadow-sm">
                     <div class="card-body p-4 text-center">
 
-                        <?php if ($verified) { ?>
+                        <?php if ($verified) { // The address was verified: say so. ?>
                         <!-- Success -->
                         <div class="py-3">
                             <i class="fas fa-check-circle fa-4x text-success mb-3" aria-hidden="true"></i>
@@ -96,8 +109,8 @@ else
                                 <?php if (function_exists('__')) { echo __('verify_email.success_message'); } else { echo 'Your email address has been verified successfully. You can now log in and access all features.'; } ?>
                             </p>
 
-                            <?php if (function_exists('isAuthenticated') && isAuthenticated()) { ?>
-                            <a href="https://admin.go2my.link/" class="btn btn-primary">
+                            <?php if (function_exists('isAuthenticated') && isAuthenticated()) { // Offer the dashboard to someone already signed in, or the sign-in page to anyone else. ?>
+                            <a href="<?php echo g2ml_currentSiteURL('admin', '/'); ?>" class="btn btn-primary">
                                 <i class="fas fa-tachometer-alt" aria-hidden="true"></i>
                                 <?php if (function_exists('__')) { echo __('verify_email.go_to_dashboard'); } else { echo 'Go to Dashboard'; } ?>
                             </a>
@@ -109,7 +122,7 @@ else
                             <?php } ?>
                         </div>
 
-                        <?php } else { ?>
+                        <?php } else { // The address was not verified: say why and offer other ways forward. ?>
                         <!-- Error -->
                         <div class="py-3">
                             <i class="fas fa-exclamation-circle fa-4x text-danger mb-3" aria-hidden="true"></i>
@@ -120,8 +133,12 @@ else
                                 <?php echo g2ml_sanitiseOutput($verifyError); ?>
                             </p>
 
-                            <div class="d-flex justify-content-center gap-2">
-                                <a href="/login" class="btn btn-primary">
+                            <div class="d-flex flex-wrap justify-content-center gap-2">
+                                <a href="/resend-verification" class="btn btn-primary">
+                                    <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                    <?php echo g2ml_sanitiseOutput(g2ml_words('resend.link', 'Send a new link')); // The button that asks for a new link, from the site's words with built-in English as the fall-back. ?>
+                                </a>
+                                <a href="/login" class="btn btn-outline-primary">
                                     <i class="fas fa-sign-in-alt" aria-hidden="true"></i>
                                     <?php if (function_exists('__')) { echo __('verify_email.go_to_login'); } else { echo 'Log In'; } ?>
                                 </a>

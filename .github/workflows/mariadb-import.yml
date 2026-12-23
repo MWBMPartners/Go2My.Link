@@ -1,0 +1,287 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# .github/workflows/mariadb-import.yml — MariaDB schema-import check (#183)
+# =============================================================================
+#
+# WHY THIS EXISTS. Dreamhost, the production host, runs MariaDB — but
+# ci.yml's own integration job only ever imports the schema into a mysql:8
+# service container (see the comment above that job in ci.yml). That gap let
+# a MariaDB-only fault sit in the committed schema unnoticed: the
+# `effectiveFromKey` generated column in web/_sql/schema/036_pricing_engine.sql
+# used a form that MySQL 8 accepts silently but MariaDB refuses outright
+# (ERROR 1901), so `tblTierFeatures` — and every table created after it in
+# that file — never got created on MariaDB, and a fresh install of the
+# pricing engine's tables could not finish there. The full story, and the fix
+# that actually works on both engines, is in the comment above that column in
+# web/_sql/schema/036_pricing_engine.sql.
+#
+# WHAT THIS WORKFLOW DOES. Imports web/_sql/schema, then web/_sql/procedures,
+# then web/_sql/seeds — the exact fresh-install order documented in
+# docs/INSTALL.md and used by ci.yml's own mysql:8 leg — into a throwaway
+# MariaDB 11.4 container, and fails the job the moment any file fails to
+# import. It then checks the imported database's own collation matches what
+# the schema asked for (#196) — the same check ci.yml's mysql:8 leg runs,
+# repeated here because the container is started differently and could in
+# principle drift from it. Does the schema go in cleanly, with the right
+# collation, on the engine the live site actually runs — that is what this
+# workflow checks first.
+#
+# THEN IT RUNS THE DATABASE SUITE ON MARIADB (#330). The same
+# tests/run_integration.php that ci.yml runs against MySQL 8 is run here,
+# on PHP 8.4, against the MariaDB database it has just imported. Until #330
+# the PHP code had only ever been tested against MySQL, and running it on
+# MariaDB found real faults that a schema import alone cannot show: for
+# example, MariaDB refuses a JSON value nested 32 or more levels deep (MySQL
+# allows 100), which let a deeply nested API request body drop its own audit
+# row. The suite prints the server it connected to ("Database server: ...")
+# and the step below fails unless that line names MariaDB, so a run that
+# could not reach the database, or reached the wrong one, never passes
+# quietly. The same suite can be run on a developer's machine against both
+# engines with .claude/programme/run-tests.sh (see tests/README.md).
+#
+# WHAT THIS WORKFLOW CANNOT DO. It runs the database suite on one PHP
+# version (8.4, the lowest supported) only; ci.yml runs the suite on
+# MySQL. It does NOT import web/_sql/migrations as a whole — only
+# web/_sql/schema, web/_sql/procedures and web/_sql/seeds (the fresh-install
+# files). The database suite does run two migrations (044 and 046)
+# against old-shaped tables, but a MariaDB-only fault in any other
+# migration file (the way an already-deployed database gets upgraded) is
+# not caught here and still has to be checked on MariaDB by hand before it
+# ships. It is a warning check, not a required one, and it must never be
+# added to the "Protect main branch" ruleset's list of required status
+# checks. The reason is the `paths:` filter below: this workflow only runs
+# when a change touches web/** or tests/** (or this file), so on every other
+# pull request GitHub skips it entirely rather than running it — and GitHub
+# leaves a required check from a skipped workflow stuck at "Pending" forever
+# instead of marking it not applicable. Making this workflow required would
+# therefore block every pull request that touches neither from ever merging,
+# for a check that was never going to run. Treat a red result here as a
+# hold-everything signal regardless of that: it means a fresh install, or
+# the code itself, does not work on the engine the live site runs. It also
+# only proves MariaDB 11.4, not whatever exact point release Dreamhost
+# happens to run — a real import against the live database is still worth
+# doing once before a production cutover (see docs/INSTALL.md).
+#
+# THE `docker run` APPROACH WORKS ON GITHUB'S OWN RUNNERS. When this file
+# was written (2026-09-21) it had only been tried locally. It has since run
+# on GitHub-hosted runners many times: the ten most recent runs listed on
+# 2026-11-28 had all succeeded (they ran the import and collation steps;
+# the database-suite steps below are new with #330 and have not yet run
+# there).
+#
+# WHY MARIADB IS STARTED AS A PLAIN STEP, NOT A `services:` CONTAINER. ci.yml
+# already tried a MariaDB `services:` leg for this same purpose (#186) and had
+# to revert it (#187): the container itself came up and logged "ready for
+# connections", but the runner's own container-orchestration/health-check
+# machinery for `services:` containers failed to bring it up cleanly, logging
+# an `io_uring ... EPERM` error, regardless of which health-check command was
+# tried (`mysqladmin ping`, `mariadb-admin ping`, with and without
+# credentials). Starting the container ourselves with a plain `docker run`
+# step below, and waiting on it with an ordinary shell loop instead of
+# Actions' own health-check option, sidesteps that machinery entirely.
+# `--innodb-use-native-aio=0` additionally stops MariaDB's storage engine from
+# using the io_uring call that the EPERM was logged against, in case that is
+# what actually failed — cheap to set, and it is what let this exact
+# container start cleanly when the fix was verified by hand on 2026-09-21.
+#
+# @package    Go2My.Link
+# @subpackage CI
+# @author     MWBM Partners Ltd (MWservices)
+# @since      v1.0.0 — Launch Hardening (#183)
+# =============================================================================
+
+name: MariaDB Import Check
+
+# web/** covers the SQL files and the PHP code the database suite tests;
+# tests/** covers the suite itself (#330).
+on:
+  push:
+    paths:
+      - 'web/**'
+      - 'tests/**'
+      - '.github/workflows/mariadb-import.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'tests/**'
+      - '.github/workflows/mariadb-import.yml'
+  workflow_dispatch:
+
+# Read-only: this job only checks out the repository and talks to a
+# throwaway container it starts itself. It writes nothing back to GitHub.
+permissions:
+  contents: read
+
+concurrency:
+  group: mariadb-import-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mariadb-import:
+    name: Import schema and run the database suite on MariaDB 11.4
+    # Standing rule: every job runs on ubuntu-latest (see patterns.md).
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Starts MariaDB directly with `docker run` rather than as a GitHub
+      # Actions `services:` container — see the header comment above for why.
+      - name: Start MariaDB 11.4
+        run: |
+          set -euo pipefail
+          docker run \
+            --detach \
+            --name mariadb \
+            --publish "3306:3306" \
+            --env MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 \
+            mariadb:11.4 \
+            --character-set-server=utf8mb4 \
+            --collation-server=utf8mb4_unicode_ci \
+            --innodb-use-native-aio=0
+
+      # The MariaDB image runs a temporary, socket-only server first (its log
+      # line reports "port: 0") to initialise itself, then restarts as the
+      # real server on port 3306. Importing during that first window fails
+      # with "Can't connect", so we wait for the FINAL server's own
+      # "Version: ... port: 3306" log line (confirmed by hand on 2026-09-21:
+      # the temporary server logs "port: 0", the final one "port: 3306"),
+      # then confirm it actually answers a query before importing anything.
+      #
+      # `grep -q` is deliberately NOT used here. `-q` makes grep exit the
+      # instant it finds a match, without reading the rest of its input; if
+      # `docker logs` is still writing to the pipe at that exact moment, it
+      # gets killed by SIGPIPE (the signal a program receives when the far
+      # end of its pipe has gone away) and exits 141, and with `pipefail` set
+      # that 141 fails the whole pipeline even though the line WAS found.
+      # Confirmed locally against an early log line: 7 failures out of 8
+      # runs. Today's pattern only happens to be safe because "Version: ...
+      # port: 3306" is the LAST line MariaDB logs before going ready — but
+      # that is a coincidence of this image's current log output, not
+      # something this workflow should depend on. Dropping `-q` makes grep
+      # read all of its input every time, so `docker logs` is never cut off;
+      # the redirect to /dev/null still keeps the loop quiet.
+      - name: Wait for MariaDB to accept connections
+        run: |
+          set -uo pipefail
+          TRIES=0
+          until docker logs mariadb 2>&1 | grep "Version:.*port: 3306" >/dev/null
+          do
+              TRIES=$((TRIES + 1))
+              if [ "${TRIES}" -gt 60 ]
+              then
+                  echo "MariaDB did not report a listening port within the timeout."
+                  docker logs mariadb
+                  exit 1
+              fi
+              sleep 2
+          done
+          TRIES=0
+          until docker exec mariadb mariadb --user="root" --execute="SELECT 1;" >/dev/null 2>&1
+          do
+              TRIES=$((TRIES + 1))
+              if [ "${TRIES}" -gt 60 ]
+              then
+                  echo "MariaDB reported a listening port but never answered a query."
+                  docker logs mariadb
+                  exit 1
+              fi
+              sleep 2
+          done
+          echo "MariaDB is ready."
+
+      # The `mariadb` client stops at the first statement that errors and
+      # exits non-zero when it does (confirmed by hand on 2026-09-21 by
+      # re-importing the pre-#183 form of 036_pricing_engine.sql: it stopped
+      # at the failing CREATE TABLE tblTierFeatures and returned exit code 1,
+      # leaving tblTierFeatures and every table declared after it in that
+      # file missing) — so checking each file's exit code below is enough to
+      # catch a MariaDB-only failure; no separate "does the table exist"
+      # check is needed on top of it.
+      - name: Import schema + procedures + seeds (fresh-install order, see docs/INSTALL.md)
+        run: |
+          set -euo pipefail
+          for SQLDIR in schema procedures seeds
+          do
+              for SQLFILE in $(find "web/_sql/${SQLDIR}" -maxdepth 1 -name "*.sql" | sort)
+              do
+                  echo "Importing ${SQLFILE}"
+                  if ! docker exec --interactive mariadb mariadb --user="root" < "${SQLFILE}"
+                  then
+                      echo "IMPORT FAILED: ${SQLFILE}"
+                      exit 1
+                  fi
+              done
+          done
+          echo "Full schema, procedures and seeds imported with no errors."
+
+      # 🔤 #196 — checks the imported database's collation on MariaDB, the
+      # engine the live site runs, rather than only on the mysql:8 leg in
+      # ci.yml.
+      - name: Check database collation
+        run: |
+          set -euo pipefail
+          COLLATION=$(docker exec mariadb mariadb --user="root" --skip-column-names --batch \
+            --execute="SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'mwtools_Go2MyLink'")
+          echo "Database collation: ${COLLATION}"
+          if [ "${COLLATION}" != "utf8mb4_unicode_ci" ]
+          then
+              echo "Expected utf8mb4_unicode_ci, got '${COLLATION}' — see #196."
+              exit 1
+          fi
+
+      # #330 — the PHP side of the check: the database suite, on MariaDB.
+      # Same PHP setup as ci.yml's "Tests (Integration)" job (PHP 8.4 with
+      # mysqli, same pinned action).
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240  # v2.37.2
+        with:
+          php-version: "8.4"
+          extensions: "mysqli"
+
+      # The container was started with an empty root password and its port
+      # published on this machine, so the suite connects to 127.0.0.1:3306 as
+      # root with no password. tests/run_integration.php prints "SKIPPED (no
+      # test DB)" and exits 0 when it cannot connect, which must not count as
+      # a pass here, so the step also insists that the suite named a MariaDB
+      # server on its "Database server:" line.
+      - name: PHP database suite on MariaDB (PHP 8.4)
+        env:
+          G2ML_TEST_DB_HOST: "127.0.0.1"
+          G2ML_TEST_DB_PORT: "3306"
+          G2ML_TEST_DB_NAME: "mwtools_Go2MyLink"
+          G2ML_TEST_DB_USER: "root"
+          G2ML_TEST_DB_PASS: ""
+        run: |
+          set -euo pipefail
+          # Run inside "if" so a failing suite does not stop this script
+          # before the checks below have printed what went wrong.
+          if php tests/run_integration.php > integration-mariadb.txt 2>&1
+          then
+              SUITE_EXIT=0
+          else
+              SUITE_EXIT=$?
+          fi
+          cat integration-mariadb.txt
+          if ! grep "^Database server: .*MariaDB" integration-mariadb.txt >/dev/null
+          then
+              echo "The database suite did not run against MariaDB (no 'Database server: ...MariaDB' line)."
+              exit 1
+          fi
+          if [ "${SUITE_EXIT}" -ne 0 ]
+          then
+              echo "The database suite failed on MariaDB (exit ${SUITE_EXIT})."
+              exit "${SUITE_EXIT}"
+          fi
+          echo "The database suite passed on MariaDB."
+
+      - name: Stop MariaDB
+        if: always()
+        run: |
+          docker rm --force mariadb >/dev/null 2>&1 || true

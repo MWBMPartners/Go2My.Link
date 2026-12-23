@@ -86,11 +86,30 @@ declare(strict_types=1);
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // ============================================================================
 // 📋 Constants
@@ -162,10 +181,12 @@ function g2ml_adultDomainAllowlist(): array
     {
         $configuredDomains = getSetting('linkspage.adult_domains', null);
 
+        // Only a non-empty list from the setting is used.
         if (is_array($configuredDomains) && count($configuredDomains) > 0)
         {
             $normalisedDomains = [];
 
+            // Keep each entry that is non-empty text, trimmed and in lower case.
             foreach ($configuredDomains as $domainEntry)
             {
                 if (is_string($domainEntry) && trim($domainEntry) !== '')
@@ -174,6 +195,7 @@ function g2ml_adultDomainAllowlist(): array
                 }
             }
 
+            // If at least one usable entry remains, it replaces the built-in list.
             if (count($normalisedDomains) > 0)
             {
                 return $normalisedDomains;
@@ -204,38 +226,48 @@ function g2ml_isAdultDomain(?string $url): bool
         return false;
     }
 
+    // Remove blank characters (spaces, tabs, line breaks) from either end of the address.
     $trimmedURL = trim($url);
 
+    // An empty address cannot match anything.
     if ($trimmedURL === '')
     {
         return false;
     }
 
+    // Take the host name out of the address.
     $host = parse_url($trimmedURL, PHP_URL_HOST);
 
+    // An address with no readable host name cannot match.
     if (!is_string($host) || $host === '')
     {
         return false;
     }
 
+    // Compare in lower case.
     $host = strtolower($host);
 
+    // Ignore a leading "www." so "www.example.com" matches "example.com".
     if (str_starts_with($host, 'www.'))
     {
         $host = substr($host, 4);
     }
 
+    // Get the list of adult domains to compare against.
     $allowlist = g2ml_adultDomainAllowlist();
 
+    // Check the host against each listed domain in turn.
     foreach ($allowlist as $adultDomain)
     {
         $adultDomain = strtolower(trim($adultDomain));
 
+        // Skip an empty list entry.
         if ($adultDomain === '')
         {
             continue;
         }
 
+        // The host is exactly the listed domain.
         if ($host === $adultDomain)
         {
             return true;
@@ -273,7 +305,8 @@ function _g2ml_ageGateSigningKey(): string
         return ENCRYPTION_KEY_SECONDARY;
     }
 
-    error_log('[Go2My.Link] WARNING: ENCRYPTION_KEY_SECONDARY is not configured — age-gate cookie signing is weakened.');
+    // Say in the server log that the signing key is missing; the signature is then weaker.
+    g2ml_serverLog('[Go2My.Link] WARNING: ENCRYPTION_KEY_SECONDARY is not configured — age-gate cookie signing is weakened.');
 
     return '';
 }
@@ -306,6 +339,7 @@ function g2ml_ageGateBuildToken(?int $expiresAt = null): string
         $expiresAt = time() + G2ML_AGEGATE_COOKIE_LIFETIME_SECONDS;
     }
 
+    // The expiry as text, then its signature.
     $expiresAtString = (string) $expiresAt;
     $signature        = g2ml_ageGateSign($expiresAtString);
 
@@ -330,32 +364,40 @@ function g2ml_ageGateVerifyToken(?string $token): bool
         return false;
     }
 
+    // Remove blank characters (spaces, tabs, line breaks) from either end of the token.
     $trimmedToken = trim($token);
 
+    // An empty token is not valid.
     if ($trimmedToken === '')
     {
         return false;
     }
 
+    // A token has three parts separated by dots.
     $parts = explode('.', $trimmedToken);
 
+    // Any other number of parts means the token is malformed.
     if (count($parts) !== 3)
     {
         return false;
     }
 
+    // Name the three parts.
     [$version, $expiresAtRaw, $signature] = $parts;
 
+    // A token from another version is not accepted.
     if ($version !== G2ML_AGEGATE_TOKEN_VERSION)
     {
         return false;
     }
 
+    // The expiry must be made only of digits.
     if ($expiresAtRaw === '' || !ctype_digit($expiresAtRaw))
     {
         return false;
     }
 
+    // Work out what the signature should be for this expiry.
     $expectedSignature = g2ml_ageGateSign($expiresAtRaw);
 
     // 📖 Reference: https://www.php.net/manual/en/function.hash-equals.php
@@ -364,8 +406,10 @@ function g2ml_ageGateVerifyToken(?string $token): bool
         return false;
     }
 
+    // The expiry as a whole number.
     $expiresAt = (int) $expiresAtRaw;
 
+    // A token whose expiry time has passed is not valid.
     if ($expiresAt < time())
     {
         return false;
@@ -388,6 +432,7 @@ function g2ml_ageGateHasValidCookie(): bool
 {
     $cookieValue = null;
 
+    // Use the cookie only when it is present and is text.
     if (isset($_COOKIE[G2ML_AGEGATE_COOKIE_NAME]) && is_string($_COOKIE[G2ML_AGEGATE_COOKIE_NAME]))
     {
         $cookieValue = $_COOKIE[G2ML_AGEGATE_COOKIE_NAME];
@@ -415,10 +460,11 @@ function g2ml_ageGateSetConfirmedCookie(): bool
 {
     if (headers_sent())
     {
-        error_log('[Go2My.Link] ERROR: g2ml_ageGateSetConfirmedCookie() called after headers were already sent.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_ageGateSetConfirmedCookie() called after headers were already sent.');
         return false;
     }
 
+    // Work out the expiry time and build the signed token for it.
     $expiresAt = time() + G2ML_AGEGATE_COOKIE_LIFETIME_SECONDS;
     $token     = g2ml_ageGateBuildToken($expiresAt);
 

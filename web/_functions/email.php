@@ -38,11 +38,33 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
+// The addresses of our own sites on the copy that is running (#294).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 
 // ============================================================================
 // 📧 Send Email
@@ -62,7 +84,11 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
  * @param  string $template     Template name (e.g., 'verify_email' → verify_email.php)
  * @param  array  $data         Data to pass to the template (extracted into scope)
  * @param  string $preheader    Optional preheader text (preview text in email clients)
- * @param  array  $extraHeaders Optional additional headers (key => value pairs)
+ * @param  array  $extraHeaders Optional additional headers (key => value pairs). A
+ *                               'Reply-To' key (case-insensitive) whose value is a
+ *                               valid email address REPLACES the default Reply-To
+ *                               instead of being appended as a second header (#212);
+ *                               an invalid value is dropped and logged.
  * @return bool                 True if mail() accepted the message for delivery
  *
  * 📖 Reference: https://www.php.net/manual/en/function.mail.php
@@ -85,7 +111,7 @@ function g2ml_sendEmail(
     // 🛡️ Validate recipient (prevent header injection via CRLF)
     if (preg_match('/[\r\n]/', $to) || filter_var($to, FILTER_VALIDATE_EMAIL) === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid recipient.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid recipient.');
         return false;
     }
 
@@ -95,7 +121,7 @@ function g2ml_sendEmail(
     // 🛡️ Validate template name (prevent path traversal)
     if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid template name.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail rejected invalid template name.');
         return false;
     }
 
@@ -108,9 +134,10 @@ function g2ml_sendEmail(
     // Render the HTML body from the template
     $htmlBody = g2ml_renderEmailTemplate($template, $data);
 
+    // The template could not be rendered, so nothing can be sent: log it and stop.
     if ($htmlBody === false)
     {
-        error_log('[Go2My.Link] ERROR: g2ml_sendEmail failed — template "' . $template . '" could not be rendered.');
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_sendEmail failed — template "' . $template . '" could not be rendered.');
         return false;
     }
 
@@ -120,6 +147,7 @@ function g2ml_sendEmail(
     // Attempt to render AMP template (graceful fallback if missing or disabled)
     $ampBody = null;
 
+    // Only use the AMP setting when the settings file is loaded; otherwise AMP stays off.
     if (function_exists('getSetting'))
     {
         $ampEnabled = (bool) getSetting('email.amp_enabled', false);
@@ -129,6 +157,7 @@ function g2ml_sendEmail(
         $ampEnabled = false;
     }
 
+    // With AMP switched on, build the AMP version of the message.
     if ($ampEnabled)
     {
         $ampBody = g2ml_renderAmpTemplate($template, $data);
@@ -156,6 +185,46 @@ function g2ml_sendEmail(
     $fromName       = preg_replace('/[\r\n\0]/', '', $fromName);
     $replyTo        = preg_replace('/[\r\n\0]/', '', $replyTo);
     $unsubscribeURL = preg_replace('/[\r\n\0]/', '', $unsubscribeURL);
+
+    // 🛡️ Reply-To override (#212). A caller may pass its own Reply-To
+    // through $extraHeaders — the contact form does this so a reply goes
+    // straight to the visitor rather than to the site's default support
+    // address. This is handled HERE, before $headers is built below, and
+    // NOT left to the generic $extraHeaders loop further down, for two
+    // reasons: (1) that loop only APPENDS headers, so leaving a Reply-To
+    // there would add a SECOND "Reply-To:" line alongside the default one
+    // built a few lines down — which of two Reply-To headers a mail client
+    // honours is undefined, not a safe fallback; (2) an address this
+    // function will actually USE as a reply address deserves proper
+    // validation, not only the generic CRLF-stripping the loop below gives
+    // every other extra header — so it is stripped of CR/LF here and then
+    // checked with filter_var(FILTER_VALIDATE_EMAIL), and dropped if either
+    // check fails. The key match is case-insensitive because callers may
+    // reasonably write "Reply-To", "reply-to", or "REPLY-TO".
+    foreach (array_keys($extraHeaders) as $extraHeaderName)
+    {
+        if (strtolower((string) $extraHeaderName) !== 'reply-to')
+        {
+            continue;
+        }
+
+        // Take the override with line breaks and null bytes removed.
+        $replyToOverride = preg_replace('/[\r\n\0]/', '', (string) $extraHeaders[$extraHeaderName]);
+
+        // Use the override only when it is a real e-mail address; otherwise log it and keep the default.
+        if ($replyToOverride !== null && $replyToOverride !== '' && filter_var($replyToOverride, FILTER_VALIDATE_EMAIL) !== false)
+        {
+            $replyTo = $replyToOverride;
+        }
+        else
+        {
+            g2ml_serverLog('[Go2My.Link] WARNING: g2ml_sendEmail rejected an invalid Reply-To override; keeping the default Reply-To.');
+        }
+
+        // Removed whether it was valid or not, so the generic extraHeaders
+        // loop below never appends a second "Reply-To:" line.
+        unset($extraHeaders[$extraHeaderName]);
+    }
 
     // Generate MIME boundary and build multipart body
     $boundary  = g2ml_generateMimeBoundary();
@@ -194,16 +263,33 @@ function g2ml_sendEmail(
         // 🛡️ Block dangerous headers that could enable relay abuse
         if (in_array(strtolower($headerName), $blockedHeaders, true))
         {
-            error_log('[Go2My.Link] WARNING: Blocked extraHeader "' . $headerName . '" in g2ml_sendEmail.');
+            g2ml_serverLog('[Go2My.Link] WARNING: Blocked extraHeader "' . $headerName . '" in g2ml_sendEmail.');
             continue;
         }
 
+        // Add the cleaned header to the message.
         $headers .= $headerName . ": " . $headerValue . "\r\n";
     }
 
     // Send the email
     // 📖 Reference: https://www.php.net/manual/en/function.mail.php
-    $sent = mail($to, $subject, $emailBody, $headers);
+    //
+    // TEST SEAM (#212). $GLOBALS['g2ml_email_send_override'], when set to a
+    // callable, is called with ($to, $subject, $emailBody, $headers)
+    // instead of the real mail() — used by tests/unit/email_reply_to_test.
+    // php to capture the built headers without needing a working mail
+    // transport in the CLI test runner (and without sending real email on
+    // every test run). This is a TEST SEAM ONLY: application code must
+    // never set this global. isset() + is_callable() means a request that
+    // never sets it behaves exactly as it always has.
+    if (isset($GLOBALS['g2ml_email_send_override']) && is_callable($GLOBALS['g2ml_email_send_override']))
+    {
+        $sent = (bool) call_user_func($GLOBALS['g2ml_email_send_override'], $to, $subject, $emailBody, $headers);
+    }
+    else
+    {
+        $sent = mail($to, $subject, $emailBody, $headers);
+    }
 
     // Log the activity
     if (function_exists('logActivity'))
@@ -215,19 +301,37 @@ function g2ml_sendEmail(
             $logStatus = 'mail_failed';
             $logCode   = 500;
         }
+
+        // The contact form's subject is the visitor's own free text
+        // (see contact_message's caller,
+        // web/Go2My.Link/public_html/pages/contact/index.php), so it is
+        // left out of this log entry rather than recorded as a boolean —
+        // the contact page's own 'contact_form' log entry already records
+        // whether a subject was given, via 'hasSubject'.
+        $logData = [
+            'recipient' => $to,
+            'template'  => $template,
+            'amp'       => ($ampBody !== null),
+        ];
+
+        // Leave the subject out of the log for the contact form, because it is the visitor's own text.
+        if ($template !== 'contact_message')
+        {
+            $logData['subject'] = $subject;
+        }
+
+        // Record the send in the activity log.
         logActivity('send_email', $logStatus, $logCode, [
-            'logData' => [
-                'recipient' => $to,
-                'template'  => $template,
-                'subject'   => $subject,
-                'amp'       => ($ampBody !== null),
-            ],
+            'logData' => $logData,
         ]);
     }
 
     if (!$sent)
     {
-        error_log('[Go2My.Link] ERROR: mail() failed for recipient: ' . $to . ' | template: ' . $template);
+        // The address itself is not written here: this line is repeated on
+        // every retry, and the server's log is not something erasure can
+        // reach (#247).
+        g2ml_serverLog('[Go2My.Link] ERROR: mail() failed | template: ' . $template);
     }
 
     return $sent;
@@ -264,7 +368,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     // 🛡️ Validate template name (prevent path traversal)
     if (!preg_match('/^[a-zA-Z0-9_-]+$/', $template))
     {
-        error_log('[Go2My.Link] ERROR: Invalid email template name: ' . substr($template, 0, 50));
+        g2ml_serverLog('[Go2My.Link] ERROR: Invalid email template name: ' . substr($template, 0, 50));
         return false;
     }
 
@@ -275,13 +379,14 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
         $templateDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'email_templates';
     }
 
+    // The file for this template name.
     $templateFile = $templateDir . DIRECTORY_SEPARATOR . $template . '.php';
 
     // Check the template file exists
     // 📖 Reference: https://www.php.net/manual/en/function.file-exists.php
     if (!file_exists($templateFile))
     {
-        error_log('[Go2My.Link] ERROR: Email template not found: ' . $templateFile);
+        g2ml_serverLog('[Go2My.Link] ERROR: Email template not found: ' . $templateFile);
         return false;
     }
 
@@ -292,8 +397,11 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
         $data['siteName'] = 'Go2My.Link';
     }
 
-    $data['siteURL'] = 'https://go2my.link';
+    // Give the template the addresses of the main site and the admin site.
+    $data['siteURL']      = g2ml_currentSiteURL('main');
+    $data['dashboardURL'] = g2ml_currentSiteURL('admin');
 
+    // Give the template the current year.
     $data['currentYear'] = date('Y');
 
     // Extract data into local scope so templates can use $firstName, etc.
@@ -304,6 +412,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     // 📖 Reference: https://www.php.net/manual/en/function.ob-start.php
     ob_start();
 
+    // Run the template inside the output buffer; if it throws, discard what it printed and fail.
     try
     {
         require $templateFile;
@@ -311,7 +420,7 @@ function g2ml_renderEmailTemplate(string $template, array $data = []): string|fa
     catch (\Throwable $e)
     {
         ob_end_clean();
-        error_log('[Go2My.Link] ERROR: Email template render failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: Email template render failed: ' . $e->getMessage());
         return false;
     }
 
@@ -349,6 +458,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
         $templateDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'email_templates' . DIRECTORY_SEPARATOR . 'amp';
     }
 
+    // The file for this AMP template name.
     $templateFile = $templateDir . DIRECTORY_SEPARATOR . $template . '.php';
 
     // Gracefully return false if AMP variant doesn't exist
@@ -364,7 +474,9 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
         $data['siteName'] = 'Go2My.Link';
     }
 
-    $data['siteURL']     = 'https://go2my.link';
+    // Give the template the addresses of the main site and the admin site.
+    $data['siteURL']      = g2ml_currentSiteURL('main');
+    $data['dashboardURL'] = g2ml_currentSiteURL('admin');
     $data['currentYear'] = date('Y');
 
     // Extract data into local scope
@@ -373,6 +485,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
     // Capture the template output via output buffering
     ob_start();
 
+    // Run the template inside the output buffer; if it throws, discard what it printed and fail.
     try
     {
         require $templateFile;
@@ -380,7 +493,7 @@ function g2ml_renderAmpTemplate(string $template, array $data = []): string|fals
     catch (\Throwable $e)
     {
         ob_end_clean();
-        error_log('[Go2My.Link] ERROR: AMP email template render failed: ' . $e->getMessage());
+        g2ml_serverLog('[Go2My.Link] ERROR: AMP email template render failed: ' . $e->getMessage());
         return false;
     }
 

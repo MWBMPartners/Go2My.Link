@@ -22,12 +22,27 @@
 parameters:
     level: 5
 
+    # The range of PHP versions the code must be correct for.
+    #   min = the oldest PHP we support (8.4). PHPStan then warns about any
+    #         call to a function that only exists in a newer PHP unless the
+    #         call is guarded with function_exists().
+    #   max = the highest PHP version this PHPStan release knows about. It
+    #         refuses anything above 80599. Raise it after upgrading PHPStan.
+    phpVersion:
+        min: 80400
+        max: 80599
+
     paths:
         - web/_functions
         - web/_includes
         - web/Go2My.Link
         - web/G2My.Link
         - web/Lnks.page
+
+    # Functions that live in a file the setup wizard loads by hand while it runs
+    # (never through an include PHPStan can follow), so the checker reads it too.
+    scanFiles:
+        - web/_sql/move_old_data.php
 
     excludePaths:
         - web/_libraries
@@ -58,3 +73,6 @@ parameters:
         - G2ML_COMPONENT_DOMAIN
         - G2ML_ENVIRONMENT
         - G2ML_DEBUG
+        - G2ML_SETUP_MAX_STEPS # Zero (no limit) unless a test defines it first, so its value is not fixed.
+        - G2ML_DISPLAY_EXTRAS_STYLED # A switch (true now) that a test or a later release flips together with the styles.
+        - G2ML_ERROR_FORMAT # Each entry point (cron, the three APIs) declares its own kind of failure answer.

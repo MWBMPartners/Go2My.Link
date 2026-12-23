@@ -33,11 +33,22 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+$g2mlGuardScriptPath = ''; // Not reported: treat it as empty so the guard does nothing (it must stay the first code line, the test-site gate test looks for it).
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardScriptPath = (string) $_SERVER['SCRIPT_FILENAME']; // Use the reported path, always as a string for the comparison below.
+}
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 /**
  * Handle GET /api/v1/org.
@@ -54,22 +65,25 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
  */
 function g2ml_apiHandleOrgRead(array $keyRow, array $context): array
 {
-    $orgHandle = (string) $keyRow['orgHandle'];
+    $orgHandle = (string) $keyRow['orgHandle']; // The key's own organisation, from the verified key row.
 
-    $org = getOrganisation($orgHandle);
+    $org = getOrganisation($orgHandle); // Load that organisation.
 
+    // No organisation came back, so fail (the front controller turns this into a generic 500).
     if ($org === null)
     {
         throw new RuntimeException('The key\'s own organisation could not be loaded.');
     }
 
-    $tierName = null;
+    $tierName = null; // Default to no tier name.
 
+    // Use the tier name when the organisation row has one.
     if (isset($org['tierName']))
     {
-        $tierName = $org['tierName'];
+        $tierName = $org['tierName']; // The name of the plan tier.
     }
 
+    // Reply with the organisation summary.
     return [
         'org_handle'  => $org['orgHandle'],
         'org_name'    => $org['orgName'],

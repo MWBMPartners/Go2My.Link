@@ -1,11 +1,43 @@
 # 🧠 Go2My.Link Project Memory
 
+> 🚦 **2026-09-23 — read this first, then [.github/HANDOFF.md](../../.github/HANDOFF.md).**
+> A **build programme** (59 items when agreed; 63 in the build plan as at 2026-11-02) is under way on branch `feat/2026-09-21-linkspage-and-sweep`, agreed
+> with the owner on 2026-09-21/22 after comparing LinksPage with Linktree, Beacons and about twenty
+> other "link in bio" services. **The owner's 45 decisions are GitHub issue #243 and are binding.**
+> The plan, the build order and what is already done are in
+> [.claude/programme/build-plan.json](../programme/build-plan.json) (with a schema and a unit test);
+> each item's full plan is posted on its own GitHub issue; `.claude/programme/README.md` says how to
+> run the next batch.
+>
+> **Headline decisions that change the product:** no tier feature is hard-coded any more — tiers,
+> features (yes/no or a number), per-organisation exceptions, prices and coupons are all edited in a
+> new GlobalAdmin screen, and the public pricing page is generated from that data; people without an
+> organisation count as the Free plan and can buy a paid plan in their own name; Free = 50 active
+> links + 30 days of visible statistics; analytics counts are kept for ever while IP addresses are
+> removed after 90 days (configurable, and the privacy policy reads the number from the setting);
+> the pricing engine's switch becomes environment-aware because all three components share ONE
+> database.
+>
+> **Twelve pieces already finished and pushed** — see the handoff for the list with commit IDs. Among
+> them: the pricing engine's on/off switch never worked (it compared a yes/no setting against the
+> text "1"); the schema could not install on MariaDB, which the live host runs; LinksPage save bugs
+> lost social links and stored the font as "0"; avatars and icons could never display; data export
+> and erasure ignored LinksPages entirely. The handoff also lists the GDPR gaps this found
+> (#244–#247) and the traps that cost time.
+>
+> **2026-11-02:** the site polish sweep (#277–#288) and the security review for CVE-2026-111497
+> (#302) are finished and pushed; the 59-item programme resumes after them. What changed, and the
+> traps it found, are in **"Site polish sweep"** near the end of this file.
+>
+> **Deep analysis and planning now use Opus, one agent at a time** (owner, 2026-09-23 — it used to be
+> Fable first). **Codex must be told its model on this machine:** `-c model="gpt-6-astra"`.
+
 > 📦 **Portable copy** — this directory is the repo-tracked mirror of the Claude
 > project memory so it travels to every machine/platform via git. See
-> [README.md](../README.md) for how it maps to the device-local auto-memory.
+> [.claude/README.md](../../.claude/README.md) for how it maps to the device-local auto-memory.
 > Last synced: **2026-07-19**.
 
-> 🚨 **2026-07-19 (supersedes everything below — read this first, then [HANDOFF.md](../../HANDOFF.md)):**
+> 🚨 **2026-07-19 (supersedes everything below — read this first, then [HANDOFF.md](../../.github/HANDOFF.md)):**
 > **A lost-work event and recovery happened.** Work done 2026-07-09→18 lived on an unpushed
 > branch on another device; ~59 issues were closed citing commits that turned out not to
 > exist once the branch was recovered and **rebased** onto the 9 commits the remote had
@@ -50,12 +82,12 @@
 > removed, a DB now has 2 stored procedures, not 3). **Correction:** the leaked legacy
 > `public_html_legacy/dbConfig.php` is already gone from disk (deleted ~2026-07-10, outside
 > tracked work) — **#93 stays open**, the credential still needs actual rotation; do not infer
-> it was rotated. See [HANDOFF.md](../../HANDOFF.md) for the full close-out detail.
+> it was rotated. See [HANDOFF.md](../../.github/HANDOFF.md) for the full close-out detail.
 
 > 🚀 **[Launch Plan 2026-07-09](../../docs/LAUNCH_PLAN_2026-07-09.md)** — Fable-5 strategic launch & roadmap plan (11 sections: verdict, API arch, CueRCode contract, SIGNula OIDC, custom-domain DNS, tier ladder, Component C, exec backlog P0–P4). **Read this for current direction.**
-> 🤝 **[HANDOFF.md](../../HANDOFF.md)** — session pick-up point: what's done, in-flight, decisions pending, next steps.
+> 🤝 **[HANDOFF.md](../../.github/HANDOFF.md)** — session pick-up point: what's done, in-flight, decisions pending, next steps.
 > 📑 [Audit 2026-06-04](audit-2026-06-04.md) — full deployment-readiness audit; A+B launchable after fixes, C unbuilt; issues #93–#120 filed.
-> 🗄️ [Installer, schema & CueRCode 2026-06](installer-schema-cuercode-2026-06.md) — web installer + 2 critical schema fixes + CueRCode dynamic-QR integration; issues #121–#128.
+> 🗄️ [Installer, schema & CueRCode 2026-06](installer-schema-cuercode-2026-06.md) — the old web installer (since replaced by the setup wizard) + 2 critical schema fixes + CueRCode dynamic-QR integration; issues #121–#128.
 > 🕓 [HISTORY.md](../HISTORY.md) — chronological work log.
 
 > ⚠️ **2026-07-09 current state (supersedes the 2026-06-05 notes below):** the
@@ -94,17 +126,17 @@
 > is git-ignored, deployed via its own non-`--delete` mirror step so a failed fetch never wipes a
 > working production database). **`analytics.geolocation_enabled` must be turned on manually,
 > post-deploy, only after confirming the database landed.** 502 unit / 171 integration green.
-> See **[HANDOFF.md](../../HANDOFF.md)** for the live pick-up point. Do **NOT** merge stale local `main`
+> See **[HANDOFF.md](../../.github/HANDOFF.md)** for the live pick-up point. Do **NOT** merge stale local `main`
 > (would resurrect the legacy engine + #93 credential file).
 
 ## 📋 Project Overview
 
 - **Product:** Go2My.Link (URL shortening service) by MWBM Partners Ltd (MWservices)
 - **Repo:** https://github.com/MWBMPartners/Go2My.Link
-- **Tech Stack:** PHP 8.4+/8.5+, MySQL (MySQLi only), Bootstrap 5.3, HTML5/CSS3
+- **Tech Stack:** PHP 8.4 or newer (tested on 8.4, 8.5 and 8.6; 8.4 is the minimum), MySQL (MySQLi only), Bootstrap 5.3, HTML5/CSS3
 - **Hosting:** Dreamhost shared hosting (no CLI/Composer)
 - **3 Domains:** go2my.link (main, Component A), g2my.link (shortlinks, Component B), lnks.page (LinksPage, Component C)
-- **Current state (2026-07-19):** A + B are code-complete for launch. **C (LinksPage) is BUILT** (6/6, #45–#50) — renderer, custom-domain fallback, templates, management UI, sanitised custom-HTML, age gate; custom-HTML is premium-gated with a kill switch OFF pending security sign-off. Public API v1, analytics/dashboard/CSV export, IP geolocation (gated off), UTM capture/forward (gated off), custom domains, and premium-tier entitlement gating are all BUILT too. Remaining work is owner-blocked (see the banner above and [HANDOFF.md](../../HANDOFF.md)).
+- **Current state (2026-07-19):** A + B are code-complete for launch. **C (LinksPage) is BUILT** (6/6, #45–#50) — renderer, custom-domain fallback, templates, management UI, sanitised custom-HTML, age gate; custom-HTML is premium-gated with a kill switch OFF pending security sign-off. Public API v1, analytics/dashboard/CSV export, IP geolocation (gated off), UTM capture/forward (gated off), custom domains, and premium-tier entitlement gating are all BUILT too. Remaining work is owner-blocked (see the banner above and [HANDOFF.md](../../.github/HANDOFF.md)).
 
 ## 🏗️ GitHub Project Management
 
@@ -132,7 +164,7 @@
 | 5 | v0.6.0 | Organisation Management | ✅ Complete (1 issue) |
 | **6** | **v0.7.0** | **Compliance, Legal & Pre-Launch** | ✅ Complete (v0.7.0 + v1.0.0-rc tagged) |
 | — | **v1.0.0-rc** | **PRE-RELEASE CANDIDATE** | ✅ Tagged |
-| — | **v1.0.0 — Launch Hardening** | **Audit + schema remediation (#13)** | ✅ Dev-side work complete on `launch-prep/2026-07-09`; remaining items are owner actions (see HANDOFF.md) |
+| — | **v1.0.0 — Launch Hardening** | **Audit + schema remediation (#13)** | ✅ Dev-side work complete on `launch-prep/2026-07-09`; remaining items are owner actions (see `.github/HANDOFF.md`) |
 | 7 | v1.1.0 | API & Analytics | ✅ Complete — API framework/endpoints/keys/docs (#38–40, #75), analytics + dashboard + CSV export (#41/#42/#44), geolocation (#43, gated off), UTM (#92, gated off) |
 | 8 | v1.2.0 | LinksPage | ✅ Complete (6/6, #45–#50) — Component C is BUILT, not scaffolding |
 | 9 | v1.3.0 | Advanced Redirects | 🔜 6 issues (#51–56, post-launch) |
@@ -144,7 +176,7 @@
 ## 🚦 Launch Readiness
 
 > ⚠️ **Historical snapshot below is the 2026-06-04 audit verdict** — superseded by the
-> 2026-07-19 banner at the top of this file and by [HANDOFF.md](../../HANDOFF.md). Kept for
+> 2026-07-19 banner at the top of this file and by [HANDOFF.md](../../.github/HANDOFF.md). Kept for
 > the record. Current one-liner: **A + B are code-complete for launch; Component C is BUILT**
 > (not "not built" as this snapshot says); the launch-hardening branch was merged (PR #130,
 > then #157 re-aligned `main`/`alpha`); remaining blockers are owner actions (#93 cred
@@ -155,17 +187,17 @@
 - 🔴 **Outstanding manual action (#93):** rotate the plaintext legacy DB credential that was in `web/G2My.Link/public_html_legacy/dbConfig.php` (never committed to git; now gitignored; treat as compromised) and remove/archive that legacy dir.
 - See [audit-2026-06-04](audit-2026-06-04.md) and [installer-schema-cuercode-2026-06](installer-schema-cuercode-2026-06.md) for detail; reports in `docs/AUDIT_2026-06-04.md` and `docs/SCHEMA_REVIEW_2026-06-04.md`.
 
-## 🧰 Installer (2026-06, credential-dir note updated 2026-07-19)
+## 🧰 First installation (the setup wizard since #383 W7b; the old `install/` installer is removed)
 
-- **Web installer:** `web/Go2My.Link/public_html/install/index.php` (+ `.htaccess`) — self-locking, HTTPS-required, proof-of-control-token-gated, full-bootstrap wizard for all 3 components. Steps: requirements → DB test → import schema/procedures/seeds → create GlobalAdmin → generate keys + write shared `auth_creds.php` (0600) → lock.
-- **Credential model:** the 3 components share ONE server-wide `web/_auth_keys/auth_creds.php`; each component's `<Component>/.auth/auth_creds.php` (dot-prefixed, renamed from `_auth_keys/` — see #160 and patterns.md) is a thin `require_once` include of it. The installer writes the shared file and now also `mkdir`s each component's `.auth/` (0700) when absent (#160 — previously a fresh install couldn't bootstrap). The installer's own lock/token files stay at the shared `web/_auth_keys/.installed` / `.install_token` — unaffected by the rename.
-- **GlobalAdmin creation:** `g2ml_hashPassword()` (Argon2id) + INSERT into `tblUsers` (role `GlobalAdmin`, org `[default]`) + `tblUserAccountTypes` (accountTypeID `globaladmin`).
+- **Setup wizard:** `web/Go2My.Link/_admin/public_html/setup/index.php`, screens and work in `web/_functions/setup/install_screens.php` and `install_steps.php`, access rules in `wizard_access.php`. Check, database, build (plan engine), first administrator, finish (lock).
+- **Credential model:** the 3 components share ONE server-wide `web/_auth_keys/auth_creds.php`; each component's `<Component>/.auth/auth_creds.php` (dot-prefixed, renamed from `_auth_keys/` — see #160 and patterns.md) is a thin `require_once` include of it. The setup wizard writes the shared file and now also `mkdir`s each component's `.auth/` (0700) when absent (#160 — previously a fresh install couldn't bootstrap). The wizard's lock/token files stay at the shared `web/_auth_keys/.installed` / `.install_token` — unaffected by the rename.
+- **GlobalAdmin creation:** `g2ml_hashPassword()` (Argon2id) + INSERT into `tblUsers` (role `GlobalAdmin`, org `[default]`) + `tblUserAccountTypes` (accountTypeID `global-admin`).
 - Docs: `docs/INSTALL.md`. Runtime files `_auth_keys/.install_token` + `.installed` (shared) and each component's `.auth/auth_creds.php` are gitignored/untracked.
-- ⚠️ **Live-server cutover gap (#160):** the rename has no live-server migration step yet — the production host still has the old `<Component>/_auth_keys/` dirs. The one-off fix is 3 `mv`s (`_auth_keys` → `.auth` per component); see HANDOFF.md.
+- ⚠️ **Live-server cutover gap (#160):** the rename has no live-server migration step yet — the production host still has the old `<Component>/_auth_keys/` dirs. The one-off fix is 3 `mv`s (`_auth_keys` → `.auth` per component); see .github/HANDOFF.md.
 
-## 🎨 Dark/Light Mode
+## 🎨 Display Modes (#354)
 
-- Bootstrap 5.3 `data-bs-theme` on `<html>`; three states (auto/light/dark); persistence localStorage `g2ml-theme` + cookie `g2ml_theme`; CSS custom props `--g2ml-*`; navbar/footer pinned dark; FOUC prevention inline `<script>` + PHP cookie. Controller: `web/Go2My.Link/public_html/js/theme.js`.
+- No theme button any more. Four settings (colour scheme auto/light/dark, contrast, colour-blind friendly colours, movement) are chosen on the **Display settings** page (`/display`, main site and dashboard; form in `web/_includes/display_form.php`, rules in `web/_functions/display.php`). Read from the account, then the `g2ml_theme` cookie (only with optional cookies allowed), then the session, then the device (D-077 to D-082). `header.php` prints them on `<html>` as `data-bs-theme` and `data-g2ml-*`; "auto" is switched to dark before first paint by a small inline script. `js/theme.js` stores nothing (follows the device in "auto" and deletes the old local-storage item). Navbar and footer stay pinned dark. g2my.link and lnks.page follow the device only (`web/_functions/device_display.php`, D-079); the API pages read the same choice through `web/_includes/api_docs_display.php` (D-097). Full pattern: patterns.md, "Display Modes Pattern".
 
 ## 🚀 Phase 3 — Core Product (key files)
 
@@ -189,7 +221,7 @@
 - **Auth changes:** `loginUser()` checks `forcePasswordReset`, stores token in `$_SESSION`
 - **Security audit:** issues #79–#90 created and closed (CRLF injection, path traversal, TOCTOU, transaction wrapping) — re-verified intact by the 2026-06-04 audit
 - **UTM tracking (#92):** ✅ **SHIPPED** (`ea857f1`, 2026-07-10), settings-gated, OFF by default. Capture: `g2ml_extractTrackingParams()`; forward: `g2ml_appendUtmToDestination()` — both in `web/G2My.Link/_functions/redirect_resolver.php` + Component B `public_html/index.php`; settings seed `016_utm_tracking_settings.sql` (`redirect.forward_utm_params`, `analytics.capture_tracking_params`). #92 CLOSED. **Residual:** captured UTM lands in `tblActivityLog.logData` (JSON blob), not yet an indexed analytics dimension or dashboard breakdown — tracked in follow-up **#151**.
-- **API framework (#38/#39):** ✅ **SHIPPED** and CLOSED, along with key-management UI (#40), OpenAPI 3.1 + self-hosted Redoc docs (#75), and CueRCode wiring (#145). See the header block above and [HANDOFF.md](../../HANDOFF.md) for detail rather than duplicating here.
+- **API framework (#38/#39):** ✅ **SHIPPED** and CLOSED, along with key-management UI (#40), OpenAPI 3.1 + self-hosted Redoc docs (#75), and CueRCode wiring (#145). See the header block above and [HANDOFF.md](../../.github/HANDOFF.md) for detail rather than duplicating here.
 
 ## 🔗 CueRCode Dynamic-QR Integration (2026-06, schema-ready)
 
@@ -226,7 +258,7 @@
 - Legal pages: `legal/{terms,privacy,cookies,copyright,acceptable-use}/index.php` (`{{LEGAL_REVIEW_NEEDED}}` placeholders; need professional review)
 - Settings seed: `009_phase6_settings.sql` · PWA: `manifest.json` + `sw.js` (A/Admin/C) · WCAG audit done
 - Migration plan: `docs/MIGRATION_PLAN.md` + `web/_sql/dry_run.sql`
-- Translations: en-GB seed (~1,075 keys); 9 locales deferred (#71)
+- Translations: en-GB seed (about 3,100 keys, spread over many seed files); 9 locales deferred (#71)
 - **Releases tagged:** v0.7.0, v1.0.0-rc
 
 ## 🏷️ Account Types (Multi-Type Support)
@@ -241,13 +273,13 @@
 - **`ci.yml` ("CI"):** the required gate (`Frontend (ubuntu-latest)` + `Backend (ubuntu-latest)` status checks on the main-branch ruleset — job names are fixed, don't rename). Backend = PHP lint (`parallel-lint`) + **PHPStan level 5, now a hard gate** (`continue-on-error: false` — fixed by #159/#76, see the top banner: it was silently not running before). PHP_CodeSniffer steps remain `continue-on-error: true` (advisory; #153 tracks conformance).
 - **`lint.yml` ("Lint Workflows"):** `actionlint` over the workflow YAML files (added by #154/#155).
 - **`php-lint.yml`:** standalone PHP Lint workflow — uses `parallel-lint` (NOT `php-parallel-lint`) via `shivammathur/setup-php@v2`.
-- **`release.yml`:** per-component releases; lint tool aligned to `parallel-lint` (#111).
+- **`release.yml`:** signed releases of the whole platform, started by hand only (#384 U4); no per-component releases. Needs the owner's signing key and `release` environment first (docs/DEPLOYMENT.md).
 - **`sftp-deploy.yml`:** the real lftp/Dreamhost mirror pipeline (4 phases). Fixed #156 (unquoted `|` in exclude regexes made lftp treat it as a pipe, aborting every run). **Currently DISARMED** (`vars.SFTP_ENABLED=false`) pending #158 (the `--delete` mirror would wipe live `_auth_keys/`, `private_html/`, and an unrelated brand-assets site at the SFTP root).
 - **OpenAPI/Swagger docs:** self-hosted Redoc at `/api/docs`, issue #75 — BUILT (Phase 7).
 
 ## 🗄️ Database — key facts & gotchas
 
-- New DB: `mwtools_Go2MyLink` (InnoDB, utf8mb4_unicode_ci). Schema in `web/_sql/schema/` (000–035), procedures in `procedures/`, seeds in `seeds/`, data-migrations in `migrations/`.
+- New DB: `mwtools_Go2MyLink` (InnoDB, utf8mb4_unicode_ci). Schema in `web/_sql/schema/` (23 files, `000` to `060`), procedures in `procedures/`, seeds in `seeds/`, data-migrations in `migrations/`.
 - Redirect hot path: `sp_lookupShortURL` + `tblShortURLs.UQ_shortcode_org (shortCode, orgHandle)`.
 - **Fixed on branch (2026-06-04, verified on MySQL 9.6):** `sp_lookupShortURL` declared its EXIT HANDLER before variable DECLAREs (proc wouldn't compile → broke all B redirects); `033_payments.sql` had `tblPayments` FK to `tblPaymentDiscounts` before that table was created (aborted import).
 - Stored procedures use `DELIMITER //`; schema files begin with `USE mwtools_Go2MyLink;` and `000_create_database.sql` has `CREATE DATABASE`. `sp_logActivity` was **removed** (#126, dead code — the app does a direct INSERT) — a correctly-provisioned DB now has **2** stored procedures, not 3; `dry_run.sql` matches.
@@ -271,26 +303,110 @@
 These were built in the 2026-07-09/10/18 launch-prep cycle but were missing from this map:
 
 - **API framework (#38/#39/#40/#75):** `web/_functions/api_auth.php` (key auth, scopes, `hash_equals`), `api_ratelimit.php` (DB rate-limit), `web/Go2My.Link/public_html/api/v1/` (front controller + endpoint handlers: URL CRUD/bulk/list + org, `/analytics`), `web/Go2My.Link/_admin/public_html/pages/api-keys/` (key-management UI). OpenAPI 3.1 spec + self-hosted Redoc at `/api/docs`; vendored Redoc under `web/_libraries/` (post-CVE-2024-57083 version). `web/_schemas/api/` holds the JSON schemas.
-- **Analytics (#41/#42/#44):** `web/_functions/analytics.php` (time-bucketed aggregates), `web/Go2My.Link/_admin/public_html/pages/analytics/` (Chart.js dashboard, theme-aware), `web/Go2My.Link/_admin/public_html/analytics-export.php` (streaming CSV export), `web/_sql/schema/030_analytics.sql`, index migration `014_activitylog_analytics_indexes.sql`.
+- **Analytics (#41/#42/#44):** `web/_functions/analytics.php` (time-bucketed aggregates), `web/Go2My.Link/_admin/public_html/pages/analytics/` (Chart.js dashboard, theme-aware), `web/Go2My.Link/_admin/public_html/analytics-export.php` (CSV export: built in memory, then sent), `web/_sql/schema/030_analytics.sql`, index migration `014_activitylog_analytics_indexes.sql`.
 - **IP geolocation (#43, gated OFF):** `web/_functions/geolocation.php` (`g2ml_geolocateIP()`), vendored pure-PHP `MaxMind\Db\Reader` at `web/_libraries/maxminddb/` (no C extension needed), seed `web/_sql/seeds/017_geolocation_settings.sql`, CI fetch `scripts/fetch-geoip.sh`.
 - **UTM capture/forward (#92, gated OFF):** in `web/G2My.Link/_functions/redirect_resolver.php` + Component B `public_html/index.php`; seed `016_utm_tracking_settings.sql`.
 - **Premium-tier entitlements (#146):** `web/_functions/entitlements.php` (fail-open; enforces `maxLinks`/API-daily/domain-cap from `tblSubscriptionTiers`).
 - **Component C — LinksPage (#45–#50, 6/6 BUILT):** `web/Lnks.page/` is the live component (public_html/index.php resolves a handle to a rendered page — no longer a coming-soon placeholder); `web/Lnks.page/_functions/linkspage_{resolver,renderer}.php`; shared `web/_functions/{linkspage_manage,html_sanitiser,adult_content}.php`; custom-domain fallback `web/G2My.Link/_functions/linkspage_fallback.php`; management UI `web/Go2My.Link/_admin/public_html/pages/linkspage/`. `customHTML`/WYSIWYG (#49) is DOM-allowlist-sanitised, `script-src 'none'` CSP, premium-gated, **kill switch OFF by default** pending security sign-off — the product's highest stored-XSS surface.
 - **CueRCode wiring (#145):** QR-link create/re-point/scan attribution folded into `createShortURL()` + `logActivity()`; authenticates via a `qr:link`-scoped API key (no local `tblQRCodes`).
-- **Tests:** `tests/unit/` (DB-free, 58 test files as of 2026-07-19) and `tests/integration/` (DB-backed, skips cleanly with no DB) — see `tests/README.md` for the throwaway-MySQL one-liner. 519 unit tests passing per the 2026-07-19 gate run (see the top banner).
+- **Tests:** `tests/unit/` (DB-free; for the current counts run `php tests/run.php`, see the handoff) and `tests/integration/` (DB-backed, skips cleanly with no DB) — see `tests/README.md` for the throwaway-MySQL one-liner.
+
+## 🧹 Site polish sweep (2026-10-05 → 2026-11-02) — what changed and the traps
+
+The owner asked for a check of all three sites for anything that looks unfinished. The findings are
+issues #277–#295 (#289–#295 are design questions for later); the commits are in the handoff's
+Finished table. Things a future session needs to know:
+
+- **Pages run before the header (#278).** Both Go2My.Link front controllers (the main site and the
+  dashboard) run the page into a buffer and print `header.php` afterwards (g2my.link and lnks.page
+  do not use `header.php`), so a page sets its own `$pageTitle`, `$pageDesc`, status code and
+  redirects. Never print anything from a page before that buffer is taken.
+- **The dashboard keeps byte-identical copies** of `css/style.css`, `js/theme.js`, `js/app.js`,
+  `js/cookie-consent.js` and `js/forms.js` (#279, #286). Change the main site's file, then copy it
+  over the dashboard's; `tests/unit/dashboard_assets_test.php` fails if they differ. Links from the
+  dashboard to the main site go through `g2ml_mainSiteURL()`.
+- **Library fallbacks (#285):** Bootstrap and Font Awesome come from the CDN first, with copies in a
+  `vendor/` folder in go2my.link, the dashboard and g2my.link (lnks.page has none; g2my.link's own
+  error and holding pages carry the fallbacks). The `onerror` handler puts the replacement in the failed tag's place; it relies on the
+  CSP's `'unsafe-inline'` (DEV_NOTES.md). jQuery is gone. `library_fallbacks_test.php` checks them.
+- **`/pages/...` answers the branded 404** (an `.htaccess` rule, #285). PHP's own `require` of page files is not affected.
+- **Service workers (#283):** go2my.link's and the dashboard's cache static files only, never pages.
+  lnks.page has an old `sw.js` and `manifest.json` that nothing registers or links (noted on #305); the offline page's text comes
+  from `web/_includes/offline_page.php` (`g2ml_offlinePageText()`), with a thin `offline.php` on go2my.link and the dashboard.
+- **Sign-in and messages (#281):** a one-time message survives a redirect with `g2ml_flashSet()` /
+  `g2ml_flashTake()`; where to go after signing in is checked by `g2ml_safePostLoginRedirect()`.
+- **Search and sharing (#282):** a canonical address is printed only on a normal (200) page that is
+  not `noindex`; go2my.link and lnks.page each have `robots.txt` and a `sitemap.xml` checked against
+  `web/_schemas/external/sitemap-0.9.xsd` (the dashboard has `robots.txt` only, and g2my.link serves
+  its `robots.txt` from `robots.php`). The legal pages have a hub at `/legal` (#284).
+- **Contrast (#287):** the navigation bar is a constant deep blue in both modes. `style.css` uses CSS
+  `color-mix()` for hover and pressed colours; only the `.bg-primary` rule is wrapped in `@supports`,
+  so browsers from before 2023 keep its plain colour but lose some button fills (see the table at
+  the top of `style.css`).
+- **Seeds `067`–`073`** were added; seed `004` must be re-imported after the code is uploaded
+  (DEPLOYMENT.md, checklist A19–A25; A26 is #285's `vendor` short-code check).
+- **CI runs on Node 24** (#302, the Brotli "HTTP2Shell" review); `no_brotli_decoding_test.php` fails
+  if anything mentions Brotli or `Accept-Encoding`, or turns on cURL's decoding of compressed
+  responses.
+- **The polish check is standing rule 14** (#288); its automatic part is `site_polish_test.php`.
+- **Refusing a dashboard page (#306):** never ask `requireAuth()` for a role above `'User'`; its
+  refusal is a bare page with no menu. Check the role and call `g2ml_renderAccessDenied()` (or
+  `g2ml_renderOrgAccessDenied()` on organisation pages), then `return`. A unit test scans for it.
+- **Trap — browsers' Accept header names `application/xml`** on every page load and form submit.
+  Do not read it as an API client asking for XML; `g2ml_apiCreateWantsStructured()` shows how (#306).
+- **Trap — no DNS in some cloud containers:** two tests in `link_destination_test.php` look up
+  `example.com` and `en.wikipedia.org` and fail where host names do not resolve. The code is fine; see tests/README.md.
+- **Trap — rewriting `build-plan.json` with a JSON library** re-escapes over a hundred lines. Edit it
+  as text.
+
+## 🐘 PHP 8.6 readiness (2026-11-18 → 2026-11-23, #308) — what changed and the traps
+
+Supported: PHP 8.4 or newer, tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Baseline when this section was written (2026-11-23): 1069 unit and
+241 database tests on each of PHP 8.4.27, 8.5.12 and 8.6.0. Seeds: 37 (`074` added). The rules for
+supporting several versions are in `patterns.md` and `DEV_NOTES.md`.
+
+- **New files:** `web/_functions/url_ascii.php` (pure-PHP punycode and the letters-in-links
+  conversion, #309); `web/_functions/php_support.php` (how well a PHP version is supported; used by
+  the installer's warning); `scripts/php-lint.sh` (the strict lint: any deprecation, warning or
+  notice fails); `scripts/ci-php-run.sh` (runs a CI step on the host PHP or inside our own image);
+  `tests/docker/Dockerfile` (the test image).
+- **Settings:** `redirect.enforce_destination_check` (seed `074`, off): when on, a short link that
+  fails the stricter link check is refused when followed; the failure is logged whatever the setting.
+- **Trap — stock `php:8.x-cli` images lack `mysqli`** (and the 8.6 release-candidate image lacked
+  `mbstring`). Build the test image from `tests/docker/Dockerfile`; the 88 failures first seen on 8.6
+  were this, not the code.
+- **Trap — two test runs at once** remove each other's database unless `G2ML_TEST_DB_CONTAINER` and
+  `G2ML_TEST_NET` give them different names.
+- **Trap — the pinned `setup-php` (v2.37.2) still lists 8.6 as a nightly build.** The CI 8.6 legs use
+  our own image and check that `php -v` says exactly 8.6.x.
+- **Trap — `@` does not stop an exception.** The deprecated `ping()` threw on a dropped connection
+  under strict mysqli errors; `g2ml_dbConnectionIsAlive()` replaces it.
+- **Trap — an attribute on a class constant:** `#[\Override]` there is a fatal error on 8.4 and 8.5.
+  `#[\NoDiscard]` is safe (an unknown attribute is ignored on 8.4).
+- **Trap — PHPStan 2.2.4 caps `phpVersion` at 8.5.99** (#310).
+- **Fatal-error backtraces** come from `error_get_last()['trace']` on 8.5+; only file, line and
+  function names are logged, never arguments (`_g2ml_fatalErrorBacktrace()`).
 
 ## 📌 Standing Practices (Apply Every Session)
 
+> 🧭 **The full standing working rules are in [working-rules.md](working-rules.md)** (revised
+> 2026-09-22): plain English, the handoff kept current as you go, strongest model for planning and
+> cheapest capable model for building, helper plugins, cross-system review until clean, steps after
+> each task, the documentation sweep, autonomy, progress tables, one branch and one pull request,
+> and what to do when an AI service runs out. The short list below is kept for quick reference.
+
 1. **🏗️ GitHub Project Board** — Update org-level project (#4) as work progresses
-2. **📝 Documentation** — Keep updated: README.md, CHANGELOG.md, PROJECT_STATUS.md, DEV_NOTES.md
+2. **📝 Documentation** — Keep updated: README.md, CHANGELOG.md, PROJECT_STATUS.md, DEV_NOTES.md, the in-app Help section, and the API description (`openapi.yaml` → Redoc `/api/docs/` + Swagger UI `/api/docs/swagger/`)
 3. **🧠 Claude Context** — Keep `.claude/` files current (this portable memory, ProjectBrief, plans, [HISTORY.md](../HISTORY.md))
-4. **🤖 OpenAI Context** — Keep `.openai/` files current if also using OpenAI/ChatGPT
+4. **🤖 Codex Context** — Keep `.OpenAI/` current by running `sh scripts/sync-ai-context.sh` after editing `.claude/` or `CLAUDE.md` (a GitHub check fails if it is forgotten); update the root `AGENTS.md` by hand when a rule it summarises changes. *(Folder renamed from `.openai/` on 2026-09-21.)*
 5. **🚫 .gitignore** — Dynamically maintain as new tools introduced
 6. **🔗 PR Linking** — When closing issues, link the corresponding PR
-7. **💾 Commit Often** — Commit (but don't push) after each piece of work; user pushes manually
+7. **💾 Commit and push** — Commit **and push** each finished piece of work to the working branch (changed 2026-09-21; it used to be "commit, don't push"). One pull request to `alpha` later, when the owner says so — never stacked
 8. **✅ Issue Closure Protocol** — Check task checkboxes, add closing comment with commit/PR links, update board
 9. **🚫 No Shorthand** — No shorthand notation in ANY language — see [patterns.md](patterns.md)
 10. **🔍 Lint Everything** — Thorough syntax/lint/static analysis on ALL changes; fix all errors/warnings/recommendations
+11. **🤝 Handoff** — Keep [.github/HANDOFF.md](../../.github/HANDOFF.md) current as the work happens (the one handoff — never a second copy)
+12. **🔁 Cross-system review** — Every change reviewed by a different AI system from the builder, until a round is clean; say so plainly when the usual reviewer is unavailable
 
 ## 🔧 Key Conventions
 

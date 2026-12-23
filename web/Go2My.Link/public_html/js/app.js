@@ -12,7 +12,8 @@
  * ============================================================================
  *
  * Custom JS for go2my.link (Main Website).
- * jQuery 3.7 and Bootstrap 5.3 are loaded via CDN with local fallback.
+ * Bootstrap 5.3 is loaded from a CDN, with a local copy as the fallback.
+ * This file is plain JavaScript and does not use jQuery.
  *
  * Features:
  *   - Page load accessibility announcements
@@ -219,6 +220,10 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             scrollBehaviour = 'smooth';
         }
+        // The Display settings page can ask for the same (#354).
+        if (document.documentElement.getAttribute('data-g2ml-motion') === 'reduce') {
+            scrollBehaviour = 'auto'; // No smooth scrolling.
+        }
         resultDiv.scrollIntoView({ behavior: scrollBehaviour, block: 'nearest' });
 
         // Move focus to copy button for keyboard users (WCAG 2.4.3)
@@ -306,13 +311,34 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     /**
+     * True while the button is showing its "Copied!" words, so a second click
+     * during that time cannot save "Copied!" as the words to go back to.
+     */
+    var copyShowingSuccess = false;
+
+    /**
      * Show copy success feedback on the button.
+     *
+     * The visible words change to "Copied!", so the button's accessible name
+     * (aria-label) changes with them, then both go back after two seconds.
+     * The translated "Copied!" comes from the button's data-copied-text.
      */
     function showCopySuccess() {
         if (!copyBtn || !copyText) { return; }
+        if (copyShowingSuccess) { return; }
 
-        var originalText = copyText.textContent;
-        copyText.textContent = 'Copied!';
+        copyShowingSuccess = true;
+
+        var originalText  = copyText.textContent;
+        var originalLabel = copyBtn.getAttribute('aria-label');
+        var copiedText    = copyBtn.getAttribute('data-copied-text');
+
+        if (!copiedText) {
+            copiedText = 'Copied!';
+        }
+
+        copyText.textContent = copiedText;
+        copyBtn.setAttribute('aria-label', copiedText);
         copyBtn.classList.remove('btn-outline-success');
         copyBtn.classList.add('btn-success');
 
@@ -320,8 +346,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
         setTimeout(function() {
             copyText.textContent = originalText;
+            if (originalLabel) {
+                copyBtn.setAttribute('aria-label', originalLabel);
+            } else {
+                copyBtn.removeAttribute('aria-label');
+            }
             copyBtn.classList.remove('btn-success');
             copyBtn.classList.add('btn-outline-success');
+            copyShowingSuccess = false;
         }, 2000);
     }
 

@@ -35,7 +35,8 @@
  *
  * Everything this page needs is a plain file sitting on disk. There is no
  * Docker container, no Composer install, no Node.js process and no build step
- * at any point — upload the directory and it works. The Swagger UI JavaScript
+ * on the server — upload the directory and it works. (The bundle is built
+ * beforehand, on a developer's machine, and committed.) The Swagger UI JavaScript
  * and stylesheet are vendored locally under vendor/, so the page also makes no
  * call to any third-party network host: it will render correctly on a server
  * with no outbound internet access at all.
@@ -65,9 +66,12 @@
  * Dark and light mode
  * ----------------------------------------------------------------------------
  *
- * The site remembers a visitor's theme choice in the `g2ml_theme` cookie
- * ('auto', 'light' or 'dark'), which is written by /js/theme.js on the main
- * site. This page reads that cookie in PHP and stamps `data-bs-theme` on the
+ * High contrast, colour-blind friendly colours and reduced motion are read the
+ * same way and printed as data-g2ml-* attributes (D-078).
+ *
+ * This page reads the visitor's display choice with the same function as the
+ * rest of the site (#354): the account, then the `g2ml_theme` cookie when
+ * optional cookies are allowed, then the session, then the device. It stamps `data-bs-theme` on the
  * <html> element before a single byte of markup is sent, so there is no flash
  * of the wrong colours while the page loads. When the preference is 'auto' (or
  * the visitor has never been to the main site) no attribute is set and
@@ -88,52 +92,37 @@
  *     - OpenAPI spec:   web/Go2My.Link/public_html/api/openapi.yaml
  *     - Redoc page:     web/Go2My.Link/public_html/api/docs/index.php
  *     - Swagger UI:     https://github.com/swagger-api/swagger-ui (Apache-2.0)
- *     - Vendored build: vendor/swagger-ui-bundle.js (v5.32.15)
+ *     - Vendored build: vendor/swagger-ui-bundle.js (v5.36.0, built by us with
+ *                       DOMPurify 3.5.2: scripts/swagger-ui-build, D-162)
  *     - Scoped CSP:     web/Go2My.Link/public_html/api/docs/swagger/.htaccess
  * ============================================================================
  */
 
 // ============================================================================
-// 🎨 Theme preference — read the site-wide cookie, server-side
+// 🚧 Only named people may use a test copy (#357, D-087)
 // ============================================================================
-// This mirrors the logic in web/_includes/header.php. It is repeated here
-// rather than included because this page deliberately does not bootstrap the
-// application (no database connection, no session, no settings lookup) — it
-// must stay renderable even when the database is down.
+// This page does not start the application. On a test copy this does, so
+// that only someone allowed to use that copy gets the page: a removed person
+// is refused at once. On the live copy it does nothing.
 // ============================================================================
-$g2mlThemePreference = 'auto';
+$g2mlGateSite = 'main'; // Which site this page belongs to.
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'test_gate_standalone.php'; // The check.
 
-if (isset($_COOKIE['g2ml_theme']) && is_string($_COOKIE['g2ml_theme']))
-{
-    $g2mlThemePreference = $_COOKIE['g2ml_theme'];
-}
-
-$g2mlValidThemes = ['auto', 'light', 'dark'];
-
-if (!in_array($g2mlThemePreference, $g2mlValidThemes, true))
-{
-    $g2mlThemePreference = 'auto';
-}
-
-// For an explicit 'light' or 'dark' choice we stamp the attribute so the
-// choice wins outright. For 'auto' we deliberately stamp nothing, which lets
-// the stylesheet's prefers-color-scheme rules decide.
-$g2mlThemeAttribute = '';
-
-if ($g2mlThemePreference === 'light' || $g2mlThemePreference === 'dark')
-{
-    $g2mlThemeAttribute = ' data-bs-theme="' . htmlspecialchars($g2mlThemePreference, ENT_QUOTES, 'UTF-8') . '"';
-}
+// ============================================================================
+// 🎨 The visitor's display choice, shared with the Redoc page (#354, D-097)
+// ============================================================================
+// Sets $g2mlThemeAttribute, printed on the <html> element below.
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY_SEPARATOR . 'api_docs_display.php'; // Reads the choice.
 ?>
 <!DOCTYPE html>
-<html lang="en-GB" dir="ltr"<?php echo $g2mlThemeAttribute; ?>>
+<html lang="en-GB" dir="ltr"<?php echo $GLOBALS['g2mlThemeAttribute']; // Made by api_docs_display.php; read from the page's own variables because the checker cannot follow that include. ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Go2My.Link — API Console (Swagger UI)</title>
     <meta name="description" content="Interactive OpenAPI 3.1 console for the Go2My.Link public API (/api/v1/*) — read the reference and send real, authenticated test requests.">
     <meta name="robots" content="index, follow">
-    <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
+    <link rel="icon" type="image/png" href="/favicon.png">
     <link rel="canonical" href="https://go2my.link/api/docs/swagger/">
 
     <link rel="stylesheet" type="text/css" href="/api/docs/swagger/vendor/swagger-ui.css">
@@ -165,7 +154,7 @@ if ($g2mlThemePreference === 'light' || $g2mlThemePreference === 'dark')
         <p id="g2ml-swagger-loading">Loading the Go2My.Link API console…</p>
     </main>
 
-    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js"></script>
+    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js?v=5.36.0-dompurify-3.5.2"></script>
     <script src="/api/docs/swagger/init.js"></script>
 </body>
 </html>

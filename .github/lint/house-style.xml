@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<!--
+  Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+  All rights reserved.
+
+  This source code is proprietary and confidential.
+  Unauthorised copying, modification, or distribution is strictly prohibited.
+-->
+
+<!-- ========================================================================
+     Go2My.Link: house-style check (#341, D-053)
+     ========================================================================
+
+     Reports the shorthand PHP the project does not allow, and (#336) three
+    comment rules: a copyright header on every file, a doc block above every
+    named function, and a comment in every group of lines (D-053, D-156). It
+    scans web/, tests/ and scripts/. It does NOT judge
+     layout (the old PSR-12 rules disagreed with the project's Allman braces
+     and were removed). Run by scripts/ci-house-style.php, which compares the
+     counts with .github/lint/house-style-baseline.json.
+
+     Still left to review, because PHP_CodeSniffer cannot judge them: whether a
+     comment is a real one (not filler), and line length.
+     ======================================================================== -->
+
+<ruleset name="Go2MyLinkHouseStyle">
+    <description>Go2My.Link house style: no shorthand and the comment rules (D-053, D-156)</description>
+
+    <!-- Paths are relative to the repository root, where the check is run. -->
+    <file>web</file>
+    <file>tests</file>
+    <file>scripts</file>
+
+    <!-- Copied libraries and secrets are not ours to restyle. -->
+    <exclude-pattern>web/_libraries/*</exclude-pattern>
+    <exclude-pattern>web/_auth_keys/*</exclude-pattern>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
+
+    <arg name="extensions" value="php"/>
+
+    <!-- A phpcs:disable or phpcs:ignore comment must not hide a finding. -->
+    <arg name="ignore-annotations"/>
+
+    <!-- Ternaries (the question-mark choice and the Elvis form). -->
+    <rule ref="Squiz.PHP.DisallowInlineIf"/>
+
+    <!-- An if, else, foreach or while with no braces. -->
+    <rule ref="Generic.ControlStructures.InlineControlStructure"/>
+
+    <!-- The short open tag. -->
+    <rule ref="Generic.PHP.DisallowShortOpenTag"/>
+
+    <!-- ??, ??=, match, alternative syntax and the short echo tag. -->
+    <rule ref="./HouseStyle/Sniffs/Shorthand/NoShorthandSniff.php"/>
+
+    <!-- A copyright header on every file (D-053). -->
+    <rule ref="./HouseStyle/Sniffs/Comments/FileHeaderSniff.php"/>
+
+    <!-- A doc block above every named function and method (D-053). -->
+    <rule ref="./HouseStyle/Sniffs/Comments/FunctionDocBlockSniff.php"/>
+
+    <!-- A comment in every group of lines (D-156). -->
+    <rule ref="./HouseStyle/Sniffs/Comments/GroupCommentSniff.php"/>
+</ruleset>

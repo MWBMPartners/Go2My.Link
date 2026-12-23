@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// The page title and description: the translated text, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('legal.privacy_title');
 } else {
@@ -55,7 +56,18 @@ if (function_exists('getSetting')) {
 } else {
     $contactEmail = 'hello@go2my.link';
 }
-$hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hide_review_placeholders', '0') === '1';
+// getSetting() returns this boolean setting as true/false, never the text '1' (#284).
+$hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hide_review_placeholders', false) === true;
+
+// The retention numbers and wording come from the same settings the clean-up
+// job reads (#253). THE WORDING NEEDS THE OWNER'S LEGAL REVIEW (D-014).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'legal_facts.php';
+// The one list of cookies and stored files, shared with the Cookie Policy (#349).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'browser_storage.php';
+// Whether the leaked password check is on, for the paragraph about it (#351).
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'leaked_password.php';
+// Read those settings once for the whole page.
+$retentionFacts = g2ml_privacyRetentionFacts();
 ?>
 
 <!-- ====================================================================== -->
@@ -65,7 +77,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
     <div class="container">
         <h1 id="privacy-heading" class="display-4 fw-bold">
             <i class="fas fa-user-shield me-2" aria-hidden="true"></i>
-            <?php if (function_exists('__')) { echo __('legal.privacy_heading'); } else { echo 'Privacy Policy'; } ?>
+            <?php if (function_exists('__')) { echo __('legal.privacy_heading'); } else { echo 'Privacy Policy'; } // Shows the text for translation key "legal.privacy_heading", or built-in English wording when the translation function is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary mt-3">
             <?php echo htmlspecialchars($pageDesc, ENT_QUOTES, 'UTF-8'); ?>
@@ -95,7 +107,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <div class="card-body">
                         <h2 id="privacy-toc-heading" class="card-title h5 mb-3">
                             <i class="fas fa-list me-2" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('legal.toc_heading'); } else { echo 'Table of Contents'; } ?>
+                            <?php if (function_exists('__')) { echo __('legal.toc_heading'); } else { echo 'Table of Contents'; } // Shows the text for translation key "legal.toc_heading", or built-in English wording when the translation function is not loaded. ?>
                         </h2>
                         <nav aria-label="Table of Contents">
                             <ol class="list-group list-group-numbered list-group-flush">
@@ -186,30 +198,30 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s1" class="h4 fw-bold mb-3">
-                    1. <?php if (function_exists('__')) { echo __('legal.privacy_s1_title'); } else { echo 'Introduction'; } ?>
+                    1. <?php if (function_exists('__')) { echo __('legal.privacy_s1_title'); } else { echo 'Introduction'; } // Shows the text for translation key "legal.privacy_s1_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_intro'); } else { echo 'Welcome to ' . htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') . ' (the "Service"), operated by ' . htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8') . ', trading as ' . htmlspecialchars($companyTrading, ENT_QUOTES, 'UTF-8') . ', a company registered in the United Kingdom.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_intro'); } else { echo 'Welcome to ' . htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') . ' (the "Service"), operated by ' . htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8') . ', trading as ' . htmlspecialchars($companyTrading, ENT_QUOTES, 'UTF-8') . ', a company registered in the United Kingdom.'; } // Shows the text for translation key "legal.privacy_s1_intro", or built-in English wording (with the site, company and trading names made safe for HTML) when the translation function is not loaded. ?>
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_scope'); } else { echo 'This Privacy Policy explains how we collect, use, store, share, and protect your personal data when you use our URL shortening service across our three domains:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_scope'); } else { echo 'This Privacy Policy explains how we collect, use, store, share, and protect your personal data when you use our URL shortening service across our three domains:'; } // Shows the text for translation key "legal.privacy_s1_scope", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <ul>
-                    <li><strong>go2my.link</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_domain_a'); } else { echo 'Main website, account management, and URL creation'; } ?></li>
+                    <li><strong>go2my.link</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_domain_a'); } else { echo 'Main website, account management, and URL creation'; } // Shows the text for translation key "legal.privacy_domain_a", or built-in English wording when the translation function is not loaded. ?></li>
                     <li><strong>g2my.link</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_domain_b'); } else { echo 'Short link redirection service'; } ?></li>
                     <li><strong>lnks.page</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_domain_c'); } else { echo 'LinksPage public profile pages'; } ?></li>
                 </ul>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_controller'); } else { echo 'For the purposes of applicable data protection legislation (including the UK General Data Protection Regulation, the EU General Data Protection Regulation, and the Data Protection Act 2018), the data controller is:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_controller'); } else { echo 'For the purposes of applicable data protection legislation (including the UK General Data Protection Regulation, the EU General Data Protection Regulation, and the Data Protection Act 2018), the data controller is:'; } // Shows the text for translation key "legal.privacy_s1_controller", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <div class="card bg-body-tertiary mb-3">
                     <div class="card-body">
-                        <strong><?php echo htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8'); ?></strong><br>
+                        <strong><?php echo htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8'); // Shows $companyName, made safe for HTML. ?></strong><br>
                         <?php if (function_exists('__')) { echo __('legal.privacy_trading_as'); } else { echo 'Trading as'; } ?>
                         <?php echo htmlspecialchars($companyTrading, ENT_QUOTES, 'UTF-8'); ?><br>
                         <a href="mailto:<?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>">
@@ -219,7 +231,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </div>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_consent'); } else { echo 'By accessing or using the Service, you acknowledge that you have read and understood this Privacy Policy. If you do not agree with our data practices, please do not use the Service.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s1_consent'); } else { echo 'By accessing or using the Service, you acknowledge that you have read and understood this Privacy Policy. If you do not agree with our data practices, please do not use the Service.'; } // Shows the text for translation key "legal.privacy_s1_consent", or built-in English wording when the translation function is not loaded. ?>
                 </p>
             </div>
         </div>
@@ -234,11 +246,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s2" class="h4 fw-bold mb-3">
-                    2. <?php if (function_exists('__')) { echo __('legal.privacy_s2_title'); } else { echo 'Data We Collect'; } ?>
+                    2. <?php if (function_exists('__')) { echo __('legal.privacy_s2_title'); } else { echo 'Data We Collect'; } // Shows the text for translation key "legal.privacy_s2_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_intro'); } else { echo 'We collect different types of data depending on how you interact with the Service. Below is a summary of the categories of personal data we may collect.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_intro'); } else { echo 'We collect different types of data depending on how you interact with the Service. Below is a summary of the categories of personal data we may collect.'; } // Shows the text for translation key "legal.privacy_s2_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <!-- 2.1 Account Data -->
@@ -254,7 +266,18 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_password'); } else { echo 'Password (stored as a one-way cryptographic hash &mdash; we never store your plaintext password)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_org'); } else { echo 'Organisation name (if you create or join an organisation)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_account_prefs'); } else { echo 'Account preferences and settings'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_account_display', 'Your display choice (colour scheme, contrast, colours and movement), if you save one on the Display settings page while signed in. It is stored on your account whatever your cookie choice, including when your browser sends Do Not Track or Global Privacy Control, and is used on the main website and dashboard while you are signed in, and in the same browser after you sign out (until you close it, or for a year if you allow optional cookies). It is kept until you change it or your account is erased.')); // #367: stored on the account. Needs legal review (D-014). ?></li>
                 </ul>
+
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_account_age', 'You must be 16 or over to create an account, and we ask you to confirm this. We do not ask for or store your date of birth. When you register we also record the date and time you accepted the Terms and the version you accepted.')); // The age statement (#355, D-085). ?>
+                </p>
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it. ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <p class="mb-0 mt-2"><?php echo g2ml_sanitiseOutput(g2ml_words('legal.account_age_review', 'The minimum age of 16 for an account needs legal review, including how it fits with the other ages stated in the Terms and the Privacy Policy.')); // What needs reviewing. ?></p>
+                </div>
+                <?php } // End of the review flag. ?>
 
                 <!-- 2.2 Usage Data -->
                 <h3 class="h5 mt-4 mb-2">
@@ -264,17 +287,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_desc'); } else { echo 'When you interact with the Service, we automatically collect:'; } ?>
                 </p>
                 <ul>
-                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_ip'); } else { echo 'IP address (may be truncated or anonymised for analytics)'; } ?></li>
+                    <li><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_ip_collected', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_ua'); } else { echo 'Browser type and user agent string'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_time'); } else { echo 'Date and time of access (timestamps)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_referrer'); } else { echo 'Referring URL (the page that linked you to us)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_pages'); } else { echo 'Pages and features you access within the Service'; } ?></li>
-                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_usage_device'); } else { echo 'Device type, operating system, and screen resolution'; } ?></li>
+                    <li><?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_usage_device_v2', 'Type of device, browser and operating system, worked out from what your browser sends')); ?></li>
                 </ul>
 
                 <!-- 2.3 Short URL Data -->
                 <h3 class="h5 mt-4 mb-2">
-                    2.3 <?php if (function_exists('__')) { echo __('legal.privacy_s2_shorturl_title'); } else { echo 'Short URL Data'; } ?>
+                    2.3 <?php if (function_exists('__')) { echo __('legal.privacy_s2_shorturl_title'); } else { echo 'Short URL Data'; } // Shows the text for translation key "legal.privacy_s2_shorturl_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s2_shorturl_desc'); } else { echo 'When you create or interact with short URLs, we collect:'; } ?>
@@ -286,21 +309,58 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_shorturl_meta'); } else { echo 'URL metadata (title, description, creation date, expiry settings)'; } ?></li>
                 </ul>
 
-                <!-- 2.4 Cookies & Local Storage -->
+                <?php
+                    /*
+                        Added for #219: this section lists LinksPage data, which the
+                        Service has been collecting since LinksPages launched. Nothing
+                        here is a change in what is collected — it is a change in what
+                        this policy discloses. This note is a PHP comment, not an HTML
+                        comment, because anyone can read a public page's HTML with
+                        View Source, and internal change notes and file names do not
+                        belong there.
+                    */
+                ?>
+                <!-- 2.4 LinksPage Data -->
                 <h3 class="h5 mt-4 mb-2">
-                    2.4 <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_title'); } else { echo 'Cookies &amp; Local Storage'; } ?>
+                    2.4 <?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_title'); } else { echo 'LinksPage Data'; } ?>
                 </h3>
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_desc'); } else { echo 'We use cookies and browser local storage to provide essential functionality. This includes session management, theme preferences (dark/light mode), and CSRF protection tokens. For full details, see our'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_desc'); } else { echo 'When you create a LinksPage — a public profile page on lnks.page — we collect:'; } ?>
+                </p>
+                <ul>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_profile'); } else { echo 'Your page title, bio/description, and profile avatar image'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_design'); } else { echo 'Your chosen template, theme and background colours, font, any social media links you add, and any custom HTML or CSS you add (where that feature is available on your plan)'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_items'); } else { echo 'The links you add to the page, including each one\'s title, destination URL, description, and icon'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s2_linkspage_public'); } else { echo 'A published LinksPage is a public page: everything on it is visible to anyone who opens its address, not only to you'; } ?></li>
+                </ul>
+
+                <!-- 2.5 Cookies & Local Storage -->
+                <h3 class="h5 mt-4 mb-2">
+                    2.5 <?php if (function_exists('__')) { echo __('legal.privacy_s2_cookies_title'); } else { echo 'Cookies &amp; Local Storage'; } // Shows the text for translation key "legal.privacy_s2_cookies_title", or built-in English wording when the translation function is not loaded. ?>
+                </h3>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_cookies_desc_v3', 'We use cookies for your session, your cookie answers and age confirmation on some LinksPages. Only while optional cookies are allowed, we also use cookies to remember your display choice and language. While they are not allowed, a display choice you make is held on our server, found through the session cookie, and used until you close your browser. If you save a display choice while signed in, it is also stored on your account, whatever your cookie choice. The main website and dashboard also keep a few of their own files in your browser for offline use. We do not store anything in your browser\'s local storage. Security tokens for forms are kept on our server, not in cookies. For full details, see our')); ?>
                     <a href="/legal/cookies"><?php if (function_exists('__')) { echo __('legal.cookie_policy_link'); } else { echo 'Cookie Policy'; } ?></a>.
                 </p>
 
-                <!-- 2.5 DNT / GPC Signals -->
+                <!-- 2.6 DNT / GPC Signals -->
                 <h3 class="h5 mt-4 mb-2">
-                    2.5 <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_title'); } else { echo 'Do Not Track &amp; Global Privacy Control Signals'; } ?>
+                    2.6 <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_title'); } else { echo 'Do Not Track &amp; Global Privacy Control Signals'; } // Shows the text for translation key "legal.privacy_s2_dnt_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_dnt_desc'); } else { echo 'We respect Do Not Track (DNT) and Global Privacy Control (GPC) signals sent by your browser. When we detect these signals, we limit data collection to what is strictly necessary for the Service to function. See Section 12 for more details.'; } ?>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_dnt_desc_v2', 'We respect Do Not Track (DNT) and Global Privacy Control (GPC) signals sent by your browser. When we detect either, and we are set to honour them (our normal setting), we set no optional cookies. We still keep some records that include your IP address, such as security records, fault records and records of your cookie choices. See Section 12 for more details.')); ?>
+                </p>
+
+                <?php // #352: what the contact form collects. This wording needs legal review (D-014). ?>
+                <!-- 2.7 Contact Form Messages -->
+                <h3 class="h5 mt-4 mb-2">
+                    2.7 <?php if (function_exists('__')) { echo __('legal.privacy_s2_contact_title'); } else { echo 'Contact Form Messages'; } // The heading. ?>
+                </h3>
+                <p>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s2_contact_desc'); } else { echo 'When you send us a message with the contact form, we collect your name, email address, subject (if you give one) and message. We email it to our team and also save a copy, so that we can read it and reply. Our global administrators can read saved messages. Section 7 says how long they are kept.'; } // What is collected. ?>
+                </p>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s2_contact_record', 'When you send a message that passes our checks, we also make records in our activity log: one of the message being sent and, normally, one of the email to our team. They are made even if the email or the saved copy then fails. Between them they hold the date and time, your internet (IP) address, your browser details (and the browser, operating system and type of device worked out from them), the address of the page that referred you, the address of our page that received the form, your account number if you are signed in, whether you gave a subject, whether a copy of your message was saved and whether the email was sent. We do not put your name, email address, subject or message into these records. They are not made if activity logging is switched off, if your browser sends Do Not Track or Global Privacy Control while we are set to honour those signals (our normal setting), or if we are set to treat every visitor as asking not to be tracked. The "Click/analytics data" and "Activity/audit logs" rows in Section 7 say how long these records and the details in them are kept.')); // #367: the activity record. Needs legal review (D-014). ?>
                 </p>
             </div>
         </div>
@@ -315,15 +375,15 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s3" class="h4 fw-bold mb-3">
-                    3. <?php if (function_exists('__')) { echo __('legal.privacy_s3_title'); } else { echo 'How We Use Your Data'; } ?>
+                    3. <?php if (function_exists('__')) { echo __('legal.privacy_s3_title'); } else { echo 'How We Use Your Data'; } // Shows the text for translation key "legal.privacy_s3_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s3_intro'); } else { echo 'We use the personal data we collect for the following purposes:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s3_intro'); } else { echo 'We use the personal data we collect for the following purposes:'; } // Shows the text for translation key "legal.privacy_s3_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <h3 class="h5 mt-4 mb-2">
-                    3.1 <?php if (function_exists('__')) { echo __('legal.privacy_s3_service_title'); } else { echo 'Providing the Service'; } ?>
+                    3.1 <?php if (function_exists('__')) { echo __('legal.privacy_s3_service_title'); } else { echo 'Providing the Service'; } // Shows the text for translation key "legal.privacy_s3_service_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_service_shorten'); } else { echo 'Creating, managing, and resolving shortened URLs'; } ?></li>
@@ -333,7 +393,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    3.2 <?php if (function_exists('__')) { echo __('legal.privacy_s3_analytics_title'); } else { echo 'Analytics &amp; Improvement'; } ?>
+                    3.2 <?php if (function_exists('__')) { echo __('legal.privacy_s3_analytics_title'); } else { echo 'Analytics &amp; Improvement'; } // Shows the text for translation key "legal.privacy_s3_analytics_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_analytics_clicks'); } else { echo 'Tracking click statistics for your shortened URLs (visible in your dashboard)'; } ?></li>
@@ -342,16 +402,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    3.3 <?php if (function_exists('__')) { echo __('legal.privacy_s3_security_title'); } else { echo 'Security &amp; Abuse Prevention'; } ?>
+                    3.3 <?php if (function_exists('__')) { echo __('legal.privacy_s3_security_title'); } else { echo 'Security &amp; Abuse Prevention'; } // Shows the text for translation key "legal.privacy_s3_security_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_security_rate'); } else { echo 'Rate limiting to prevent abuse of the URL creation service'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_security_attempts'); } else { echo 'Limiting how often the sign-up, contact, password-reset and home page link forms can be used from one connection, and asking for a CAPTCHA after repeated failed sign-ins, using a scrambled (keyed hash) form of your IP address. This is recorded even if your browser sends Do Not Track or Global Privacy Control'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_security_spam'); } else { echo 'Detecting and blocking spam, malicious URLs, and fraudulent activity'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_security_audit'); } else { echo 'Maintaining audit logs for security monitoring and incident response'; } ?></li>
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    3.4 <?php if (function_exists('__')) { echo __('legal.privacy_s3_comms_title'); } else { echo 'Communications'; } ?>
+                    3.4 <?php if (function_exists('__')) { echo __('legal.privacy_s3_comms_title'); } else { echo 'Communications'; } // Shows the text for translation key "legal.privacy_s3_comms_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_comms_service'); } else { echo 'Sending service-related notifications (e.g., account verification, password resets)'; } ?></li>
@@ -360,7 +421,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    3.5 <?php if (function_exists('__')) { echo __('legal.privacy_s3_legal_title'); } else { echo 'Legal Obligations'; } ?>
+                    3.5 <?php if (function_exists('__')) { echo __('legal.privacy_s3_legal_title'); } else { echo 'Legal Obligations'; } // Shows the text for translation key "legal.privacy_s3_legal_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s3_legal_comply'); } else { echo 'Complying with applicable laws, regulations, and legal processes'; } ?></li>
@@ -380,18 +441,18 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s4" class="h4 fw-bold mb-3">
-                    4. <?php if (function_exists('__')) { echo __('legal.privacy_s4_title'); } else { echo 'Legal Basis for Processing (GDPR Art. 6)'; } ?>
+                    4. <?php if (function_exists('__')) { echo __('legal.privacy_s4_title'); } else { echo 'Legal Basis for Processing (GDPR Art. 6)'; } // Shows the text for translation key "legal.privacy_s4_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s4_intro'); } else { echo 'Under the UK GDPR and EU GDPR, we rely on the following legal bases when processing your personal data:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s4_intro'); } else { echo 'Under the UK GDPR and EU GDPR, we rely on the following legal bases when processing your personal data:'; } // Shows the text for translation key "legal.privacy_s4_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <div class="table-responsive">
                     <table class="table table-bordered table-striped">
                         <thead class="table-dark">
                             <tr>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s4_col_basis'); } else { echo 'Legal Basis'; } ?></th>
+                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s4_col_basis'); } else { echo 'Legal Basis'; } // Shows the text for translation key "legal.privacy_s4_col_basis", or built-in English wording when the translation function is not loaded. ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s4_col_purpose'); } else { echo 'Purpose'; } ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s4_col_examples'); } else { echo 'Examples'; } ?></th>
                             </tr>
@@ -433,21 +494,21 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s5" class="h4 fw-bold mb-3">
-                    5. <?php if (function_exists('__')) { echo __('legal.privacy_s5_title'); } else { echo 'Data Sharing'; } ?>
+                    5. <?php if (function_exists('__')) { echo __('legal.privacy_s5_title'); } else { echo 'Data Sharing'; } // Shows the text for translation key "legal.privacy_s5_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <div class="alert alert-info" role="alert">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
-                    <strong><?php if (function_exists('__')) { echo __('legal.privacy_no_sale'); } else { echo 'We do not sell your personal data.'; } ?></strong>
+                    <strong><?php if (function_exists('__')) { echo __('legal.privacy_no_sale'); } else { echo 'We do not sell your personal data.'; } // Shows the text for translation key "legal.privacy_no_sale", or built-in English wording when the translation function is not loaded. ?></strong>
                     <?php if (function_exists('__')) { echo __('legal.privacy_no_sale_detail'); } else { echo 'We have never sold personal data and have no plans to do so. We do not share your data with third parties for their own marketing purposes.'; } ?>
                 </div>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s5_intro'); } else { echo 'We may share your data with the following categories of recipients, strictly as necessary:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s5_intro'); } else { echo 'We may share your data with the following categories of recipients, strictly as necessary:'; } // Shows the text for translation key "legal.privacy_s5_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <h3 class="h5 mt-4 mb-2">
-                    5.1 <?php if (function_exists('__')) { echo __('legal.privacy_s5_providers_title'); } else { echo 'Service Providers'; } ?>
+                    5.1 <?php if (function_exists('__')) { echo __('legal.privacy_s5_providers_title'); } else { echo 'Service Providers'; } // Shows the text for translation key "legal.privacy_s5_providers_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s5_providers_desc'); } else { echo 'We use trusted third-party providers to help operate the Service. These providers only process data on our behalf and under our instructions:'; } ?>
@@ -471,8 +532,23 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </table>
                 </div>
 
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct_v2', 'Your browser also contacts some companies directly, which gives them your IP address and details of your browser: jsDelivr and cdnjs (Cloudflare), which deliver design files for our pages; whoever hosts a picture or icon that a LinksPage owner has added to their page; Gravatar, only if we switch on its profile pictures; and, when a CAPTCHA check is switched on for a form, Cloudflare or Google.')); ?>
+                </p>
+                <?php if (function_exists('g2ml_leakedPasswordCheckIsOn') && g2ml_leakedPasswordCheckIsOn()) { // Said only while the check is switched on (#351). ?>
+                <p>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_leaked', 'When you choose a new password (when you sign up, change it or reset it), our server asks the Have I Been Pwned service (api.pwnedpasswords.com) whether that password is on its list of passwords leaked from other websites. We send it only the first five characters of a scrambled form of the password (a SHA-1 hash) and compare the rest ourselves. We do not send it your password, your name, your email address or your internet address; like any web request, ours shows it our server\'s internet address. We do not check passwords when you sign in.')); // What is sent, and to whom. ?>
+                </p>
+                <?php } // End of the leaked password paragraph. ?>
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s5_direct_review', 'How these companies are described, and the safeguards for sending data to them, needs legal review.')); // What needs reviewing. ?>
+                </div>
+                <?php } // End of the review flag. ?>
+
                 <h3 class="h5 mt-4 mb-2">
-                    5.2 <?php if (function_exists('__')) { echo __('legal.privacy_s5_law_title'); } else { echo 'Law Enforcement &amp; Legal Requirements'; } ?>
+                    5.2 <?php if (function_exists('__')) { echo __('legal.privacy_s5_law_title'); } else { echo 'Law Enforcement &amp; Legal Requirements'; } // Shows the text for translation key "legal.privacy_s5_law_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s5_law_desc'); } else { echo 'We may disclose your personal data if required to do so by law, or if we believe in good faith that such disclosure is necessary to:'; } ?>
@@ -485,13 +561,13 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    5.3 <?php if (function_exists('__')) { echo __('legal.privacy_s5_business_title'); } else { echo 'Business Transfers'; } ?>
+                    5.3 <?php if (function_exists('__')) { echo __('legal.privacy_s5_business_title'); } else { echo 'Business Transfers'; } // Shows the text for translation key "legal.privacy_s5_business_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s5_business_desc'); } else { echo 'In the event of a merger, acquisition, reorganisation, or sale of assets, your personal data may be transferred as part of the transaction. We will notify you before your data becomes subject to a different privacy policy.'; } ?>
                 </p>
 
-                <?php if (!$hideReviewPlaceholders) { ?>
+                <?php if (!$hideReviewPlaceholders) { // Show the legal-review notice unless the settings ask to hide it. ?>
                 <div class="alert alert-warning" role="alert">
                     <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
                     <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
@@ -511,24 +587,24 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s6" class="h4 fw-bold mb-3">
-                    6. <?php if (function_exists('__')) { echo __('legal.privacy_s6_title'); } else { echo 'International Data Transfers'; } ?>
+                    6. <?php if (function_exists('__')) { echo __('legal.privacy_s6_title'); } else { echo 'International Data Transfers'; } // Shows the text for translation key "legal.privacy_s6_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s6_intro'); } else { echo htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8') . ' is based in the United Kingdom. However, our hosting infrastructure is located in the United States (DreamHost). This means your personal data may be transferred to, stored, and processed in a country outside the United Kingdom and the European Economic Area (EEA).'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s6_intro'); } else { echo htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8') . ' is based in the United Kingdom. However, our hosting infrastructure is located in the United States (DreamHost). This means your personal data may be transferred to, stored, and processed in a country outside the United Kingdom and the European Economic Area (EEA).'; } // Shows the text for translation key "legal.privacy_s6_intro", or built-in English wording (with the company name made safe for HTML) when the translation function is not loaded. ?>
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s6_safeguards'); } else { echo 'When we transfer personal data internationally, we ensure that appropriate safeguards are in place to protect your data, including:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s6_safeguards'); } else { echo 'When we transfer personal data internationally, we ensure that appropriate safeguards are in place to protect your data, including:'; } // Shows the text for translation key "legal.privacy_s6_safeguards", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <ul>
-                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s6_adequacy'); } else { echo 'Transfers to countries that have been deemed to provide an adequate level of data protection by the UK Secretary of State or the European Commission'; } ?></li>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s6_adequacy'); } else { echo 'Transfers to countries that have been deemed to provide an adequate level of data protection by the UK Secretary of State or the European Commission'; } // Shows the text for translation key "legal.privacy_s6_adequacy", or built-in English wording when the translation function is not loaded. ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s6_sccs'); } else { echo 'Standard Contractual Clauses (SCCs) approved by the UK Information Commissioner\'s Office (ICO) or the European Commission, as applicable'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s6_measures'); } else { echo 'Supplementary technical and organisational measures to ensure your data remains protected'; } ?></li>
                 </ul>
 
-                <?php if (!$hideReviewPlaceholders) { ?>
+                <?php if (!$hideReviewPlaceholders) { // Show the legal-review notice unless the settings ask to hide it. ?>
                 <div class="alert alert-warning" role="alert">
                     <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
                     <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
@@ -548,13 +624,14 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s7" class="h4 fw-bold mb-3">
-                    7. <?php if (function_exists('__')) { echo __('legal.privacy_s7_title'); } else { echo 'Data Retention'; } ?>
+                    7. <?php if (function_exists('__')) { echo __('legal.privacy_s7_title'); } else { echo 'Data Retention'; } // Shows the text for translation key "legal.privacy_s7_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s7_intro'); } else { echo 'We retain your personal data only for as long as necessary to fulfil the purposes for which it was collected, or as required by law. The specific retention periods are:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s7_intro'); } else { echo 'We retain your personal data only for as long as necessary to fulfil the purposes for which it was collected, or as required by law. The specific retention periods are:'; } // Shows the text for translation key "legal.privacy_s7_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
+                <?php // ⚖️ New for #253: the retention wording below needs the owner's legal review. ?>
                 <div class="table-responsive">
                     <table class="table table-bordered table-striped">
                         <thead class="table-dark">
@@ -567,35 +644,80 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         <tbody>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account'); } else { echo 'Account data'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account_period'); } else { echo 'Duration of account + 30 days'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_account_notes'); } else { echo 'After you close your account, we retain your data for a 30-day grace period to allow for account recovery, after which it is permanently deleted.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_account_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls'); } else { echo 'Short URLs &amp; metadata'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_period'); } else { echo 'Configurable (default: indefinite while account active)'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_notes'); } else { echo 'You may set expiration dates on individual short URLs. Expired URLs are soft-deleted and permanently removed after 30 days. Anonymous (non-account) URLs follow the system-configured retention policy.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_urls_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_urls', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?>
+                                    <?php if (function_exists('__')) { echo __('legal.privacy_s7_urls_erasure_addresses'); } else { echo 'When your account is erased your links are switched off, unless you chose to keep them working for 30 days, 90 days, 1 year or for ever. Every link is disconnected from your account and its title and notes are removed. Its short code and the address it points to are kept, including for a link that is switched off. Links belonging to an organisation with other active members stay with that organisation.'; } ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks'); } else { echo 'Click/analytics data'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks_period'); } else { echo 'Configurable (default: 90 days detailed, aggregated thereafter)'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_clicks_notes'); } else { echo 'Detailed click logs (including IP and user agent) are retained for 90 days, after which they are aggregated into anonymised statistics. Aggregate data is retained indefinitely.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_clicks_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_clicks_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity'); } else { echo 'Activity/audit logs'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity_period'); } else { echo '90 days'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_activity_notes'); } else { echo 'System audit logs are automatically purged after 90 days. Security-critical logs may be retained longer if required for ongoing investigations.'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_activity_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_counts', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #346: fault records, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_faults_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #346: organisation invitations, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_invitations_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #352: contact form messages, worded from the settings. Needs legal review. ?>
+                            <tr>
+                                <td><?php /* #352: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #352: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #352: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_messages_notes_v2', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <?php // #346: cookie choice records, worded from the settings. ?>
+                            <tr>
+                                <td><?php /* #346: what the row is about */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: how long */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #346: the explanation */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_consent_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_exports_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_label', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_other_period', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_network_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
+                            </tr>
+                            <tr>
+                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_forms'); } else { echo 'Form attempt records'; } ?></td>
+                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_forms_period'); } else { echo 'About 1 day'; } ?></td>
+                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_attempts_notes'); } else { echo 'Kept for the sign-up, contact, password-reset and home page link forms and for failed sign-ins. Counted for up to 1 hour, or up to 24 hours for the home page link form. Deleted after a day, when one of these records is next made or when the scheduled clean-up runs.'; } ?></td>
                             </tr>
                             <tr>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session'); } else { echo 'Session data'; } ?></td>
                                 <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session_period'); } else { echo 'Duration of session'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s7_session_notes'); } else { echo 'Session data is deleted when you log out or when the session expires (whichever comes first).'; } ?></td>
+                                <td><?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_session_notes', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?></td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s7_deletion'); } else { echo 'You may request deletion of your data at any time (see Section 8). We will honour deletion requests within 30 days, subject to any legal obligations that require us to retain certain data.'; } ?>
+                    <?php /* #253: from the settings */ echo htmlspecialchars(g2ml_privacyRetentionText('legal.privacy_retention_deletion', $retentionFacts), ENT_QUOTES, 'UTF-8'); ?>
                 </p>
             </div>
         </div>
@@ -610,16 +732,16 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s8" class="h4 fw-bold mb-3">
-                    8. <?php if (function_exists('__')) { echo __('legal.privacy_s8_title'); } else { echo 'Your Rights'; } ?>
+                    8. <?php if (function_exists('__')) { echo __('legal.privacy_s8_title'); } else { echo 'Your Rights'; } // Shows the text for translation key "legal.privacy_s8_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s8_intro'); } else { echo 'Depending on your location, you may have specific rights regarding your personal data under applicable data protection laws. Below is a summary of rights under the key frameworks we comply with.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s8_intro'); } else { echo 'Depending on your location, you may have specific rights regarding your personal data under applicable data protection laws. Below is a summary of rights under the key frameworks we comply with.'; } // Shows the text for translation key "legal.privacy_s8_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <!-- 8.1 GDPR Rights -->
                 <h3 class="h5 mt-4 mb-2">
-                    8.1 <?php if (function_exists('__')) { echo __('legal.privacy_s8_gdpr_title'); } else { echo 'Rights Under UK GDPR &amp; EU GDPR'; } ?>
+                    8.1 <?php if (function_exists('__')) { echo __('legal.privacy_s8_gdpr_title'); } else { echo 'Rights Under UK GDPR &amp; EU GDPR'; } // Shows the text for translation key "legal.privacy_s8_gdpr_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <div class="alert alert-info" role="alert">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
@@ -658,7 +780,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 
                 <!-- 8.2 CCPA Rights -->
                 <h3 class="h5 mt-4 mb-2">
-                    8.2 <?php if (function_exists('__')) { echo __('legal.privacy_s8_ccpa_title'); } else { echo 'Rights Under the California Consumer Privacy Act (CCPA/CPRA)'; } ?>
+                    8.2 <?php if (function_exists('__')) { echo __('legal.privacy_s8_ccpa_title'); } else { echo 'Rights Under the California Consumer Privacy Act (CCPA/CPRA)'; } // Shows the text for translation key "legal.privacy_s8_ccpa_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <div class="alert alert-info" role="alert">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
@@ -685,7 +807,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 
                 <!-- 8.3 LGPD Rights -->
                 <h3 class="h5 mt-4 mb-2">
-                    8.3 <?php if (function_exists('__')) { echo __('legal.privacy_s8_lgpd_title'); } else { echo 'Rights Under Brazil\'s LGPD'; } ?>
+                    8.3 <?php if (function_exists('__')) { echo __('legal.privacy_s8_lgpd_title'); } else { echo 'Rights Under Brazil\'s LGPD'; } // Shows the text for translation key "legal.privacy_s8_lgpd_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <div class="alert alert-info" role="alert">
                     <i class="fas fa-info-circle me-2" aria-hidden="true"></i>
@@ -704,7 +826,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
 
                 <!-- 8.4 How to Exercise Your Rights -->
                 <h3 class="h5 mt-4 mb-2">
-                    8.4 <?php if (function_exists('__')) { echo __('legal.privacy_s8_exercise_title'); } else { echo 'How to Exercise Your Rights'; } ?>
+                    8.4 <?php if (function_exists('__')) { echo __('legal.privacy_s8_exercise_title'); } else { echo 'How to Exercise Your Rights'; } // Shows the text for translation key "legal.privacy_s8_exercise_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s8_exercise_desc'); } else { echo 'You can exercise your data rights in any of the following ways:'; } ?>
@@ -739,16 +861,16 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s9" class="h4 fw-bold mb-3">
-                    9. <?php if (function_exists('__')) { echo __('legal.privacy_s9_title'); } else { echo 'Children\'s Privacy'; } ?>
+                    9. <?php if (function_exists('__')) { echo __('legal.privacy_s9_title'); } else { echo 'Children\'s Privacy'; } // Shows the text for translation key "legal.privacy_s9_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s9_intro'); } else { echo 'The Service is not directed at children. We take the protection of children\'s privacy seriously and comply with applicable child protection laws.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s9_intro'); } else { echo 'The Service is not directed at children. We take the protection of children\'s privacy seriously and comply with applicable child protection laws.'; } // Shows the text for translation key "legal.privacy_s9_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <ul>
                     <li>
-                        <strong><?php if (function_exists('__')) { echo __('legal.privacy_s9_coppa'); } else { echo 'COPPA (United States)'; } ?></strong> &mdash;
+                        <strong><?php if (function_exists('__')) { echo __('legal.privacy_s9_coppa'); } else { echo 'COPPA (United States)'; } // Shows the text for translation key "legal.privacy_s9_coppa", or built-in English wording when the translation function is not loaded. ?></strong> &mdash;
                         <?php if (function_exists('__')) { echo __('legal.privacy_s9_coppa_desc'); } else { echo 'We do not knowingly collect personal information from children under the age of 13. If you are under 13, please do not use the Service or provide any personal information.'; } ?>
                     </li>
                     <li>
@@ -758,7 +880,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s9_discovery'); } else { echo 'If we discover that we have inadvertently collected personal data from a child below the applicable age threshold, we will take immediate steps to delete such data. If you believe that a child has provided us with personal data, please contact us at'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s9_discovery'); } else { echo 'If we discover that we have inadvertently collected personal data from a child below the applicable age threshold, we will take immediate steps to delete such data. If you believe that a child has provided us with personal data, please contact us at'; } // Shows the text for translation key "legal.privacy_s9_discovery", or built-in English wording when the translation function is not loaded. ?>
                     <a href="mailto:<?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>
                     </a>.
@@ -776,15 +898,15 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s10" class="h4 fw-bold mb-3">
-                    10. <?php if (function_exists('__')) { echo __('legal.privacy_s10_title'); } else { echo 'Security'; } ?>
+                    10. <?php if (function_exists('__')) { echo __('legal.privacy_s10_title'); } else { echo 'Security'; } // Shows the text for translation key "legal.privacy_s10_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s10_intro'); } else { echo 'We take the security of your personal data seriously and implement appropriate technical and organisational measures to protect it against unauthorised access, alteration, disclosure, or destruction.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s10_intro'); } else { echo 'We take the security of your personal data seriously and implement appropriate technical and organisational measures to protect it against unauthorised access, alteration, disclosure, or destruction.'; } // Shows the text for translation key "legal.privacy_s10_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <h3 class="h5 mt-4 mb-2">
-                    10.1 <?php if (function_exists('__')) { echo __('legal.privacy_s10_technical_title'); } else { echo 'Technical Measures'; } ?>
+                    10.1 <?php if (function_exists('__')) { echo __('legal.privacy_s10_technical_title'); } else { echo 'Technical Measures'; } // Shows the text for translation key "legal.privacy_s10_technical_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li>
@@ -793,7 +915,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_passwords'); } else { echo 'Password Hashing'; } ?></strong> &mdash;
-                        <?php if (function_exists('__')) { echo __('legal.privacy_s10_passwords_desc'); } else { echo 'User passwords are stored using industry-standard one-way cryptographic hashing (bcrypt). We never store or have access to your plaintext password.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s10_passwords_desc_v2', 'Passwords are stored only as a one-way hash (Argon2id, or bcrypt on a server where Argon2id is not available). We never store your plaintext password.')); ?>
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_sessions'); } else { echo 'Secure Sessions'; } ?></strong> &mdash;
@@ -801,7 +923,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_csrf'); } else { echo 'CSRF Protection'; } ?></strong> &mdash;
-                        <?php if (function_exists('__')) { echo __('legal.privacy_s10_csrf_desc'); } else { echo 'All forms and state-changing API requests are protected with Cross-Site Request Forgery (CSRF) tokens.'; } ?>
+                        <?php echo g2ml_sanitiseOutput(g2ml_words('legal.privacy_s10_csrf_desc_v2', 'Forms on our websites that change something are protected with Cross-Site Request Forgery (CSRF) tokens. The public API is protected by API keys instead, and the address that starts automated maintenance by a secret token.')); ?>
                     </li>
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('legal.privacy_s10_input'); } else { echo 'Input Validation'; } ?></strong> &mdash;
@@ -810,7 +932,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
-                    10.2 <?php if (function_exists('__')) { echo __('legal.privacy_s10_org_title'); } else { echo 'Organisational Measures'; } ?>
+                    10.2 <?php if (function_exists('__')) { echo __('legal.privacy_s10_org_title'); } else { echo 'Organisational Measures'; } // Shows the text for translation key "legal.privacy_s10_org_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s10_org_access'); } else { echo 'Access to personal data is restricted to authorised personnel on a need-to-know basis'; } ?></li>
@@ -819,10 +941,10 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s10_disclaimer'); } else { echo 'While we strive to protect your personal data, no method of transmission over the Internet or method of electronic storage is 100% secure. We cannot guarantee absolute security, but we are committed to maintaining a high standard of protection.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s10_disclaimer'); } else { echo 'While we strive to protect your personal data, no method of transmission over the Internet or method of electronic storage is 100% secure. We cannot guarantee absolute security, but we are committed to maintaining a high standard of protection.'; } // Shows the text for translation key "legal.privacy_s10_disclaimer", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
-                <?php if (!$hideReviewPlaceholders) { ?>
+                <?php if (!$hideReviewPlaceholders) { // Show the legal-review notice unless the settings ask to hide it. ?>
                 <div class="alert alert-warning" role="alert">
                     <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>
                     <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
@@ -842,57 +964,32 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s11" class="h4 fw-bold mb-3">
-                    11. <?php if (function_exists('__')) { echo __('legal.privacy_s11_title'); } else { echo 'Cookie Policy'; } ?>
+                    11. <?php if (function_exists('__')) { echo __('legal.privacy_s11_title'); } else { echo 'Cookie Policy'; } // Shows the text for translation key "legal.privacy_s11_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_intro'); } else { echo 'We use cookies and similar technologies to provide essential functionality and improve your experience. Here is a brief summary:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_intro'); } else { echo 'We use cookies and similar technologies to provide essential functionality and improve your experience. Here is a brief summary:'; } // Shows the text for translation key "legal.privacy_s11_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
-                <div class="table-responsive">
-                    <table class="table table-bordered table-striped">
-                        <thead class="table-dark">
-                            <tr>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_cookie'); } else { echo 'Cookie / Storage'; } ?></th>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_type'); } else { echo 'Type'; } ?></th>
-                                <th scope="col"><?php if (function_exists('__')) { echo __('legal.privacy_s11_col_purpose'); } else { echo 'Purpose'; } ?></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><code>PHPSESSID</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_essential'); } else { echo 'Essential'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_session_desc'); } else { echo 'Session management &mdash; maintains your authenticated state'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml_theme</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_functional'); } else { echo 'Functional'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_theme_desc'); } else { echo 'Stores your dark/light mode preference for server-side rendering'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml_csrf</code></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_essential'); } else { echo 'Essential'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_csrf_desc'); } else { echo 'CSRF protection token for form submissions'; } ?></td>
-                            </tr>
-                            <tr>
-                                <td><code>g2ml-theme</code> <small>(localStorage)</small></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_functional'); } else { echo 'Functional'; } ?></td>
-                                <td><?php if (function_exists('__')) { echo __('legal.privacy_s11_localstorage_desc'); } else { echo 'Client-side theme preference for instant rendering (prevents flash of unstyled content)'; } ?></td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <?php g2ml_browserStorageTable(['essential', 'functional', 'offline']); // From the shared list (#349). ?>
+
+                <?php if (!$hideReviewPlaceholders) { // Flagged until a lawyer has reviewed it (#349). ?>
+                <div class="alert alert-warning" role="alert">
+                    <strong>{{LEGAL_REVIEW_NEEDED}}</strong>
+                    <?php echo g2ml_sanitiseOutput(g2ml_words('legal.storage_review', 'The list of cookies and stored files, and the wording that goes with it, needs legal review, including which of them need consent.')); // What needs reviewing. ?>
                 </div>
+                <?php } // End of the review flag. ?>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_full_policy'); } else { echo 'For a comprehensive list of all cookies, their lifetimes, and your options for managing them, please see our full'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_full_policy'); } else { echo 'For a comprehensive list of all cookies, their lifetimes, and your options for managing them, please see our full'; } // Shows the text for translation key "legal.privacy_s11_full_policy", or built-in English wording when the translation function is not loaded. ?>
                     <a href="/legal/cookies">
                         <?php if (function_exists('__')) { echo __('legal.cookie_policy_link'); } else { echo 'Cookie Policy'; } ?>
                     </a>.
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_preferences'); } else { echo 'You can manage your cookie preferences at any time through your browser settings or by visiting our'; } ?>
-                    <a href="/legal/cookies#cookie-preferences">
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s11_preferences'); } else { echo 'You can manage your cookie preferences at any time through your browser settings or by visiting our'; } // Shows the text for translation key "legal.privacy_s11_preferences", or built-in English wording when the translation function is not loaded. ?>
+                    <a href="/legal/cookies#cookies-s4">
                         <?php if (function_exists('__')) { echo __('legal.privacy_s11_preferences_link'); } else { echo 'cookie preferences centre'; } ?>
                     </a>.
                 </p>
@@ -909,11 +1006,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s12" class="h4 fw-bold mb-3">
-                    12. <?php if (function_exists('__')) { echo __('legal.privacy_s12_title'); } else { echo 'Do Not Track'; } ?>
+                    12. <?php if (function_exists('__')) { echo __('legal.privacy_s12_title'); } else { echo 'Do Not Track'; } // Shows the text for translation key "legal.privacy_s12_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s12_intro'); } else { echo 'We respect your privacy preferences as expressed through browser signals.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s12_intro'); } else { echo 'We respect your privacy preferences as expressed through browser signals.'; } // Shows the text for translation key "legal.privacy_s12_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <h3 class="h5 mt-4 mb-2">
@@ -926,6 +1023,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_no_analytics'); } else { echo 'Disable non-essential analytics collection'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_no_tracking'); } else { echo 'Do not record detailed click metadata beyond what is necessary for the redirect service'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_essential'); } else { echo 'Continue to use only essential cookies required for the Service to function'; } ?></li>
+                    <?php // ⚖️ New for #256 (D-044); the wording needs the owner's legal review. ?>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_dnt_daily_total'); } else { echo 'Still count your click on a short link, by adding one to that link\'s total for the day. Nothing else about the visit is stored with it: not your IP address, your location, your browser or device, or the page you came from, and we do not look up where your IP address is'; } ?></li>
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
@@ -937,6 +1036,8 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <ul>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_optout'); } else { echo 'A valid opt-out of the sale or sharing of personal information (CCPA)'; } ?></li>
                     <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_object'); } else { echo 'An objection to processing for targeted advertising purposes'; } ?></li>
+                    <?php // ⚖️ New for #256 (D-044); the wording needs the owner's legal review. ?>
+                    <li><?php if (function_exists('__')) { echo __('legal.privacy_s12_gpc_daily_total'); } else { echo 'A request not to be tracked, handled in the same way as Do Not Track above: a click on a short link is only added to that link\'s total for the day'; } ?></li>
                 </ul>
 
                 <h3 class="h5 mt-4 mb-2">
@@ -947,7 +1048,15 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </p>
                 <ul>
                     <li><strong>DNT</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_s12_enable_dnt'); } else { echo 'Usually found in your browser\'s privacy or security settings under "Send a Do Not Track request" or similar'; } ?></li>
-                    <li><strong>GPC</strong> &mdash; <?php if (function_exists('__')) { echo __('legal.privacy_s12_enable_gpc'); } else { echo 'Supported natively in some browsers (e.g., Firefox, Brave) or via browser extensions. Visit <a href="https://globalprivacycontrol.org/" rel="noopener noreferrer" target="_blank">globalprivacycontrol.org</a> for more information'; } ?></li>
+                    <li><strong>GPC</strong> &mdash; <?php
+                        // The sentence holds a link that opens a new tab, so the new-tab words are added to it here.
+                        if (function_exists('__')) {
+                            $gpcSentence = __('legal.privacy_s12_enable_gpc');
+                        } else {
+                            $gpcSentence = 'Supported natively in some browsers (e.g., Firefox, Brave) or via browser extensions. Visit <a href="https://globalprivacycontrol.org/" rel="noopener noreferrer" target="_blank">globalprivacycontrol.org</a> for more information';
+                        }
+                        echo newTabNoticeInLinks($gpcSentence);
+                    ?></li>
                 </ul>
             </div>
         </div>
@@ -962,20 +1071,20 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s13" class="h4 fw-bold mb-3">
-                    13. <?php if (function_exists('__')) { echo __('legal.privacy_s13_title'); } else { echo 'Changes to This Policy'; } ?>
+                    13. <?php if (function_exists('__')) { echo __('legal.privacy_s13_title'); } else { echo 'Changes to This Policy'; } // Shows the text for translation key "legal.privacy_s13_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_intro'); } else { echo 'We may update this Privacy Policy from time to time to reflect changes in our practices, technology, legal requirements, or other factors.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_intro'); } else { echo 'We may update this Privacy Policy from time to time to reflect changes in our practices, technology, legal requirements, or other factors.'; } // Shows the text for translation key "legal.privacy_s13_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_notification'); } else { echo 'When we make changes:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_notification'); } else { echo 'When we make changes:'; } // Shows the text for translation key "legal.privacy_s13_notification", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <ul>
                     <li>
-                        <strong><?php if (function_exists('__')) { echo __('legal.privacy_s13_minor_title'); } else { echo 'Minor Changes'; } ?></strong> &mdash;
+                        <strong><?php if (function_exists('__')) { echo __('legal.privacy_s13_minor_title'); } else { echo 'Minor Changes'; } // Shows the text for translation key "legal.privacy_s13_minor_title", or built-in English wording when the translation function is not loaded. ?></strong> &mdash;
                         <?php if (function_exists('__')) { echo __('legal.privacy_s13_minor_desc'); } else { echo 'We will update the "Last Updated" date at the top of this policy and increment the version number.'; } ?>
                     </li>
                     <li>
@@ -985,11 +1094,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </ul>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_continued'); } else { echo 'Your continued use of the Service after the effective date of any updated Privacy Policy constitutes your acceptance of the changes. If you do not agree with the updated policy, you should stop using the Service and may request deletion of your account and personal data.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_continued'); } else { echo 'Your continued use of the Service after the effective date of any updated Privacy Policy constitutes your acceptance of the changes. If you do not agree with the updated policy, you should stop using the Service and may request deletion of your account and personal data.'; } // Shows the text for translation key "legal.privacy_s13_continued", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_archive'); } else { echo 'Previous versions of this Privacy Policy are available upon request by contacting us at'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s13_archive'); } else { echo 'Previous versions of this Privacy Policy are available upon request by contacting us at'; } // Shows the text for translation key "legal.privacy_s13_archive", or built-in English wording when the translation function is not loaded. ?>
                     <a href="mailto:<?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($contactEmail, ENT_QUOTES, 'UTF-8'); ?>
                     </a>.
@@ -1007,17 +1116,17 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="privacy-s14" class="h4 fw-bold mb-3">
-                    14. <?php if (function_exists('__')) { echo __('legal.privacy_s14_title'); } else { echo 'Contact &amp; Data Protection Officer'; } ?>
+                    14. <?php if (function_exists('__')) { echo __('legal.privacy_s14_title'); } else { echo 'Contact &amp; Data Protection Officer'; } // Shows the text for translation key "legal.privacy_s14_title", or built-in English wording when the translation function is not loaded. ?>
                 </h2>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_intro'); } else { echo 'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, you can reach us through the following channels:'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_intro'); } else { echo 'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, you can reach us through the following channels:'; } // Shows the text for translation key "legal.privacy_s14_intro", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <div class="card bg-body-tertiary mb-4">
                     <div class="card-body">
                         <h3 class="h6 fw-bold mb-2">
-                            <?php if (function_exists('__')) { echo __('legal.privacy_s14_company_heading'); } else { echo 'Data Controller'; } ?>
+                            <?php if (function_exists('__')) { echo __('legal.privacy_s14_company_heading'); } else { echo 'Data Controller'; } // Shows the text for translation key "legal.privacy_s14_company_heading", or built-in English wording when the translation function is not loaded. ?>
                         </h3>
                         <p class="mb-1">
                             <strong><?php echo htmlspecialchars($companyName, ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -1031,13 +1140,13 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                         </p>
                         <p class="mb-0">
                             <i class="fas fa-globe me-2" aria-hidden="true"></i>
-                            <a href="https://go2my.link/contact">go2my.link/contact</a>
+                            <a href="/contact">go2my.link/contact</a>
                         </p>
                     </div>
                 </div>
 
                 <h3 class="h5 mt-4 mb-2">
-                    14.1 <?php if (function_exists('__')) { echo __('legal.privacy_s14_dpo_title'); } else { echo 'Data Protection Officer'; } ?>
+                    14.1 <?php if (function_exists('__')) { echo __('legal.privacy_s14_dpo_title'); } else { echo 'Data Protection Officer'; } // Shows the text for translation key "legal.privacy_s14_dpo_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s14_dpo_desc'); } else { echo 'For data protection enquiries specifically, including exercising your rights under GDPR, CCPA, or LGPD, please contact our Data Protection Officer:'; } ?>
@@ -1051,7 +1160,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </p>
 
                 <h3 class="h5 mt-4 mb-2">
-                    14.2 <?php if (function_exists('__')) { echo __('legal.privacy_s14_complaints_title'); } else { echo 'Complaints'; } ?>
+                    14.2 <?php if (function_exists('__')) { echo __('legal.privacy_s14_complaints_title'); } else { echo 'Complaints'; } // Shows the text for translation key "legal.privacy_s14_complaints_title", or built-in English wording when the translation function is not loaded. ?>
                 </h3>
                 <p>
                     <?php if (function_exists('__')) { echo __('legal.privacy_s14_complaints_intro'); } else { echo 'If you are not satisfied with our response to your enquiry or believe we are processing your personal data unlawfully, you have the right to lodge a complaint with a supervisory authority.'; } ?>
@@ -1060,11 +1169,11 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <div class="card bg-body-tertiary mb-4">
                     <div class="card-body">
                         <h3 class="h6 fw-bold mb-2">
-                            <?php if (function_exists('__')) { echo __('legal.privacy_s14_ico_heading'); } else { echo 'UK Information Commissioner\'s Office (ICO)'; } ?>
+                            <?php if (function_exists('__')) { echo __('legal.privacy_s14_ico_heading'); } else { echo 'UK Information Commissioner\'s Office (ICO)'; } // Shows the text for translation key "legal.privacy_s14_ico_heading", or built-in English wording when the translation function is not loaded. ?>
                         </h3>
                         <p class="mb-1">
                             <i class="fas fa-globe me-2" aria-hidden="true"></i>
-                            <a href="https://ico.org.uk/make-a-complaint/" rel="noopener noreferrer" target="_blank">ico.org.uk/make-a-complaint</a>
+                            <a href="https://ico.org.uk/make-a-complaint/" rel="noopener noreferrer" target="_blank">ico.org.uk/make-a-complaint<?php echo newTabNotice(); ?></a>
                         </p>
                         <p class="mb-1">
                             <i class="fas fa-phone me-2" aria-hidden="true"></i>
@@ -1078,12 +1187,12 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 </div>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_complaints_eu'); } else { echo 'If you are located in the EU, you may also contact your local Data Protection Authority. A list of EU DPAs is available at'; } ?>
-                    <a href="https://edpb.europa.eu/about-edpb/about-edpb/members_en" rel="noopener noreferrer" target="_blank">edpb.europa.eu</a>.
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_complaints_eu'); } else { echo 'If you are located in the EU, you may also contact your local Data Protection Authority. A list of EU DPAs is available at'; } // Shows the text for translation key "legal.privacy_s14_complaints_eu", or built-in English wording when the translation function is not loaded. ?>
+                    <a href="https://edpb.europa.eu/about-edpb/about-edpb/members_en" rel="noopener noreferrer" target="_blank">edpb.europa.eu<?php echo newTabNotice(); ?></a>.
                 </p>
 
                 <p>
-                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_encourage'); } else { echo 'We encourage you to contact us first so we can try to resolve your concern directly.'; } ?>
+                    <?php if (function_exists('__')) { echo __('legal.privacy_s14_encourage'); } else { echo 'We encourage you to contact us first so we can try to resolve your concern directly.'; } // Shows the text for translation key "legal.privacy_s14_encourage", or built-in English wording when the translation function is not loaded. ?>
                 </p>
 
                 <!-- Back to Legal Hub -->
@@ -1091,7 +1200,7 @@ $hideReviewPlaceholders = function_exists('getSetting') && getSetting('legal.hid
                 <div class="text-center">
                     <a href="/legal/terms" class="btn btn-outline-secondary me-2">
                         <i class="fas fa-file-contract me-1" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('legal.terms_link'); } else { echo 'Terms of Use'; } ?>
+                        <?php if (function_exists('__')) { echo __('legal.terms_link'); } else { echo 'Terms of Use'; } // Shows the text for translation key "legal.terms_link", or built-in English wording when the translation function is not loaded. ?>
                     </a>
                     <a href="/legal/cookies" class="btn btn-outline-secondary me-2">
                         <i class="fas fa-cookie-bite me-1" aria-hidden="true"></i>

@@ -36,11 +36,27 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 📁 Schema Directory Constant
@@ -71,9 +87,11 @@ function g2ml_validateJSON(mixed $data, string $schemaPath): array
         ];
     }
 
+    // Read the schema file and decode it into an array.
     $schemaJSON = file_get_contents($schemaPath);
     $schema     = json_decode($schemaJSON, true);
 
+    // A schema that cannot be decoded is reported as an error, not guessed at.
     if ($schema === null && json_last_error() !== JSON_ERROR_NONE)
     {
         return [
@@ -82,9 +100,11 @@ function g2ml_validateJSON(mixed $data, string $schemaPath): array
         ];
     }
 
+    // Run the validation and collect any messages in $errors.
     $errors = [];
     _g2ml_validateValue($data, $schema, '$', $errors);
 
+    // Valid means no error messages were collected.
     return [
         'valid'  => empty($errors),
         'errors' => $errors,
@@ -103,6 +123,7 @@ function g2ml_validateJSONInline(mixed $data, array $schema): array
     $errors = [];
     _g2ml_validateValue($data, $schema, '$', $errors);
 
+    // Same result shape as the file version: valid flag plus the messages.
     return [
         'valid'  => empty($errors),
         'errors' => $errors,
@@ -129,17 +150,20 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
     {
         $oneOfMatches = 0;
 
+        // Try every alternative and count how many accept the value.
         foreach ($schema['oneOf'] as $subSchema)
         {
             $subErrors = [];
             _g2ml_validateValue($value, $subSchema, $path, $subErrors);
 
+            // An alternative that produced no errors is a match.
             if (empty($subErrors))
             {
                 $oneOfMatches++;
             }
         }
 
+        // Exactly one alternative must match, so none or several are both errors.
         if ($oneOfMatches === 0)
         {
             $errors[] = "{$path}: value does not match any oneOf schemas";
@@ -149,6 +173,7 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
             $errors[] = "{$path}: value matches more than one oneOf schema";
         }
 
+        // Stop here: oneOf replaces all the other checks for this node.
         return;
     }
 
@@ -178,7 +203,10 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
     {
         if (!in_array($value, $schema['enum'], true))
         {
-            $allowed = implode(', ', array_map(fn($v) => var_export($v, true), $schema['enum']));
+            $allowed = implode(', ', array_map(function ($v) // Turn each allowed value into readable text.
+            {
+                return var_export($v, true); // Show the value as PHP would write it.
+            }, $schema['enum'])); // Join them for the error message.
             $errors[] = "{$path}: value must be one of [{$allowed}]";
         }
     }
@@ -191,16 +219,19 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
             $errors[] = "{$path}: string length must be >= {$schema['minLength']}";
         }
 
+        // Check the longest allowed length.
         if (isset($schema['maxLength']) && mb_strlen($value) > $schema['maxLength'])
         {
             $errors[] = "{$path}: string length must be <= {$schema['maxLength']}";
         }
 
+        // Check the pattern the text has to match.
         if (isset($schema['pattern']) && !preg_match('/' . $schema['pattern'] . '/', $value))
         {
             $errors[] = "{$path}: string does not match pattern '{$schema['pattern']}'";
         }
 
+        // Check the named format (email, uri and so on).
         if (isset($schema['format']))
         {
             _g2ml_validateFormat($value, $schema['format'], $path, $errors);
@@ -215,6 +246,7 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
             $errors[] = "{$path}: value must be >= {$schema['minimum']}";
         }
 
+        // Check the largest allowed number.
         if (isset($schema['maximum']) && $value > $schema['maximum'])
         {
             $errors[] = "{$path}: value must be <= {$schema['maximum']}";
@@ -251,8 +283,18 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
         // Additional properties check
         if (isset($schema['additionalProperties']) && $schema['additionalProperties'] === false)
         {
-            $allowed = array_keys($schema['properties'] ?? []);
+            if (isset($schema['properties'])) // The schema lists its properties.
+            {
+                $declaredProperties = $schema['properties']; // Use that list.
+            }
+            else // No list given.
+            {
+                $declaredProperties = []; // Then no property is allowed.
+            }
 
+            $allowed = array_keys($declaredProperties); // The names that may appear.
+
+            // Find every key in the data that the schema does not list.
             foreach (array_keys($value) as $key)
             {
                 if (!in_array($key, $allowed, true))
@@ -274,11 +316,13 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
             }
         }
 
+        // Check the smallest allowed number of items.
         if (isset($schema['minItems']) && count($value) < $schema['minItems'])
         {
             $errors[] = "{$path}: array must have >= {$schema['minItems']} items";
         }
 
+        // Check the largest allowed number of items.
         if (isset($schema['maxItems']) && count($value) > $schema['maxItems'])
         {
             $errors[] = "{$path}: array must have <= {$schema['maxItems']} items";
@@ -295,17 +339,38 @@ function _g2ml_validateValue(mixed $value, array $schema, string $path, array &$
  */
 function _g2ml_checkType(mixed $value, string $type): bool
 {
-    return match ($type)
+    if ($type === 'string') // A text value.
     {
-        'string'  => is_string($value),
-        'integer' => is_int($value),
-        'number'  => is_int($value) || is_float($value),
-        'boolean' => is_bool($value),
-        'array'   => is_array($value) && array_is_list($value),
-        'object'  => is_array($value) && !array_is_list($value),
-        'null'    => is_null($value),
-        default   => true,
-    };
+        return is_string($value); // Must be a string.
+    }
+    elseif ($type === 'integer') // A whole number.
+    {
+        return is_int($value); // Must be an int.
+    }
+    elseif ($type === 'number') // Any number.
+    {
+        return is_int($value) || is_float($value); // Int or float.
+    }
+    elseif ($type === 'boolean') // True or false.
+    {
+        return is_bool($value); // Must be a bool.
+    }
+    elseif ($type === 'array') // A JSON array (a plain list).
+    {
+        return is_array($value) && array_is_list($value); // Array with list keys.
+    }
+    elseif ($type === 'object') // A JSON object (named keys).
+    {
+        return is_array($value) && !array_is_list($value); // Array without list keys.
+    }
+    elseif ($type === 'null') // Nothing.
+    {
+        return is_null($value); // Must be null.
+    }
+    else // An unknown type name.
+    {
+        return true; // Unknown types pass.
+    }
 }
 
 /**
@@ -319,17 +384,36 @@ function _g2ml_checkType(mixed $value, string $type): bool
  */
 function _g2ml_validateFormat(string $value, string $format, string $path, array &$errors): void
 {
-    $valid = match ($format)
+    if ($format === 'uri') // A web address.
     {
-        'uri'       => filter_var($value, FILTER_VALIDATE_URL) !== false,
-        'email'     => filter_var($value, FILTER_VALIDATE_EMAIL) !== false,
-        'date-time' => (bool) strtotime($value),
-        'date'      => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $value),
-        'ipv4'      => filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false,
-        'ipv6'      => filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false,
-        default     => true, // Unknown formats pass (per spec)
-    };
+        $valid = filter_var($value, FILTER_VALIDATE_URL) !== false; // PHP's own URL check.
+    }
+    elseif ($format === 'email') // An email address.
+    {
+        $valid = filter_var($value, FILTER_VALIDATE_EMAIL) !== false; // PHP's own email check.
+    }
+    elseif ($format === 'date-time') // A date and time.
+    {
+        $valid = (bool) strtotime($value); // Valid when PHP can read it as a time.
+    }
+    elseif ($format === 'date') // A calendar date.
+    {
+        $valid = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $value); // Year-month-day shape.
+    }
+    elseif ($format === 'ipv4') // An IPv4 address.
+    {
+        $valid = filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false; // PHP's IPv4 check.
+    }
+    elseif ($format === 'ipv6') // An IPv6 address.
+    {
+        $valid = filter_var($value, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false; // PHP's IPv6 check.
+    }
+    else // An unknown format.
+    {
+        $valid = true; // Unknown formats pass (per spec).
+    }
 
+    // The text failed its format check, so say which format it should match.
     if (!$valid)
     {
         $errors[] = "{$path}: string does not match format '{$format}'";

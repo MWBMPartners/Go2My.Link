@@ -9,6 +9,8 @@ Work done 2026-06-04/05 on branch `audit/launch-hardening-2026-06-04` (commit `9
 
 ## 🧰 Web installer
 
+> **History:** this describes the old web installer. It no longer exists; the setup wizard (`web/Go2My.Link/_admin/public_html/setup/` and `web/_functions/setup/`) replaced it (#383).
+
 `web/Go2My.Link/public_html/install/index.php` (+ `.htaccess`). Self-locking, full-bootstrap wizard for all three components. Steps: requirements → DB credentials + live test → import `web/_sql/schema/*` + `procedures/*` + `seeds/*` (custom SQL splitter that honours `DELIMITER` and skips `CREATE DATABASE`/`USE`) → create GlobalAdmin → generate `ENCRYPTION_SALT`/`ENCRYPTION_KEY_SECONDARY` + write the shared `web/_auth_keys/auth_creds.php` (0600) → write `.installed` lock.
 
 **Hardened after an adversarial security review** (found C1 replayable steps / C2 no-HTTPS):

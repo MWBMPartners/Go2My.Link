@@ -9,43 +9,46 @@ info:
     organisation summary, and (for partners with the CueRCode dynamic-QR
     integration enabled) link a short URL to an externally-managed QR code.
 
-    This document is generated directly from the shipped PHP implementation
-    (`web/Go2My.Link/public_html/api/v1/index.php` and its `handlers/*.php`,
-    `web/_functions/api_auth.php`, `web/_functions/api_response.php`,
-    `web/_functions/api_ratelimit.php`) — every field, status code and
-    validation rule below reflects what the code actually does, not an
-    aspirational design.
+    This document describes how the live API actually behaves: every field,
+    status code and validation rule below reflects what the service really
+    does, not an aspirational design.
 
     ### Request pipeline
 
-    Every request passes through the same ordered pipeline before a handler
-    ever runs. Each step's failure short-circuits to a response (and is still
-    logged to the audit trail regardless of outcome):
+    Every request passes through the same ordered pipeline before the
+    endpoint itself runs. Each step's failure short-circuits to a response
+    (and is still logged to the audit trail regardless of outcome):
 
     1. HTTPS enforcement (`403` if not secure, non-local environments only).
     2. Route sanitisation (an unrecognised or malformed route is treated as
        `404`, never as a different error).
-    3. The `api.public_enabled` master switch (`503` when the operator has
-       disabled the public API entirely).
+    3. The public API on/off switch (`503` when the API has been switched
+       off entirely).
     4. Pre-authentication IP failed-auth backoff (`429` — see "Rate limiting
        and backoff" below).
     5. Bearer / `X-API-Key` extraction (`401` when neither header carries a
        key).
     6. Key verification (`401` when the key is invalid, expired, revoked,
-       suspended, or its owning user/organisation is inactive).
-    7. Per-key rate limiting (`429` with `Retry-After`).
-    8. Route + scope dispatch (`404` for an unknown method/path combination,
+       suspended, its owning user/organisation is inactive, its owner is no
+       longer an administrator of that organisation, or the key is paused
+       until its owner confirms their email address, sets a new password or
+       accepts the Terms).
+    7. Rate limiting (`429` with `Retry-After`).
+    8. Plan check (`403` when the organisation's plan does not include API
+       access; `503` with `Retry-After` when that cannot be checked — see
+       "Which plans include API access" below).
+    9. Route + scope dispatch (`404` for an unknown method/path combination,
        `403` when the authenticated key lacks the endpoint's required
        scope).
-    9. JSON body decoding for `POST`/`PUT` requests (`400` on malformed
+    10. JSON body decoding for `POST`/`PUT` requests (`400` on malformed
        JSON; an empty body decodes to `{}` rather than failing outright —
-       handlers reject a missing *required* field on their own terms with a
+       the endpoint itself then rejects a missing *required* field with a
        field-specific `422`).
-    10. Handler invocation. An expected, client-facing failure (`404`,
-        `409`, `422`, etc.) is raised deliberately by the handler with a
-        specific message and (optionally) an offending field name. Any
-        other exception is mapped generically to `500` and never leaks its
-        underlying cause to the caller.
+    11. The endpoint runs. An expected, client-facing failure (`404`,
+        `409`, `422`, etc.) comes back with a specific message and
+        (optionally) the name of the offending field. Any other failure is
+        reported generically as `500` and never reveals its underlying
+        cause to the caller.
 
     ### Authentication
 
@@ -61,20 +64,63 @@ info:
     underscore, and a 43-character base64url secret (256 bits of entropy).
     The full plaintext key is shown to its owner exactly once, at creation,
     and is never stored, logged, or reconstructable server-side — only a
-    SHA-256 hash of the whole presented string is persisted and compared via
-    a timing-safe `hash_equals()`.
+    SHA-256 hash of the whole presented string is persisted, and it is
+    compared in a timing-safe way.
 
     Every rejection path (unknown prefix, wrong secret, inactive key,
-    expired key, suspended/inactive owning user, inactive organisation)
+    expired key, suspended/inactive owning user, an owner who is no longer an
+    administrator of the organisation, inactive organisation)
     returns the identical generic `401` — a caller can never distinguish
-    *why* a key was rejected, which prevents prefix/secret enumeration.
+    *why* a key was rejected, which prevents prefix/secret enumeration. The
+    one exception is a paused key (below).
+
+    A key is **paused** while the account that owns it must set a new
+    password, for example after a security incident. A key that would
+    otherwise work is answered `401` with the message "This API key is paused
+    until the account that owns it sets a new password." It is not deleted or
+    changed, and works again once the new password is set. A key made for an
+    organisation follows the account that created it. These answers count
+    towards the failed-attempt limit, so do not keep retrying.
+
+    A key is also **paused** until the account that owns it has confirmed its
+    email address. A key that would otherwise work is answered `401` with the
+    message "This API key is paused until the account that owns it confirms
+    its email address." It works once the address is confirmed.
+
+    A key is also **paused** while the account that owns it has not accepted
+    the Terms. This applies to accounts made before sign-up asked for it and
+    accounts moved from the old service. A key that would otherwise work is
+    answered `401` with the message "This API key is paused until the account
+    that owns it accepts the Terms. The owner can do this by signing in at
+    go2my.link." The owner is asked to accept at their next sign-in, and the
+    key works again as soon as they do. Short links made with the key keep
+    working throughout.
+
+    ### Which plans include API access
+
+    API access is part of some plans and not others. The Free plan does not
+    include it, and people who are not in an organisation count as being on
+    the Free plan. Without it, a key cannot be created, and every request
+    made with an existing key, `GET /ping` included, is refused. A valid key
+    is answered `403` with the message "The current plan does not include API
+    access, so API keys cannot be created or used.", unless it is over its
+    rate limit, which is checked first and answers `429`. The plan is checked
+    on every request, so a change of plan applies from the next one. Keys
+    owned by a platform administrator are not limited by plan.
+
+    If the plan cannot be checked, the request is refused with `503` and
+    `Retry-After: 60`.
+
+    A key works only while its owner is an administrator of the key's
+    organisation (platform administrators excepted). If the owner leaves or
+    stops being an administrator, the key is answered `401`; it works again if
+    the role is restored.
 
     ### Scopes
 
     Each key carries an explicit list of scope strings (its
     `permissions`). An endpoint that requires a scope the key does not
-    carry returns `403`. The scopes actually enforced by the shipped
-    handlers are:
+    carry returns `403`. The scopes the API actually enforces are:
 
     | Scope | Grants |
     | --- | --- |
@@ -83,9 +129,10 @@ info:
     | `urls:read` | `GET /urls`, `GET /urls/{code}` |
     | `urls:write` | `POST /urls`, `PUT /urls/{code}`, `POST /urls/bulk` |
     | `urls:delete` | `DELETE /urls/{code}` |
+    | `analytics:read` | `GET /analytics`, `GET /analytics/{code}` |
     | `qr:link` | Additional scope required (on top of `urls:write`) to use
-      the CueRCode dynamic-QR create fields on `POST /urls` — enforced by
-      the handler itself, not by the front-controller's route table. |
+      the CueRCode dynamic-QR create fields on `POST /urls` — checked when
+      the request is processed, not by the route's own scope check. |
 
     `GET /ping` requires no scope — any valid, non-rate-limited key can call
     it, purely to prove authentication and the response envelope work
@@ -93,8 +140,8 @@ info:
 
     ### Multi-tenancy (BOLA / IDOR defence)
 
-    Every query in the `urls` and `org` handlers is scoped by the
-    **authenticated key's own** `orgHandle` — never by anything the client
+    Every URL and organisation request is scoped by the **authenticated
+    key's own** organisation (`orgHandle`) — never by anything the client
     supplies. A short code that exists but belongs to a different
     organisation is indistinguishable from one that does not exist at all:
     both return the exact same generic `404`, so a caller can never use
@@ -103,30 +150,36 @@ info:
 
     ### Rate limiting and backoff
 
-    Two independent, DB-backed windows are enforced per key (there is no
-    background daemon on the Dreamhost shared-hosting target, so limits are
-    computed from recent rows in the request-log table itself):
+    Two limits are checked on every request with a valid key. Both are
+    worked out from the recent requests the service has already recorded:
 
-    - **Daily** — the key's own `rateLimitOverride` if set, otherwise the
-      `api.default_daily_limit` setting (ships as `5000`), over a rolling
-      24-hour window.
-    - **Burst** — the `api.default_per_minute` setting (ships as `60`),
-      over a rolling 60-second window, applied to every key regardless of
-      any daily override.
+    - **Daily**, over a rolling 24-hour window. The first of these that
+      applies is used: the key's own daily limit, if one has been set for it;
+      otherwise the daily limit of the organisation's plan (`100` requests on
+      the Free plan as shipped); otherwise, when the plan sets no limit, the
+      standard daily limit (`5000` requests by default). A key's own limit
+      counts only that key's requests. The other two are one allowance shared
+      by all the organisation's keys that have no limit of their own.
+    - **Burst** — the standard per-minute limit (`60` requests by default),
+      or the key's own per-minute limit if the service's administrator has
+      given it one, over a rolling 60-second window, counted for each key
+      separately, regardless of any daily limit of its own.
 
     Exceeding either window returns `429` with a `Retry-After` header
     (`86400` seconds for the daily window, `60` for the burst window) and a
     plain error body — **no** `meta` block is present on an error response.
 
     On every **successful** response, `meta.rateLimit` reports
-    `{limit, remaining, resetAt}` for the tighter of the two windows — this
+    `{limit, remaining, resetAt}`: `limit` is the daily limit that applies
+    to the key, `remaining` is the smaller of what is left under the daily
+    and per-minute limits, and `resetAt` is 60 seconds after the check. This
     is the only place rate-limit state is exposed; no `X-RateLimit-*`
     headers are sent.
 
     Separately, a **pre-authentication** IP backoff runs *before* the
     Bearer/`X-API-Key` header is even parsed: once a single IP address has
-    produced `api.preauth_fail_per_minute` (ships as `20`) failed-auth
-    (`401`) responses within a rolling 60-second window, every further
+    produced `20` failed-authentication (`401`) responses (the default
+    threshold) within a rolling 60-second window, every further
     request from that IP receives `429` + `Retry-After: 60` *without* the
     cost of a key-verification attempt — and, because the response code is
     now `429` rather than `401`, it stops feeding the very count that
@@ -142,6 +195,55 @@ info:
     - **Error:** `{"status": "error", "error": {"code", "message", "field"}}`
       (`field` is `null` unless the error is attributable to one specific
       request field.)
+
+    ### Error names
+
+    Every refusal carries `error.error_code`, a name that stays the same when
+    the wording of `error.message` changes. Compare the name, not the message.
+    New names may be added later, so treat one you do not know by its HTTP
+    status. `error.code` is still the HTTP status number.
+
+    | `error_code` | Status | Meaning |
+    | --- | --- | --- |
+    | `https_required` | 403 | The request was not made over HTTPS. |
+    | `api_disabled` | 503 | The public API is switched off. |
+    | `too_many_failed_attempts` | 429 | Too many failed sign-ins from this address. |
+    | `key_missing` | 401 | No API key was sent. |
+    | `key_invalid` | 401 | The key is wrong, expired, revoked or no longer usable. |
+    | `key_paused_email_unconfirmed` | 401 | The key's owner must confirm their email address. |
+    | `key_paused_password_reset` | 401 | The key's owner must set a new password. |
+    | `key_paused_terms_pending` | 401 | The key's owner must accept the Terms. |
+    | `key_not_allowed_on_test_site` | 401 | The key cannot be used on a test site. |
+    | `test_site_private` | varies | A private test site refused the request. |
+    | `terms_not_accepted` | 403 | The signed-in account must accept the Terms. |
+    | `rate_limit_minute` | 429 | The per-minute limit was reached. |
+    | `rate_limit_daily` | 429 | The daily limit was reached. |
+    | `plan_no_api_access` | 403 | The plan does not include API access. |
+    | `plan_check_failed` | 503 | The plan could not be checked. Try again. |
+    | `scope_missing` | 403 | The key lacks the scope needed. |
+    | `integration_disabled` | 403 | The CueRCode integration is switched off. |
+    | `unknown_endpoint` | 404 | No such method and path. |
+    | `invalid_json` | 400 | The body is not valid JSON. |
+    | `validation_failed` | 422 | A field is missing or wrong (see `error.field`). |
+    | `link_not_found` | 404 | No link with that code in your organisation. |
+    | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
+    | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
+    | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
+    | `alias_taken` | 409 | The custom code is in use. |
+    | `alias_invalid` | 422 | The custom code has the wrong shape. |
+    | `alias_reserved` | 422 | The custom code is reserved. |
+    | `destination_invalid` | 422 | The destination is not a usable web address. |
+    | `destination_own_domain` | 422 | The destination points at this service. |
+    | `destination_blocked` | 422 | The destination is not a public address. |
+    | `code_generation_failed` | 422 | No short code could be made. Try again. |
+    | `create_failed` | 422 | The link could not be saved. Try again. |
+    | `plan_no_country_breakdown` | 403 | The plan has no country figures. |
+    | `service_unavailable` | 503 | The service cannot answer just now. |
+    | `maintenance` | 503 | The service is in maintenance. |
+    | `internal_error` | 500 | A fault on our side. |
+
+    In the bulk create reply, each failed row carries the same `error_code`
+    next to its `error` sentence.
 
     ### Content negotiation (JSON / XML)
 
@@ -162,15 +264,21 @@ info:
     image). Supplying *either* field makes *both* required. This path is
     gated, before any field-level validation runs, on:
 
-    - the `cuercode.integration_enabled` operator setting (ships **off**;
-      `403` when disabled), and
+    - the CueRCode integration being enabled for the service (it is **off**
+      by default; `403` when disabled), and
     - the calling key's own `qr:link` scope (`403` when absent) — this is
       *in addition to* the base `urls:write` scope the route itself
       requires.
 
     A `qr_external_uuid` collision with an already-linked short URL returns
     `409` with `field: "qr_external_uuid"`, distinct from a normal
-    `custom_code` collision (`409` with `field: "custom_code"`).
+    `custom_code` collision (`409` with `field: "custom_code"`). When the
+    link that already has the QR code is in your own organisation, the reply
+    also carries `error.existing_short_code` and `error.existing_short_url`.
+
+    Reading a link (`GET /urls/{code}`, `GET /urls`, `PUT /urls/{code}`)
+    returns its `short_url` and `qr_code_external_uuid`, so a lost reply to a
+    create can be checked afterwards.
   contact:
     name: MWBM Partners Ltd (MWservices) — Go2My.Link support
     email: support@go2my.link
@@ -180,7 +288,7 @@ info:
     url: https://go2my.link/legal/terms
 servers:
   - url: https://go2my.link/api/v1
-    description: Production (Component A — go2my.link)
+    description: Production (go2my.link)
 security:
   - bearerAuth: []
   - apiKeyAuth: []
@@ -195,10 +303,12 @@ tags:
     description: Short-URL create, read, update, soft-delete, list, and bulk create.
   - name: Analytics
     description: |
-      Click/redirect aggregates over `tblActivityLog`: totals, a time
+      Click/redirect aggregates from the activity log: totals, a time
       series, a top-links ranking, a single whitelisted-dimension
-      breakdown, and CueRCode dynamic-QR scan attribution. Geographic
-      breakdowns are out of scope (no GeoIP data is populated yet).
+      breakdown, and CueRCode dynamic-QR scan attribution. Country
+      figures need a plan that includes them, and only hold data where the
+      operator has switched on location lookup and installed the country
+      data file.
 paths:
   /ping:
     get:
@@ -224,6 +334,8 @@ paths:
                 $ref: "#/components/schemas/PingSuccessEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -272,8 +384,8 @@ paths:
       summary: Get the authenticated key's own organisation
       description: |
         Requires the `org:read` scope. Returns only the authenticated key's
-        own organisation summary, looked up strictly by the verified key
-        row's own `orgHandle` — there is no client-suppliable identifier
+        own organisation summary, looked up strictly by the verified key's
+        own organisation (`orgHandle`) — there is no client-suppliable identifier
         anywhere in this endpoint (a key can never be used to read another
         organisation's summary).
       x-required-scope: org:read
@@ -305,7 +417,7 @@ paths:
       summary: List short URLs (cursor-paginated)
       description: |
         Requires the `urls:read` scope. Returns short URLs belonging to the
-        authenticated key's own organisation, ordered by `urlUID` ascending
+        authenticated key's own organisation, ordered by `url_uid` ascending
         and cursor-paginated (never offset-paginated, so pages stay stable
         under concurrent inserts).
 
@@ -394,14 +506,20 @@ paths:
         Supplying `qr_external_id` and/or `qr_external_uuid` opts the
         request into the CueRCode dynamic-QR create path — see "CueRCode
         dynamic-QR integration" above. That path also requires the
-        `qr:link` scope and the `cuercode.integration_enabled` operator
-        setting, and returns a different success payload shape (no
+        `qr:link` scope and the CueRCode integration being enabled for the
+        service, and returns a different success payload shape (no
         `destination_url` field; a `qr_code_external_uuid` field instead).
 
         A caller-supplied `custom_code` is honoured on a normal create.
-        On a CueRCode create it is only honoured when the operator has
-        separately enabled `cuercode.allow_external_shortcode`; otherwise
-        it is silently ignored and Go2My.Link generates the code itself.
+        On a CueRCode create it is only honoured when the service has
+        separately been set to allow externally chosen short codes;
+        otherwise it is silently ignored and Go2My.Link generates the code
+        itself.
+
+        A plan allows only so many switched-on links: an organisation's links
+        are counted together, and the links of a person in no organisation
+        are counted for that person (50 on the Free plan as shipped). At the
+        limit the request is refused with `403`.
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
@@ -440,8 +558,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: |
-            Missing `urls:write` scope, OR (CueRCode create only) the
-            `cuercode.integration_enabled` operator setting is off, OR the
+            Missing `urls:write` scope, OR the limit on switched-on links is
+            reached (`field: "destination_url"`), OR (CueRCode create only)
+            the CueRCode integration is not enabled for the service, OR the
             key lacks the additional `qr:link` scope.
           content:
             application/json:
@@ -452,8 +571,10 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
           description: |
-            `custom_code` is already taken in this organisation
-            (`field: "custom_code"`), OR — CueRCode create only —
+            `custom_code` is already taken (`field: "custom_code"`): on
+            g2my.link by anybody, or, when your organisation has its own
+            verified default short domain, by your organisation on that
+            domain. OR — CueRCode create only —
             `qr_external_uuid` is already linked to a different short URL
             (`field: "qr_external_uuid"`).
           content:
@@ -468,7 +589,26 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
-          $ref: "#/components/responses/ServiceUnavailable"
+          description: |
+            The public API has been switched off, OR the service could not
+            check whether the organisation's plan includes API access
+            (`Retry-After: 60`), OR the database cannot be reached
+            (`Retry-After: 120`), OR the service is in maintenance
+            (`Retry-After` 60 to 1800), OR the link limit could not be checked
+            because other creates for the same person or organisation were in
+            progress for too long. Try again.
+          headers:
+            Retry-After:
+              description: Sent when the plan could not be checked, the database cannot be reached or the service is in maintenance. Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+            application/xml:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "500":
           $ref: "#/components/responses/InternalError"
   /urls/{code}:
@@ -525,11 +665,12 @@ paths:
       description: |
         Requires the `urls:write` scope. At least one of `destination_url`,
         `title`, or `tags` must be supplied. A replacement
-        `destination_url` is re-validated with the same sanitisation and
-        SSRF/scheme allow-list checks used at create time before it is
-        ever written. Supplying `title` as an empty string clears the
-        stored title to `NULL`. A code that exists but belongs to a
-        different organisation 404s exactly like `GET`/`DELETE` — the
+        `destination_url` is re-validated with the SAME shared check used
+        at create time — well-formed http/https, not one of our own short
+        domains, and not an internal/metadata host (SSRF/scheme guard) —
+        before it is ever written. Supplying `title` as an empty string
+        clears the stored title to `NULL`. A code that exists but belongs
+        to a different organisation 404s exactly like `GET`/`DELETE` — the
         update is never partially applied to another tenant's link.
       x-required-scope: urls:write
       requestBody:
@@ -622,6 +763,9 @@ paths:
 
         Unlike `POST /urls`, bulk items do **not** support the CueRCode
         `qr_external_id` / `qr_external_uuid` fields.
+
+        The limit on switched-on links (see `POST /urls`) is applied to each
+        row: a row that does not fit fails with the limit message.
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
@@ -688,10 +832,9 @@ paths:
         organisation's totals and a top-links ranking over the requested
         date range.
 
-        A "click" is a `tblActivityLog` row with `logAction=redirect` AND
-        `logStatus=success` — every other status (`not_found`, `expired`,
-        `inactive`, an error, etc.) is a failed resolution attempt and is
-        excluded.
+        A "click" is a logged redirect that succeeded — every other outcome
+        (`not_found`, `expired`, `inactive`, an error, etc.) is a failed
+        resolution attempt and is excluded.
       x-required-scope: analytics:read
       parameters:
         - $ref: "#/components/parameters/AnalyticsFromParam"
@@ -821,7 +964,12 @@ components:
       description: |
         Inclusive range start. `YYYY-MM-DD` (expanded to `00:00:00` that
         day) or `YYYY-MM-DD HH:MM:SS` (a `T` separator is also accepted).
-        Defaults to `to` minus 30 days.
+        Defaults to `to` minus 30 days. A date older than the plan's
+        statistics window (30, 90 or 365 days on the seeded plans; no limit on
+        the largest, or for a global administrator's key), or one that is not a
+        real date while the plan has a window, is moved to the oldest moment
+        allowed, and `meta.range.clamped` says so. A range wholly before the
+        window returns empty figures, not an error.
       schema:
         type: string
       example: "2026-06-01"
@@ -852,7 +1000,8 @@ components:
       description: |
         When supplied, adds a `breakdown` block grouping clicks by this
         single whitelisted dimension. Omitted entirely when this
-        parameter is absent.
+        parameter is absent. `countryCode` needs a plan with country figures
+        (or a global administrator's key); otherwise the reply is `403`.
       schema:
         type: string
         enum: [browserName, osName, deviceType, requestReferer, scanSource, countryCode]
@@ -875,8 +1024,11 @@ components:
       description: |
         No API key was presented (neither `Authorization: Bearer` nor
         `X-API-Key`), or the presented key is invalid, expired, revoked,
-        or its owning user/organisation is inactive or suspended. Every
-        rejection reason maps to this identical generic message.
+        its owning user/organisation is inactive or suspended, or its owner
+        is no longer an administrator of the organisation. Each of those
+        reasons maps to the same generic message. A key that is paused until
+        its owner confirms their email address, sets a new password or
+        accepts the Terms has its own message.
       content:
         application/json:
           schema:
@@ -889,6 +1041,7 @@ components:
                   code: 401
                   message: "An API key is required (Authorization: Bearer <key> or X-API-Key)."
                   field: null
+                  error_code: key_missing
             invalidKey:
               value:
                 status: error
@@ -896,23 +1049,60 @@ components:
                   code: 401
                   message: "Invalid or expired API key."
                   field: null
+                  error_code: key_invalid
+            pausedKey:
+              value:
+                status: error
+                error:
+                  code: 401
+                  message: "This API key is paused until the account that owns it sets a new password."
+                  field: null
+                  error_code: key_paused_password_reset
+            unconfirmedOwnerKey:
+              value:
+                status: error
+                error:
+                  code: 401
+                  message: "This API key is paused until the account that owns it confirms its email address."
+                  field: null
+                  error_code: key_paused_email_unconfirmed
+            termsPendingOwnerKey:
+              value:
+                status: error
+                error:
+                  code: 401
+                  message: "This API key is paused until the account that owns it accepts the Terms. The owner can do this by signing in at go2my.link."
+                  field: null
+                  error_code: key_paused_terms_pending
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Forbidden:
       description: |
-        The authenticated key does not carry the scope this endpoint
-        requires.
+        The organisation's plan does not include API access, or the
+        authenticated key does not carry the scope this endpoint requires.
+        (A request not made over HTTPS is also answered `403`.)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            status: error
-            error:
-              code: 403
-              message: "This API key does not have the required scope."
-              field: null
+          examples:
+            missingScope:
+              value:
+                status: error
+                error:
+                  code: 403
+                  message: "This API key does not have the required scope."
+                  field: null
+                  error_code: scope_missing
+            planWithoutAPIAccess:
+              value:
+                status: error
+                error:
+                  code: 403
+                  message: "The current plan does not include API access, so API keys cannot be created or used."
+                  field: null
+                  error_code: plan_no_api_access
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -933,6 +1123,7 @@ components:
               code: 404
               message: "No such short URL in this account."
               field: null
+              error_code: link_not_found
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -954,13 +1145,15 @@ components:
               code: 422
               message: "destination_url is required and must be a non-empty string."
               field: destination_url
+              error_code: validation_failed
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     TooManyRequests:
       description: |
-        Either the per-IP pre-authentication failed-auth backoff, or the
-        authenticated key's own daily or per-minute rate limit, was
+        Either the per-IP pre-authentication failed-auth backoff, the daily
+        limit that applies to the key (its own, or the allowance shared
+        across the organisation), or the key's per-minute limit was
         exceeded. A `Retry-After` header (seconds) is always sent alongside
         this response; the body carries no `meta` block.
       headers:
@@ -980,6 +1173,7 @@ components:
                   code: 429
                   message: "Rate limit exceeded."
                   field: null
+                  error_code: rate_limit_minute
             backoff:
               value:
                 status: error
@@ -987,21 +1181,52 @@ components:
                   code: 429
                   message: "Too many failed authentication attempts from this address. Try again shortly."
                   field: null
+                  error_code: too_many_failed_attempts
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     ServiceUnavailable:
-      description: The `api.public_enabled` operator switch is currently off.
+      description: |
+        The public API has been switched off, the service could not check
+        whether the organisation's plan includes API access, the database
+        cannot be reached, or the service is in maintenance and the call would
+        change something (`POST`, `PUT`, `DELETE`; reads carry on). The second
+        case sends `Retry-After: 60`, the third `Retry-After: 120` and
+        maintenance sends between 60 and 1800.
+      headers:
+        Retry-After:
+          description: Sent when the plan could not be checked, the database cannot be reached or the service is in maintenance. Seconds to wait before retrying.
+          schema:
+            type: integer
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
-          example:
-            status: error
-            error:
-              code: 503
-              message: "The public API is temporarily unavailable."
-              field: null
+          examples:
+            switchedOff:
+              value:
+                status: error
+                error:
+                  code: 503
+                  message: "The public API is temporarily unavailable."
+                  field: null
+                  error_code: api_disabled
+            planNotChecked:
+              value:
+                status: error
+                error:
+                  code: 503
+                  message: "We could not check whether the plan includes API access. Please try again shortly."
+                  field: null
+                  error_code: plan_check_failed
+            databaseUnreachable:
+              value:
+                status: error
+                error:
+                  code: 503
+                  message: "The service is temporarily unavailable. Please try again shortly."
+                  field: null
+                  error_code: service_unavailable
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1019,6 +1244,7 @@ components:
               code: 500
               message: "An unexpected error occurred."
               field: null
+              error_code: internal_error
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1042,6 +1268,41 @@ components:
           example: "aZ3xQ9mK"
         rateLimit:
           $ref: "#/components/schemas/RateLimitMeta"
+    AnalyticsResponseMeta:
+      description: The response meta of the two analytics routes.
+      allOf:
+        - $ref: "#/components/schemas/ResponseMeta"
+        - type: object
+          required:
+            - range
+          properties:
+            range:
+              $ref: "#/components/schemas/AnalyticsRangeMeta"
+    AnalyticsRangeMeta:
+      type: object
+      description: |
+        The dates the figures cover, after the plan's statistics window was
+        applied. All times are UTC, `YYYY-MM-DD HH:MM:SS`.
+      required:
+        - from
+        - to
+        - clamped
+        - earliestAllowed
+      properties:
+        from:
+          type: string
+          example: "2026-10-29 00:00:00"
+        to:
+          type: string
+          example: "2026-11-28 12:00:00"
+        clamped:
+          type: boolean
+          description: True when the requested range was shortened to fit the window.
+          example: true
+        earliestAllowed:
+          type: ["string", "null"]
+          description: The oldest moment the plan may see; null when there is no limit.
+          example: "2026-10-29 00:00:00"
     RateLimitMeta:
       type: object
       required:
@@ -1051,17 +1312,17 @@ components:
       properties:
         limit:
           type: integer
-          description: The tighter of the key's daily and burst limits, as evaluated for this request.
-          example: 60
+          description: The daily limit that applies to this key (its own, or the allowance shared across the organisation).
+          example: 100
         remaining:
           type: integer
-          description: Requests remaining in the tighter of the two windows.
+          description: The smaller of the requests left under the daily limit and under the per-minute limit.
           example: 59
         resetAt:
           type: string
           format: date-time
-          description: UTC time the reported window resets.
-          example: "2026-07-09T14:33:00Z"
+          description: UTC time 60 seconds after the limits were checked. It is not the time the daily allowance frees up.
+          example: "2026-07-09T14:33:07Z"
     ErrorEnvelope:
       type: object
       required:
@@ -1077,6 +1338,7 @@ components:
             - code
             - message
             - field
+            - error_code
           properties:
             code:
               type: integer
@@ -1090,6 +1352,24 @@ components:
               type: ["string", "null"]
               description: The offending request field, or null when not field-specific.
               example: destination_url
+            error_code:
+              type: string
+              description: |
+                A stable name for the refusal. Compare this, not `message`,
+                whose wording and language may change. The names are listed
+                under "Error names" at the top of this document. New names may
+                be added, so treat one you do not know by its HTTP status.
+              example: validation_failed
+            existing_short_code:
+              type: string
+              description: |
+                Only on `qr_uuid_already_linked`, and only when the link that
+                has the QR code belongs to your organisation: its short code.
+              example: "launch-2026"
+            existing_short_url:
+              type: ["string", "null"]
+              description: Sent with `existing_short_code`; its short address.
+              example: "https://g2my.link/launch-2026"
     PingResult:
       type: object
       required:
@@ -1215,14 +1495,29 @@ components:
         Carries `start_date`/`end_date` (unlike the list-item shape, which
         does not select those columns).
       required:
+        - short_url
+        - qr_code_external_uuid
         - short_code
         - destination_url
         - title
         - is_active
         - click_count
+        - click_count_since
         - created_at
         - updated_at
       properties:
+        short_url:
+          type: ["string", "null"]
+          format: uri
+          description: |
+            The short address of the link (domain and code). Null when the
+            organisation's own short domain the link was made on has since been
+            removed.
+          example: "https://g2my.link/launch-2026"
+        qr_code_external_uuid:
+          type: ["string", "null"]
+          description: The id of the linked CueRCode QR code, or null.
+          example: "3f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e"
         short_code:
           type: string
           example: "launch-2026"
@@ -1238,13 +1533,23 @@ components:
           example: true
         click_count:
           type: integer
+          description: |
+            Clicks inside the plan's statistics window, counted from
+            `click_count_since`, including clicks from visitors who asked not
+            to be tracked; the all-time counter when that is null.
           example: 128
+        click_count_since:
+          type: ["string", "null"]
+          description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
+          example: "2026-10-29 00:00:00"
         start_date:
           type: ["string", "null"]
           format: date-time
+          description: UTC, whatever time zone the owner's profile has.
         end_date:
           type: ["string", "null"]
           format: date-time
+          description: UTC, whatever time zone the owner's profile has.
         created_at:
           type: string
           format: date-time
@@ -1274,15 +1579,30 @@ components:
         (the pagination cursor value for this row) but, unlike the single
         `ShortUrl` shape, does not carry `start_date`/`end_date`.
       required:
+        - short_url
+        - qr_code_external_uuid
         - short_code
         - destination_url
         - title
         - is_active
         - click_count
+        - click_count_since
         - created_at
         - updated_at
         - url_uid
       properties:
+        short_url:
+          type: ["string", "null"]
+          format: uri
+          description: |
+            The short address of the link (domain and code). Null when the
+            organisation's own short domain the link was made on has since been
+            removed.
+          example: "https://g2my.link/launch-2026"
+        qr_code_external_uuid:
+          type: ["string", "null"]
+          description: The id of the linked CueRCode QR code, or null.
+          example: "3f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e"
         short_code:
           type: string
           example: "launch-2026"
@@ -1298,7 +1618,15 @@ components:
           example: true
         click_count:
           type: integer
+          description: |
+            Clicks inside the plan's statistics window, counted from
+            `click_count_since`, including clicks from visitors who asked not
+            to be tracked; the all-time counter when that is null.
           example: 128
+        click_count_since:
+          type: ["string", "null"]
+          description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
+          example: "2026-10-29 00:00:00"
         created_at:
           type: string
           format: date-time
@@ -1352,10 +1680,15 @@ components:
           type: string
           description: |
             A caller-chosen short code, 3–50 characters
-            (`[A-Za-z0-9_-]`). Rejected with `409` if already taken in
-            this organisation. On a CueRCode create this is only honoured
-            when the operator has enabled `cuercode.allow_external_shortcode`;
-            otherwise it is silently ignored.
+            (`[A-Za-z0-9_-]`). Rejected with `409` if already taken.
+            When your organisation has no verified default short domain of
+            its own, the link is a g2my.link link, and each code on
+            g2my.link is used only once across everybody, so a code someone
+            else holds there is taken for you too. When it does have one,
+            the link is on that domain and only your organisation's own
+            codes count. On a CueRCode create this is only honoured
+            when the service has been set to allow externally chosen short
+            codes; otherwise it is silently ignored.
           example: "launch-2026"
         title:
           type: string
@@ -1550,6 +1883,10 @@ components:
           type: string
           description: Present only when `success` is false.
           example: "That alias is already taken. Please choose another."
+        error_code:
+          type: string
+          description: Present only when `success` is false. A stable name, as under "Error names".
+          example: "alias_taken"
     ShortUrlBulkResult:
       type: object
       required:
@@ -1580,12 +1917,19 @@ components:
         `/analytics/{code}`) a single short code. `unique_ips` is a
         distinct-IP approximation, not a deduplicated-visitor count — no
         visitor/device fingerprinting exists in this schema.
+        `total_clicks` includes `total_only_clicks`: clicks counted in that
+        day's total with no other details. They are not in `unique_ips`,
+        `bot_clicks`, `human_clicks` or `unknown_clicks`, or in any
+        breakdown. A day's total has no time of day, so these are counted
+        for every whole UTC day from the day `from` falls on to the day `to`
+        falls on.
       required:
         - total_clicks
         - unique_ips
         - bot_clicks
         - human_clicks
         - unknown_clicks
+        - total_only_clicks
       properties:
         total_clicks:
           type: integer
@@ -1605,6 +1949,15 @@ components:
           type: integer
           description: Clicks whose user agent could not be classified as bot or human.
           example: 4
+        total_only_clicks:
+          type: integer
+          description: |
+            Clicks counted in the day's total only, with nothing else about
+            the visitor: the visitor asked not to be tracked (Do Not Track or
+            Global Privacy Control), detailed records were switched off, or
+            the clean-up later deleted the detailed record. Included in
+            `total_clicks`.
+          example: 0
     AnalyticsPeriod:
       type: object
       description: |
@@ -1612,7 +1965,7 @@ components:
         date range the response was computed over. `from`/`to` are UTC,
         formatted `YYYY-MM-DD HH:MM:SS` — NOT RFC 3339 `date-time`
         (no `T` separator, no `Z`/offset suffix), matching exactly what
-        the underlying PHP layer stores and compares against `createdAt`.
+        the service stores and compares against `createdAt`.
       required:
         - from
         - to
@@ -1645,7 +1998,7 @@ components:
           example: 12
     AnalyticsScanSource:
       type: object
-      description: CueRCode dynamic-QR scan attribution (#145). A click with no scan-source tag is never included here.
+      description: CueRCode dynamic-QR scan attribution. A click with no scan-source tag is never included here.
       required:
         - scan_source
         - scans
@@ -1690,7 +2043,7 @@ components:
       properties:
         dimension:
           type: string
-          enum: [browserName, osName, deviceType, requestReferer, scanSource]
+          enum: [browserName, osName, deviceType, requestReferer, scanSource, countryCode]
         items:
           type: array
           items:
@@ -1723,7 +2076,7 @@ components:
         data:
           $ref: "#/components/schemas/AnalyticsSummary"
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
+          $ref: "#/components/schemas/AnalyticsResponseMeta"
     AnalyticsDetail:
       type: object
       required:
@@ -1763,4 +2116,4 @@ components:
         data:
           $ref: "#/components/schemas/AnalyticsDetail"
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
+          $ref: "#/components/schemas/AnalyticsResponseMeta"

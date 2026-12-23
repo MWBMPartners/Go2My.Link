@@ -67,62 +67,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlPrbvEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlPrbvEnvHost === false || $g2mlPrbvEnvHost === '')
     {
         $g2mlPrbvEnvHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlPrbvEnvHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlPrbvEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlPrbvEnvPort === false || $g2mlPrbvEnvPort === '')
     {
         $g2mlPrbvEnvPort = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlPrbvEnvPort);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlPrbvEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlPrbvEnvUser === false || $g2mlPrbvEnvUser === '')
     {
         $g2mlPrbvEnvUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlPrbvEnvUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlPrbvEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlPrbvEnvPass === false)
     {
         $g2mlPrbvEnvPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlPrbvEnvPass);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlPrbvEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlPrbvEnvName === false || $g2mlPrbvEnvName === '')
     {
         $g2mlPrbvEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlPrbvEnvName);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -155,6 +170,7 @@ function g2ml_prbv_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with an error, showing the SQL, when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -202,18 +218,22 @@ function g2ml_prbv_fetch_tier_vs_view(mysqli $db): array
         . 'ORDER BY t.tierID ASC'
     );
 
+    // Stop with an error when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($db));
     }
 
+    // Start an empty list of rows.
     $rows = [];
 
+    // Read every row.
     while (($row = mysqli_fetch_assoc($result)) !== null)
     {
         $rows[] = $row;
     }
 
+    // Free the result.
     mysqli_free_result($result);
 
     return $rows;
@@ -226,12 +246,15 @@ test('pricing backfill: vwSubscriptionTierEntitlements matches tblSubscriptionTi
 {
     $rows = g2ml_prbv_fetch_tier_vs_view($db);
 
+    // Check all four real tiers are present.
     assert_same(4, count($rows), 'All 4 real seeded tiers (free/basic/premium/enterprise) are present');
 
+    // Go through each tier.
     foreach ($rows as $row)
     {
         $tierID = (string) $row['tierID'];
 
+        // Check each value from the old tier table matches the same value from the new view.
         assert_same($row['legacyMaxLinks'], $row['viewMaxLinks'], 'maxLinks matches for tier ' . $tierID);
         assert_same($row['legacyMaxCustomDomains'], $row['viewMaxCustomDomains'], 'maxCustomDomains matches for tier ' . $tierID);
         assert_same($row['legacyMaxAPIRequestsPerDay'], $row['viewMaxAPIRequestsPerDay'], 'maxAPIRequestsPerDay matches for tier ' . $tierID);
@@ -252,20 +275,25 @@ test('pricing settings: every billing.* switch seeded OFF, except the currency/r
 {
     $result = mysqli_query($db, "SELECT settingID, settingValue FROM tblSettings WHERE settingID LIKE 'billing.%'");
 
+    // Stop with an error when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($db));
     }
 
+    // Start an empty list of settings.
     $settings = [];
 
+    // Read each setting by its name.
     while (($row = mysqli_fetch_assoc($result)) !== null)
     {
         $settings[$row['settingID']] = $row['settingValue'];
     }
 
+    // Free the result.
     mysqli_free_result($result);
 
+    // List the billing settings that must be seeded as off.
     $expectedOff = [
         'billing.pricing_engine_enabled',
         'billing.payg_enabled',
@@ -275,15 +303,36 @@ test('pricing settings: every billing.* switch seeded OFF, except the currency/r
         'billing.coupon_stacking_enabled',
     ];
 
+    // Check each of those settings is seeded and off.
     foreach ($expectedOff as $settingID)
     {
         assert_true(array_key_exists($settingID, $settings), $settingID . ' is seeded');
         assert_same('0', $settings[$settingID], $settingID . ' is seeded OFF');
     }
 
-    assert_same('GBP', $settings['billing.default_currency'] ?? null, 'default_currency display default is GBP');
-    assert_same('GB', $settings['billing.default_region'] ?? null, 'default_region display default is GB');
-    assert_same('90', $settings['billing.usage_event_retention_days'] ?? null, 'usage_event_retention_days default is 90');
+    // Read each display default, or null when the setting is not there.
+    $defaultCurrencyValue = null; // The currency, once found.
+    if (isset($settings['billing.default_currency']))
+    {
+        $defaultCurrencyValue = $settings['billing.default_currency']; // The seeded currency.
+    }
+
+    $defaultRegionValue = null; // The region, once found.
+    if (isset($settings['billing.default_region']))
+    {
+        $defaultRegionValue = $settings['billing.default_region']; // The seeded region.
+    }
+
+    $retentionDaysValue = null; // The retention days, once found.
+    if (isset($settings['billing.usage_event_retention_days']))
+    {
+        $retentionDaysValue = $settings['billing.usage_event_retention_days']; // The seeded retention days.
+    }
+
+    // Check each display default holds its seeded value.
+    assert_same('GBP', $defaultCurrencyValue, 'default_currency display default is GBP');
+    assert_same('GB', $defaultRegionValue, 'default_region display default is GB');
+    assert_same('90', $retentionDaysValue, 'usage_event_retention_days default is 90');
 });
 
 // ----------------------------------------------------------------------------
@@ -304,18 +353,22 @@ test('pricing schema: all 10 new tables exist', function () use ($db): void
         'tblUsageEvents',
     ];
 
+    // Check each expected table exists.
     foreach ($expectedTables as $tableName)
     {
         $result = mysqli_query($db, 'SHOW TABLES LIKE \'' . $tableName . '\'');
 
+        // Stop with an error when the query failed.
         if ($result === false)
         {
             throw new RuntimeException('Query failed: ' . mysqli_error($db));
         }
 
+        // Note whether exactly one table was found, and free the result.
         $found = (mysqli_num_rows($result) === 1);
         mysqli_free_result($result);
 
+        // Check the table exists.
         assert_true($found, $tableName . ' exists');
     }
 });
@@ -329,30 +382,39 @@ test('pricing disabled-by-default: a new tblPricePlans/tblCoupons row defaults i
     g2ml_prbv_exec($db, "INSERT INTO `tblPricePlans` (`planSlug`, `planName`) VALUES ('prbv-test-plan', 'PRBV Test Plan') ON DUPLICATE KEY UPDATE `planName` = VALUES(`planName`)");
     g2ml_prbv_exec($db, "INSERT INTO `tblCoupons` (`couponName`) VALUES ('PRBV Test Coupon')");
 
+    // Read the price plan that was added.
     $planResult = mysqli_query($db, "SELECT isActive FROM tblPricePlans WHERE planSlug = 'prbv-test-plan'");
 
+    // Stop with an error when the query failed.
     if ($planResult === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($db));
     }
 
+    // Read the row and free the result.
     $planRow = mysqli_fetch_assoc($planResult);
     mysqli_free_result($planResult);
 
+    // Check a newly added price plan is not active by default.
     assert_same(0, (int) $planRow['isActive'], 'A newly inserted price plan defaults isActive=0');
 
+    // Read the coupon that was added.
     $couponResult = mysqli_query($db, "SELECT isActive FROM tblCoupons WHERE couponName = 'PRBV Test Coupon'");
 
+    // Stop with an error when the query failed.
     if ($couponResult === false)
     {
         throw new RuntimeException('Query failed: ' . mysqli_error($db));
     }
 
+    // Read the row and free the result.
     $couponRow = mysqli_fetch_assoc($couponResult);
     mysqli_free_result($couponResult);
 
+    // Check a newly added coupon is not active by default.
     assert_same(0, (int) $couponRow['isActive'], 'A newly inserted coupon defaults isActive=0');
 
+    // Remove the test plan and coupon.
     g2ml_prbv_exec($db, "DELETE FROM `tblPricePlans` WHERE `planSlug` = 'prbv-test-plan'");
     g2ml_prbv_exec($db, "DELETE FROM `tblCoupons` WHERE `couponName` = 'PRBV Test Coupon'");
 });
@@ -371,23 +433,28 @@ test('pricing resolver parity: g2ml_pricingResolveOrgTier() matches the legacy t
         . "ON DUPLICATE KEY UPDATE `tierID` = VALUES(`tierID`), `isActive` = VALUES(`isActive`)"
     );
 
+    // Forget the cached organisation plan, when that function exists.
     if (function_exists('g2ml_clearOrgTierCache'))
     {
         g2ml_clearOrgTierCache('prbv-test-org');
     }
 
+    // Forget the cached pricing, when that function exists.
     if (function_exists('g2ml_clearPricingCache'))
     {
         g2ml_clearPricingCache('prbv-test-org');
     }
 
+    // Get the organisation's plan from the old lookup and from the pricing engine.
     $legacyTier   = g2ml_getOrgTier('prbv-test-org');
     $resolvedTier = g2ml_pricingResolveOrgTier('prbv-test-org');
 
+    // Check the engine answered and each answer came from the expected source.
     assert_true(is_array($resolvedTier), 'The pricing engine resolver succeeds against the real database');
     assert_same('pricing_engine', $resolvedTier['source'], 'Precondition: resolvedTier really came from the pricing engine, not a fallback');
     assert_same('tier', $legacyTier['source'], 'Precondition: legacyTier really came from the legacy tier lookup');
 
+    // Check the two answers agree on every limit and feature.
     assert_same($legacyTier['tierID'], $resolvedTier['tierID'], 'tierID matches');
     assert_same($legacyTier['maxLinks'], $resolvedTier['maxLinks'], 'maxLinks matches');
     assert_same($legacyTier['maxCustomDomains'], $resolvedTier['maxCustomDomains'], 'maxCustomDomains matches');
@@ -400,13 +467,16 @@ test('pricing resolver parity: g2ml_pricingResolveOrgTier() matches the legacy t
     assert_same($legacyTier['hasPrioritySupport'], $resolvedTier['hasPrioritySupport'], 'hasPrioritySupport matches');
     assert_same($legacyTier['hasCustomHTML'], $resolvedTier['hasCustomHTML'], 'hasCustomHTML matches');
 
+    // Remove the test organisation.
     g2ml_prbv_exec($db, "DELETE FROM `tblOrganisations` WHERE `orgHandle` = 'prbv-test-org'");
 
+    // Forget the cached organisation plan, when that function exists.
     if (function_exists('g2ml_clearOrgTierCache'))
     {
         g2ml_clearOrgTierCache('prbv-test-org');
     }
 
+    // Forget the cached pricing, when that function exists.
     if (function_exists('g2ml_clearPricingCache'))
     {
         g2ml_clearPricingCache('prbv-test-org');

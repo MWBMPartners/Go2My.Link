@@ -39,6 +39,11 @@
  *     `script-src 'none'` CSP (g2ml_linkspageCustomHtmlCSP()) as the primary
  *     lnks.page route (see below).
  *
+ * 🔞 The 18-or-older step applies here exactly as on lnks.page: both call
+ * g2ml_linkspageApplyAgeGate() (web/Lnks.page/_functions/
+ * linkspage_public.php) before showing a page (#229). The confirmation is
+ * sent to '/', which always shows this domain's page.
+ *
  * 🔒 HOT-PATH RULE: this file is ONLY ever require_once'd from index.php on
  * the two branches that are ALREADY off the normal successful-redirect path
  * — the empty-short-code (root) branch, and the 'not_found' error branch.
@@ -52,7 +57,8 @@
  * Dependencies: web/_functions/db_query.php (dbSelectOne()) — already loaded
  *               via page_init.php before this file is required. Cross-component
  *               requires (guarded) for web/Lnks.page/_functions/
- *               linkspage_resolver.php + linkspage_renderer.php — see the note
+ *               linkspage_resolver.php, linkspage_renderer.php and
+ *               linkspage_public.php — see the note
  *               inside g2ml_renderCustomDomainLinksPageFallback().
  *
  * @package    Go2My.Link
@@ -73,11 +79,30 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // ============================================================================
 // 🔎 g2ml_lookupOrgShortDomainForLinksPage — the single tblOrgShortDomains lookup
@@ -93,13 +118,23 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
 //                       'linksPageUID' => int|null], or null when no
 //                       tblOrgShortDomains row claims this exact host at all.
 // ============================================================================
+/**
+ * Find the custom-domain row for a request host.
+ *
+ * @param  string $requestDomain  The request host, already without its port.
+ * @return array|null  The row (verificationStatus, isActive, linksPageUID), or
+ *                     null when the host is empty, no row claims it, or the
+ *                     database failed.
+ */
 function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
 {
+    // An empty host can match nothing, so skip the database.
     if ($requestDomain === '')
     {
         return null;
     }
 
+    // Read the verification state and designated page of the domain's row.
     $row = dbSelectOne(
         "SELECT verificationStatus, isActive, linksPageUID
          FROM tblOrgShortDomains
@@ -109,11 +144,13 @@ function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
         [$requestDomain]
     );
 
+    // No row or a database failure: report that no row was found.
     if ($row === null || $row === false)
     {
         return null;
     }
 
+    // The row for this host.
     return $row;
 }
 
@@ -121,9 +158,10 @@ function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
 // 🚀 g2ml_renderCustomDomainLinksPageFallback — top-level entry point
 // ============================================================================
 // Attempts to render the org's designated LinksPage for a VERIFIED custom
-// short domain. Returns false (renders NOTHING, echoes NOTHING) the instant
-// any precondition is not met, so the caller (index.php) can simply fall
-// through to its EXISTING behaviour unchanged.
+// short domain, or the 18-or-older step in front of it. Returns false
+// (renders NOTHING, echoes NOTHING) the instant any precondition is not met,
+// so the caller (index.php) can simply fall through to its EXISTING behaviour
+// unchanged.
 //
 // Deliberately does NOT call exit() itself — the caller decides when to stop
 // execution (mirrors g2ml_renderLinksPage() and every OTHER function in this
@@ -133,14 +171,26 @@ function g2ml_lookupOrgShortDomainForLinksPage(string $requestDomain): ?array
 //
 // @param  string $requestDomain  The already port-stripped request Host, as
 //                                 passed to resolveShortCode() in index.php.
-// @return bool  true  — a LinksPage was found and its HTML has been echoed
-//                       (the caller should exit() immediately afterwards);
+// @return bool  true  — a LinksPage was found and this request has been
+//                       answered: with the page, with the 18-or-older step, or
+//                       with the redirect that follows a confirmation (the
+//                       caller should exit() immediately afterwards);
 //               false — nothing was rendered; the caller's existing fallback
 //                       behaviour (redirect to redirect.fallback_url, or the
 //                       branded 404 page) applies unchanged.
 // ============================================================================
+/**
+ * Show the organisation's designated LinksPage for a verified custom domain.
+ *
+ * Draws nothing and returns false unless the domain is verified and active,
+ * a page is designated, the page files load and the page is published.
+ *
+ * @param  string $requestDomain  The request host, already without its port.
+ * @return bool  true when the request was answered, false when nothing was drawn.
+ */
 function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
 {
+    // Find the row for this host.
     $domainRow = g2ml_lookupOrgShortDomainForLinksPage($requestDomain);
 
     if ($domainRow === null)
@@ -167,6 +217,7 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         return false;
     }
 
+    // The page the organisation designated for this domain.
     $linksPageUID = (int) $domainRow['linksPageUID'];
 
     // ------------------------------------------------------------------------
@@ -183,24 +234,42 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         . DIRECTORY_SEPARATOR . '_functions'
         . DIRECTORY_SEPARATOR . 'linkspage_resolver.php';
 
+    // The page renderer file.
     $linkspageRendererPath = dirname(__DIR__, 2)
         . DIRECTORY_SEPARATOR . 'Lnks.page'
         . DIRECTORY_SEPARATOR . '_functions'
         . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
 
+    // The 18-or-older step file.
+    $linkspagePublicPath = dirname(__DIR__, 2)
+        . DIRECTORY_SEPARATOR . 'Lnks.page'
+        . DIRECTORY_SEPARATOR . '_functions'
+        . DIRECTORY_SEPARATOR . 'linkspage_public.php';
+
+    // Load the page resolver unless it is already loaded or missing.
     if (file_exists($linkspageResolverPath) && !function_exists('g2ml_resolveLinksPageByUID'))
     {
         require_once $linkspageResolverPath;
     }
 
+    // Load the page renderer unless it is already loaded or missing.
     if (file_exists($linkspageRendererPath) && !function_exists('g2ml_renderLinksPage'))
     {
         require_once $linkspageRendererPath;
     }
 
-    if (!function_exists('g2ml_resolveLinksPageByUID') || !function_exists('g2ml_renderLinksPage'))
+    // Load the 18-or-older step unless it is already loaded or missing.
+    if (file_exists($linkspagePublicPath) && !function_exists('g2ml_linkspageApplyAgeGate'))
     {
-        error_log('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C resolver/renderer could not be loaded from: ' . $linkspageResolverPath);
+        require_once $linkspagePublicPath;
+    }
+
+    // Without the 18-or-older step no page is shown at all (#229).
+    if (!function_exists('g2ml_resolveLinksPageByUID')
+        || !function_exists('g2ml_renderLinksPage')
+        || !function_exists('g2ml_linkspageApplyAgeGate'))
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: g2ml_renderCustomDomainLinksPageFallback — Component C files could not be loaded from: ' . dirname($linkspageResolverPath));
         return false;
     }
 
@@ -211,6 +280,7 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
     // half-rendered or draft page.
     $pageModel = g2ml_resolveLinksPageByUID($linksPageUID);
 
+    // The page is gone, unpublished or switched off: draw nothing.
     if ($pageModel === null)
     {
         return false;
@@ -224,7 +294,42 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
     if (!headers_sent())
     {
         http_response_code(200);
+    }
 
+    // 🔞 The 18-or-older step (#229). Anything other than 'open' means this
+    // request has been answered without showing the page.
+    if (isset($pageModel['page']['slug'])) // The page has a slug.
+    {
+        $ageGatePageSlug = $pageModel['page']['slug']; // Use it.
+    }
+    else // No slug on the model.
+    {
+        $ageGatePageSlug = ''; // Use an empty slug.
+    }
+    if (isset($_SERVER['REQUEST_METHOD'])) // The web server reported the request method.
+    {
+        $ageGateRequestMethod = $_SERVER['REQUEST_METHOD']; // Use it.
+    }
+    else // Not reported.
+    {
+        $ageGateRequestMethod = 'GET'; // Assume a plain page view.
+    }
+    $ageGateOutcome = g2ml_linkspageApplyAgeGate(
+        $pageModel,
+        (string) $ageGatePageSlug,
+        '/',
+        $ageGateRequestMethod
+    );
+
+    // The age step (or its redirect) already answered the request, so stop here.
+    if ($ageGateOutcome !== 'open')
+    {
+        return true;
+    }
+
+    // Headers can only be set while no output has been sent.
+    if (!headers_sent())
+    {
         // 🧨 C.6 (#49): if this designated page renders owner-supplied CUSTOM
         // HTML (the resolver only attaches it when the kill-switch is on AND the
         // org's tier permits it), serve it under the strict `script-src 'none'`
@@ -240,7 +345,9 @@ function g2ml_renderCustomDomainLinksPageFallback(string $requestDomain): bool
         }
     }
 
+    // Draw the page.
     echo g2ml_renderLinksPage($pageModel);
 
+    // The request has been answered.
     return true;
 }

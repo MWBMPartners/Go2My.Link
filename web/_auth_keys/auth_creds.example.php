@@ -37,11 +37,11 @@
  *        (the "auth_creds.php" pattern, with this template re-included via
  *        the "!auth_creds.example.php" negation).
  *
- *     In production, the web installer (web/Go2My.Link/public_html/install/
- *     index.php) generates and writes the real auth_creds.php for you —
+ *     In production, the setup wizard (admin.go2my.link/setup/) generates
+ *     and writes the real auth_creds.php for you —
  *     including generating ENCRYPTION_SALT / ENCRYPTION_KEY_SECONDARY and
  *     setting 0600 permissions — so manual copying of this template is only
- *     needed for local development or manual/non-installer setups.
+ *     needed for local development or manual setups.
  *
  * ⚠️  SECURITY NOTICE:
  *     - This file MUST be stored OUTSIDE of any web-accessible directory.
@@ -75,12 +75,19 @@
 //
 // 📖 Reference: https://www.php.net/manual/en/reserved.variables.server.php
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+$g2mlGuardScriptPath = (string) ($_SERVER['SCRIPT_FILENAME'] ?? '');
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     // 🔀 Redirect to main website and terminate execution immediately
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 🗄️ Database Connection Credentials
@@ -188,6 +195,13 @@ if (!defined('ENCRYPTION_SALT'))
  * Secondary encryption key used for additional layers of encryption
  * (e.g., session tokens, CSRF tokens).
  *
+ * It also keys the code kept beside a masked e-mail address in the logs
+ * (#347), which account erasure uses to find a person's records. If you change
+ * it, add define('G2ML_LOG_KEY_PREVIOUS', '<the old value>'); so that erasure
+ * can still find records made before the change. While this is unset, blank or
+ * still the example text, no code is kept, and erasure cannot find a
+ * signed-out record that names a person only by their address.
+ *
  * @var string
  */
 if (!defined('ENCRYPTION_KEY_SECONDARY'))
@@ -235,29 +249,9 @@ if (!defined('GOOGLE_CLIENT_SECRET'))
 }
 
 /**
- * reCAPTCHA credentials (fallback).
- * Primary storage: tblSettings (settingsID: 'recaptchaSiteKey', 'recaptchaSecretKey')
+ * The anti-robot check (CAPTCHA: Cloudflare Turnstile or Google reCAPTCHA v2)
+ * has NO keys in this file, and nothing reads any CAPTCHA constant (#377).
+ * After the first sign-in, a global administrator types the keys on the
+ * dashboard page /staff/captcha (#374), which saves them in tblSettings, the
+ * secret key encrypted. See docs/DEPLOYMENT.md, "Setting the CAPTCHA keys".
  */
-if (!defined('RECAPTCHA_SITE_KEY'))
-{
-    define('RECAPTCHA_SITE_KEY', '');
-}
-
-if (!defined('RECAPTCHA_SECRET_KEY'))
-{
-    define('RECAPTCHA_SECRET_KEY', '');
-}
-
-/**
- * CloudFlare Turnstile credentials (fallback).
- * Primary storage: tblSettings (settingsID: 'turnstileSiteKey', 'turnstileSecretKey')
- */
-if (!defined('TURNSTILE_SITE_KEY'))
-{
-    define('TURNSTILE_SITE_KEY', '');
-}
-
-if (!defined('TURNSTILE_SECRET_KEY'))
-{
-    define('TURNSTILE_SECRET_KEY', '');
-}

@@ -1,7 +1,7 @@
 {
-  "name": "Lnks.page",
-  "short_name": "Lnks.page",
-  "description": "Lnks.page — beautiful link-in-bio pages powered by Go2My.Link.",
+  "name": "Lnks.Page",
+  "short_name": "Lnks.Page",
+  "description": "Lnks.Page — beautiful link-in-bio pages powered by Go2My.Link.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

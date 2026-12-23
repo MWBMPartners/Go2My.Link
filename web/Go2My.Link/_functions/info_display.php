@@ -19,16 +19,20 @@ declare(strict_types=1);
  * without a database connection or an active session.
  *
  * Functions:
- *   - g2ml_infoDisplayDestination()  — Decide the destination string to show,
- *                                       masked for anonymous viewers and full
- *                                       for authenticated viewers (FG-003 / #23)
+ *   - g2ml_infoDisplayDestination()   — Decide the destination string to show,
+ *                                        masked for anonymous viewers and full
+ *                                        for authenticated viewers (FG-003 / #23)
+ *   - g2ml_infoNormaliseShortCode()   — Validate a short code entered on the
+ *                                        info page, keeping the same
+ *                                        characters a custom code is allowed
+ *                                        to contain (#204)
  *
  * Dependencies: none (uses only core PHP string / URL functions).
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
  * @author     MWBM Partners Ltd (MWservices)
- * @version    0.4.0
+ * @version    0.5.0
  * @since      autopilot COMPLETE (FG-003 / #23)
  * ============================================================================
  */
@@ -36,11 +40,27 @@ declare(strict_types=1);
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 🔍 Destination display decision (public-vs-authenticated view) — FG-003 / #23
@@ -83,8 +103,10 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             return '';
         }
 
+        // Work with the destination as text, whatever type the row held.
         $destinationURL = (string) $linkData['destinationURL'];
 
+        // A blank destination is treated the same as no destination.
         if ($destinationURL === '')
         {
             return '';
@@ -99,6 +121,7 @@ if (!function_exists('g2ml_infoDisplayDestination'))
         // Anonymous viewers see the domain with the path masked for privacy.
         $parsed = parse_url($destinationURL);
 
+        // Take the host name when the address could be split and has one, otherwise use an empty host.
         if (is_array($parsed) && isset($parsed['host']))
         {
             $host = $parsed['host'];
@@ -114,6 +137,7 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             $host = substr($host, 4);
         }
 
+        // Take the path when the address could be split and has one, otherwise use an empty path.
         if (is_array($parsed) && isset($parsed['path']))
         {
             $path = $parsed['path'];
@@ -123,11 +147,54 @@ if (!function_exists('g2ml_infoDisplayDestination'))
             $path = '';
         }
 
+        // Any real path (more than none or a single slash) is hidden behind "/...".
         if ($path !== '' && $path !== '/')
         {
             return $host . '/...';
         }
 
         return $host;
+    }
+}
+
+// ============================================================================
+// 🔍 Short-code validation for the info page — #204
+// ============================================================================
+// A custom short code may contain letters, digits, '-' and '_'
+// (G2ML_CUSTOM_CODE_PATTERN in shorturl_create.php). The info page used to
+// STRIP every character outside [A-Za-z0-9] from the code a visitor typed or
+// pasted, which silently turned 'spring-sale' into 'springsale' — a lookup
+// for a different link, or none at all. This function REJECTS an invalid
+// code instead of stripping it, so an invalid code is never silently
+// substituted for a different, valid one.
+// ============================================================================
+
+if (!function_exists('g2ml_infoNormaliseShortCode'))
+{
+    /**
+     * Validate a short code entered on the info page.
+     *
+     * The input is trimmed first (leading/trailing whitespace is not part of
+     * a real short code and is never significant). What remains must match
+     * the short-code alphabet used at creation time — letters, digits, '-'
+     * and '_' — and be 1 to 50 characters long. The minimum is 1 rather than
+     * the 3 enforced at creation time so older, shorter codes that predate
+     * that minimum still resolve.
+     *
+     * @param  string $raw  The code as typed or extracted, before validation.
+     * @return string|null  The trimmed code when valid, otherwise null.
+     */
+    function g2ml_infoNormaliseShortCode(string $raw): ?string
+    {
+        // Remove blank characters (spaces, tabs, line breaks) from both ends of the input.
+        $trimmed = trim($raw);
+
+        // Only letters, digits, hyphen and underscore, 1 to 50 long, make a valid code.
+        if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $trimmed) === 1)
+        {
+            return $trimmed;
+        }
+
+        return null;
     }
 }

@@ -68,62 +68,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlC6TestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlC6TestHost === false || $g2mlC6TestHost === '')
     {
         $g2mlC6TestHost = '127.0.0.1';
     }
 
+    // Set the database host.
     define('DB_HOST', $g2mlC6TestHost);
 }
 
+// Set the database port from the environment, or 3306.
 if (!defined('DB_PORT'))
 {
     $g2mlC6TestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlC6TestPortRaw === false || $g2mlC6TestPortRaw === '')
     {
         $g2mlC6TestPortRaw = '3306';
     }
 
+    // Set the database port.
     define('DB_PORT', (int) $g2mlC6TestPortRaw);
 }
 
+// Set the database user from the environment, or root.
 if (!defined('DB_USER'))
 {
     $g2mlC6TestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlC6TestUser === false || $g2mlC6TestUser === '')
     {
         $g2mlC6TestUser = 'root';
     }
 
+    // Set the database user.
     define('DB_USER', $g2mlC6TestUser);
 }
 
+// Set the database password from the environment, or an empty one.
 if (!defined('DB_PASS'))
 {
     $g2mlC6TestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlC6TestPass === false)
     {
         $g2mlC6TestPass = '';
     }
 
+    // Set the database password.
     define('DB_PASS', $g2mlC6TestPass);
 }
 
+// Set the database name from the environment, or the default test name.
 if (!defined('DB_NAME'))
 {
     $g2mlC6TestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlC6TestName === false || $g2mlC6TestName === '')
     {
         $g2mlC6TestName = 'mwtools_Go2MyLink';
     }
 
+    // Set the database name.
     define('DB_NAME', $g2mlC6TestName);
 }
 
+// Set the character set when it is not set yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -179,13 +194,16 @@ function g2ml_c6_set_kill_switch(bool $enabled): void
         $GLOBALS['_g2ml_settings_cache'] = [];
     }
 
+    // Make sure the settings cache has a place for system settings.
     if (!isset($GLOBALS['_g2ml_settings_cache']['System']) || !is_array($GLOBALS['_g2ml_settings_cache']['System']))
     {
         $GLOBALS['_g2ml_settings_cache']['System'] = [];
     }
 
+    // Set the custom HTML switch in the settings cache.
     $GLOBALS['_g2ml_settings_cache']['System']['linkspage.custom_html_enabled'] = $enabled;
 
+    // Forget the cached organisation plans when that function exists.
     if (function_exists('g2ml_clearOrgTierCache'))
     {
         g2ml_clearOrgTierCache();
@@ -208,6 +226,7 @@ function g2ml_c6_read_stored_custom(mysqli $db, int $pageUID): array
     $row    = mysqli_fetch_assoc($result);
     mysqli_stmt_close($statement);
 
+    // Give empty custom HTML and CSS when there is no row.
     if (!is_array($row))
     {
         return ['customHTML' => null, 'customCSS' => null];
@@ -269,20 +288,22 @@ function g2ml_c6_seed(mysqli $db): array
     // Users (owners of the pages). Unique emails/usernames keep re-runs clean.
     g2ml_c6_exec(
         $db,
-        "INSERT INTO tblUsers (orgHandle, username, email, passwordHash, role, isActive)
-         VALUES ('c6org_prem', 'c6_prem_user', 'c6_prem_user@example.test', 'x', 'User', 1)
-         ON DUPLICATE KEY UPDATE isActive = 1"
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `termsAcceptedAt`)
+         VALUES ('c6org_prem', 'c6_prem_user', 'c6_prem_user@example.test', 'x', 'User', 1, NOW())
+         ON DUPLICATE KEY UPDATE `isActive` = 1"
     );
     g2ml_c6_exec(
         $db,
-        "INSERT INTO tblUsers (orgHandle, username, email, passwordHash, role, isActive)
-         VALUES ('c6org_free', 'c6_free_user', 'c6_free_user@example.test', 'x', 'User', 1)
-         ON DUPLICATE KEY UPDATE isActive = 1"
+        "INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `termsAcceptedAt`)
+         VALUES ('c6org_free', 'c6_free_user', 'c6_free_user@example.test', 'x', 'User', 1, NOW())
+         ON DUPLICATE KEY UPDATE `isActive` = 1"
     );
 
+    // Look up the premium and free test users.
     $premUserRow = mysqli_fetch_assoc(mysqli_query($db, "SELECT userUID FROM tblUsers WHERE username = 'c6_prem_user' LIMIT 1"));
     $freeUserRow = mysqli_fetch_assoc(mysqli_query($db, "SELECT userUID FROM tblUsers WHERE username = 'c6_free_user' LIMIT 1"));
 
+    // Take their user numbers.
     $premUserUID = (int) $premUserRow['userUID'];
     $freeUserUID = (int) $freeUserRow['userUID'];
 
@@ -296,12 +317,14 @@ function g2ml_c6_seed(mysqli $db): array
          ON DUPLICATE KEY UPDATE isSystem = 1, isActive = 1"
     );
 
+    // Look up the test template.
     $templateRow = mysqli_fetch_assoc(mysqli_query($db, "SELECT templateUID FROM tblLinksPageTemplates WHERE templateSlug = 'c6-tpl' LIMIT 1"));
     $templateUID = (int) $templateRow['templateUID'];
 
     // Clean any prior pages for these slugs (cascades to items), then insert.
     g2ml_c6_exec($db, "DELETE FROM tblLinksPages WHERE slug IN ('c6-prem-page', 'c6-free-page')");
 
+    // Make a helper that adds a published page for a user and organisation.
     $insertPage = function (string $slug, int $userUID, string $orgHandle) use ($db, $templateUID): int
     {
         $statement = mysqli_prepare(
@@ -312,6 +335,7 @@ function g2ml_c6_seed(mysqli $db): array
         $pageTitle = 'C6 Page';
         mysqli_stmt_bind_param($statement, 'isssi', $userUID, $orgHandle, $slug, $pageTitle, $templateUID);
 
+        // Stop with an error when the insert failed.
         if (mysqli_stmt_execute($statement) === false)
         {
             $error = mysqli_stmt_error($statement);
@@ -319,12 +343,14 @@ function g2ml_c6_seed(mysqli $db): array
             throw new RuntimeException('Insert page failed: ' . $error);
         }
 
+        // Take the new page's number and close the statement.
         $pageUID = (int) mysqli_insert_id($db);
         mysqli_stmt_close($statement);
 
         return $pageUID;
     };
 
+    // Add one page for the premium user and one for the free user.
     $premPageUID = $insertPage('c6-prem-page', $premUserUID, 'c6org_prem');
     $freePageUID = $insertPage('c6-free-page', $freeUserUID, 'c6org_free');
 
@@ -346,14 +372,17 @@ $g2mlC6Fixtures = g2ml_c6_seed($db);
 // 🧨 Cases
 // ============================================================================
 
+// Test: C6: PREMIUM org + kill-switch ON — save sanitises, stores, resolves, renders (no script)
 test('C6: PREMIUM org + kill-switch ON — save sanitises, stores, resolves, renders (no script)', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
 
+    // Make custom HTML holding a script, an event handler and a bad style, plus safe parts.
     $payload = '<h1>Welcome</h1><script>alert(1)</script><p>Hi <a href="https://ok.example">here</a></p>'
         . '<img src="x" onerror="alert(2)">';
     $css = 'h1 { color: #ff0000; } .evil { background: url(javascript:alert(1)); }';
 
+    // Save the custom HTML as the premium user.
     $result = g2ml_linkspageManageSaveCustomHTML(
         $g2mlC6Fixtures['premUserUID'],
         $g2mlC6Fixtures['premPageUID'],
@@ -361,6 +390,7 @@ test('C6: PREMIUM org + kill-switch ON — save sanitises, stores, resolves, ren
         $css
     );
 
+    // Check the premium save worked.
     assert_true($result['success'], 'A premium org with the kill-switch on can save custom HTML');
 
     // Stored value is the SANITISED form.
@@ -386,10 +416,12 @@ test('C6: PREMIUM org + kill-switch ON — save sanitises, stores, resolves, ren
     assert_true(str_contains($html, 'href="https://ok.example"'), 'A benign https link survives and renders');
 });
 
+// Test: C6: NON-PREMIUM org — save is BLOCKED and nothing is stored
 test('C6: NON-PREMIUM org — save is BLOCKED and nothing is stored', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
 
+    // Try to save custom HTML as the free user.
     $result = g2ml_linkspageManageSaveCustomHTML(
         $g2mlC6Fixtures['freeUserUID'],
         $g2mlC6Fixtures['freePageUID'],
@@ -397,9 +429,11 @@ test('C6: NON-PREMIUM org — save is BLOCKED and nothing is stored', function (
         ''
     );
 
+    // Check the save was refused because the feature is unavailable.
     assert_false($result['success'], 'A non-premium org cannot save custom HTML');
     assert_same('feature_unavailable', $result['errorCode'], 'The block reason is feature_unavailable');
 
+    // Read what was stored for the free page.
     $stored = g2ml_c6_read_stored_custom($db, $g2mlC6Fixtures['freePageUID']);
     assert_same(null, $stored['customHTML'], 'Nothing was stored for the non-premium org');
 
@@ -409,6 +443,7 @@ test('C6: NON-PREMIUM org — save is BLOCKED and nothing is stored', function (
     assert_true(is_array($model), 'The free page resolves');
     assert_false(g2ml_linkspageModelUsesCustomHTML($model), 'A non-premium page never uses the custom path');
 
+    // Render the page and check the system template is used.
     $html = g2ml_renderLinksPage($model);
     assert_true(str_contains($html, 'C6-SYSTEM-TEMPLATE'), 'The non-premium page renders the system template');
 });
@@ -449,10 +484,12 @@ test('C6: kill-switch OFF — a premium org cannot save, and stored custom HTML 
     g2ml_c6_set_kill_switch(true);
 });
 
+// Test: C6: a stored XSS payload battery is neutralised in BOTH the stored value and the render
 test('C6: a stored XSS payload battery is neutralised in BOTH the stored value and the render', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
 
+    // Make custom HTML full of unsafe parts.
     $payload = implode('', [
         '<script>alert(1)</script>',
         '<img src=x onerror=alert(2)>',
@@ -466,6 +503,7 @@ test('C6: a stored XSS payload battery is neutralised in BOTH the stored value a
         '<p>KEEP-THIS-TEXT</p>',
     ]);
 
+    // Save it, with unsafe CSS, as the premium user.
     $result = g2ml_linkspageManageSaveCustomHTML(
         $g2mlC6Fixtures['premUserUID'],
         $g2mlC6Fixtures['premPageUID'],
@@ -474,10 +512,12 @@ test('C6: a stored XSS payload battery is neutralised in BOTH the stored value a
     );
     assert_true($result['success'], 'The payload save succeeds (sanitised, not rejected)');
 
+    // Read back the stored HTML and CSS.
     $stored = g2ml_c6_read_stored_custom($db, $g2mlC6Fixtures['premPageUID']);
     $storedHTML = (string) $stored['customHTML'];
     $storedCSS  = (string) $stored['customCSS'];
 
+    // Check the stored HTML holds no script, frame, drawing, form, input or event handler.
     assert_false(str_contains($storedHTML, '<script'), 'stored: no <script');
     assert_false(str_contains($storedHTML, '<iframe'), 'stored: no <iframe');
     assert_false(str_contains($storedHTML, '<svg'), 'stored: no <svg');
@@ -491,9 +531,11 @@ test('C6: a stored XSS payload battery is neutralised in BOTH the stored value a
     assert_false(stripos($storedCSS, 'javascript:') !== false, 'stored CSS: no javascript:');
     assert_false(str_contains($storedCSS, '<'), 'stored CSS: no "<" (no </style> breakout)');
 
+    // Resolve and render the page.
     $model = g2ml_resolveLinksPage('c6-prem-page');
     $html  = g2ml_renderLinksPage($model);
 
+    // Check the rendered page holds none of those parts but keeps the safe text.
     assert_false(str_contains($html, '<script'), 'render: no <script');
     assert_false(str_contains($html, '<iframe'), 'render: no <iframe');
     assert_false(str_contains($html, '<svg'), 'render: no <svg');
@@ -502,6 +544,7 @@ test('C6: a stored XSS payload battery is neutralised in BOTH the stored value a
     assert_true(str_contains($html, 'KEEP-THIS-TEXT'), 'render: benign text preserved');
 });
 
+// Test: C6: the .html upload path runs the SAME sanitiser and never stores raw
 test('C6: the .html upload path runs the SAME sanitiser and never stores raw', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
@@ -514,6 +557,7 @@ test('C6: the .html upload path runs the SAME sanitiser and never stores raw', f
     // test-only override to accept a plain temp file.
     $GLOBALS['g2ml_linkspage_test_allow_plain_upload'] = true;
 
+    // Describe an uploaded HTML file.
     $file = [
         'name'     => 'page.html',
         'type'     => 'text/html',
@@ -522,6 +566,7 @@ test('C6: the .html upload path runs the SAME sanitiser and never stores raw', f
         'size'     => filesize($tmpFile),
     ];
 
+    // Save the upload as the premium user.
     $result = g2ml_linkspageManageSaveCustomHTMLFromUpload(
         $g2mlC6Fixtures['premUserUID'],
         $g2mlC6Fixtures['premPageUID'],
@@ -529,24 +574,30 @@ test('C6: the .html upload path runs the SAME sanitiser and never stores raw', f
         ''
     );
 
+    // Remove the test switch and the temporary file.
     unset($GLOBALS['g2ml_linkspage_test_allow_plain_upload']);
     @unlink($tmpFile);
 
+    // Check the upload was accepted.
     assert_true($result['success'], 'A premium org can upload an .html file');
 
+    // Check the safe part was stored and the script was removed.
     $stored = g2ml_c6_read_stored_custom($db, $g2mlC6Fixtures['premPageUID']);
     assert_true(str_contains((string) $stored['customHTML'], '<h1>Uploaded</h1>'), 'The uploaded benign HTML is stored');
     assert_false(str_contains((string) $stored['customHTML'], '<script'), 'The uploaded script is sanitised away, never stored raw');
 });
 
+// Test: C6: a non-.html upload is rejected
 test('C6: a non-.html upload is rejected', function () use ($g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
 
+    // Make a temporary PHP file and allow the plain upload for the test.
     $tmpFile = tempnam(sys_get_temp_dir(), 'c6up');
     file_put_contents($tmpFile, '<?php echo 1; ?>');
     $GLOBALS['g2ml_linkspage_test_allow_plain_upload'] = true;
 
+    // Describe the uploaded PHP file.
     $file = [
         'name'     => 'evil.php',
         'type'     => 'application/x-php',
@@ -555,6 +606,7 @@ test('C6: a non-.html upload is rejected', function () use ($g2mlC6Fixtures): vo
         'size'     => filesize($tmpFile),
     ];
 
+    // Try to save the upload as the premium user.
     $result = g2ml_linkspageManageSaveCustomHTMLFromUpload(
         $g2mlC6Fixtures['premUserUID'],
         $g2mlC6Fixtures['premPageUID'],
@@ -562,13 +614,16 @@ test('C6: a non-.html upload is rejected', function () use ($g2mlC6Fixtures): vo
         ''
     );
 
+    // Remove the test switch and the temporary file.
     unset($GLOBALS['g2ml_linkspage_test_allow_plain_upload']);
     @unlink($tmpFile);
 
+    // Check the PHP upload was refused as the wrong type.
     assert_false($result['success'], 'A .php upload is rejected');
     assert_same('wrong_type', $result['errorCode'], 'Rejected as wrong_type');
 });
 
+// Test: C6: clearing custom HTML (empty submission) reverts to the system template and is always allowed
 test('C6: clearing custom HTML (empty submission) reverts to the system template and is always allowed', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
@@ -580,15 +635,18 @@ test('C6: clearing custom HTML (empty submission) reverts to the system template
     $clear = g2ml_linkspageManageSaveCustomHTML($g2mlC6Fixtures['premUserUID'], $g2mlC6Fixtures['premPageUID'], '', '');
     assert_true($clear['success'], 'Clearing succeeds');
 
+    // Check the stored custom HTML was cleared.
     $stored = g2ml_c6_read_stored_custom($db, $g2mlC6Fixtures['premPageUID']);
     assert_same(null, $stored['customHTML'], 'customHTML is cleared to NULL');
 
+    // Check the page now uses the system template again.
     $model = g2ml_resolveLinksPage('c6-prem-page');
     assert_false(g2ml_linkspageModelUsesCustomHTML($model), 'A cleared page uses the system template');
     $html = g2ml_renderLinksPage($model);
     assert_true(str_contains($html, 'C6-SYSTEM-TEMPLATE'), 'The system template renders after clearing');
 });
 
+// Test: C6: IDOR — a user cannot write custom HTML to another user's page
 test('C6: IDOR — a user cannot write custom HTML to another user\'s page', function () use ($db, $g2mlC6Fixtures): void
 {
     g2ml_c6_set_kill_switch(true);
@@ -601,9 +659,11 @@ test('C6: IDOR — a user cannot write custom HTML to another user\'s page', fun
         ''
     );
 
+    // Check another user could not write to the page, and that it looks like not found.
     assert_false($result['success'], 'A different user cannot write to a page they do not own');
     assert_same('not_found', $result['errorCode'], 'Ownership failure looks exactly like not-found');
 
+    // Check the other user's text was never stored.
     $stored = g2ml_c6_read_stored_custom($db, $g2mlC6Fixtures['premPageUID']);
     assert_false(str_contains((string) $stored['customHTML'], 'IDOR'), 'The IDOR write never lands');
 });
@@ -614,7 +674,9 @@ test('C6: cleanup — the kill-switch is restored to OFF (no global-state leak t
     // one of these pages sees a clean, system-template page.
     g2ml_linkspageManageSaveCustomHTML($g2mlC6Fixtures['premUserUID'], $g2mlC6Fixtures['premPageUID'], '', '');
 
+    // Turn the kill switch off.
     g2ml_c6_set_kill_switch(false);
 
+    // Check the kill switch is off after the clean-up.
     assert_false(g2ml_linkspageCustomHtmlKillSwitchEnabled(), 'The kill-switch is off after cleanup');
 });

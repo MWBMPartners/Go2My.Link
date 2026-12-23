@@ -22,13 +22,26 @@
  * ============================================================================
  */
 
-// Redirect if already authenticated
+// Redirect if already authenticated: to this copy's own addresses, never
+// another copy's (#158, D-057). The live site goes to the profile page; a
+// test copy to its own /test-sites page (main_site_url.php).
 if (function_exists('isAuthenticated') && isAuthenticated())
 {
-    header('Location: https://admin.go2my.link/profile');
-    exit;
+    $signedInAddress = 'https://admin.go2my.link/profile'; // The live profile page, when the helper is missing.
+
+    if (function_exists('g2ml_afterSignInAddress')) // The copy-aware helper is loaded.
+    {
+        $signedInAddress = g2ml_afterSignInAddress('/profile'); // This copy's address.
+    }
+
+    header('Location: ' . $signedInAddress); // Sent there.
+    exit; // Nothing else runs.
 }
 
+// Kept out of search results (#282).
+$pageRobots = 'noindex, nofollow';
+
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('forgot_password.title');
 } else {
@@ -44,69 +57,101 @@ if (function_exists('__')) {
 // Process form submission
 // ============================================================================
 
+// Start with no error, no success and no field error.
 $formError   = '';
 $formSuccess = false;
+$emailError  = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
     // Validate CSRF token
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    if (isset($_POST['_csrf_token'])) // The form sent a token.
+    {
+        $csrfToken = $_POST['_csrf_token']; // Check what was sent.
+    }
+    else // The form sent no token.
+    {
+        $csrfToken = ''; // Treat it as empty.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'forgot_password_form'))
     {
-        if (function_exists('__')) {
-            $formError = __('forgot_password.error_csrf');
-        } else {
-            $formError = 'Your session has expired. Please reload the page and try again.';
+        // Put back only what passes the checks in form_refill.php (D-094);
+        // anything else posted is removed, so the form shows nothing from
+        // another website. Passwords are never put back.
+        if (g2ml_formRefillPosted(['email']))
+        {
+            $formError = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('forgot_password.error_csrf', 'Your session has expired. Please reload the page and try again.');
         }
     }
     else
     {
-        // Verify CAPTCHA if configured
-        $captchaValid = true;
-        $turnstileKey = getSetting('captcha.turnstile_site_key', '');
-        $recaptchaKey = getSetting('captcha.recaptcha_site_key', '');
+        // Verify CAPTCHA if configured (web/_functions/captcha.php). Refused
+        // unless it passed or no keys are set; also refused if that file did
+        // not load.
+        $captchaOutcome = 'unavailable';
 
-        if ($turnstileKey !== '' && function_exists('_g2ml_verifyTurnstile'))
+        // Check the CAPTCHA when its helper is loaded; without the helper it stays "unavailable" and is refused.
+        if (function_exists('g2ml_captchaCheck'))
         {
-            $captchaResponse = $_POST['cf-turnstile-response'] ?? '';
-            $captchaValid    = _g2ml_verifyTurnstile($captchaResponse);
-        }
-        elseif ($recaptchaKey !== '' && function_exists('_g2ml_verifyRecaptcha'))
-        {
-            $captchaResponse = $_POST['g-recaptcha-response'] ?? '';
-            $captchaValid    = _g2ml_verifyRecaptcha($captchaResponse);
+            $captchaOutcome = g2ml_captchaCheck($_POST);
         }
 
-        if (!$captchaValid)
+        // Refuse unless the CAPTCHA passed or no keys are set.
+        if ($captchaOutcome !== 'passed' && $captchaOutcome !== 'not_configured')
         {
-            if (function_exists('__')) {
-                $formError = __('forgot_password.error_captcha');
+            if ($captchaOutcome === 'unavailable') {
+                $captchaMessageKey = 'captcha.error_unavailable';
+                $captchaMessage    = 'We could not check the CAPTCHA just now. Please try again in a few minutes.';
             } else {
-                $formError = 'CAPTCHA verification failed. Please try again.';
+                $captchaMessageKey = 'forgot_password.error_captcha';
+                $captchaMessage    = 'CAPTCHA verification failed. Please try again.';
+            }
+
+            if (function_exists('__')) {
+                $formError = __($captchaMessageKey);
+            } else {
+                $formError = $captchaMessage;
             }
         }
         else
         {
-            // Rate limit check (max 5 per IP per hour)
-            $clientIP  = g2ml_getClientIP();
-            $rateCheck = dbSelectOne(
-                "SELECT COUNT(*) AS cnt
-                 FROM tblActivityLog
-                 WHERE logAction = 'password_reset_request'
-                   AND ipAddress = ?
-                   AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
-                's',
-                [$clientIP]
-            );
+            // Rate limit check (#212). This USED TO count rows in
+            // tblActivityLog for logAction = 'password_reset_request'. That
+            // table is written by logActivity(), which SKIPS most actions
+            // for a visitor who has sent Do Not Track — and
+            // 'password_reset_request' was never on activity_logger.php's
+            // short "always log" list — so a visitor with Do Not Track on
+            // could request unlimited resets no matter how the limit was
+            // set. tblFormAttempts (web/_functions/form_rate_limit.php)
+            // records every attempt with no DNT check at all, which closes
+            // that gap. The message shown on refusal is unchanged.
+            // 'unavailable' (also used if the limiter is not loaded) refuses.
+            $resetAttempt = 'unavailable';
 
-            if (($rateCheck !== null && $rateCheck !== false)) {
-                $resetCount = (int) $rateCheck['cnt'];
-            } else {
-                $resetCount = 0;
+            // Take one place in the per-address hourly limit, when the limiter is loaded; without it the request is refused.
+            if (function_exists('g2ml_formRateLimitTake'))
+            {
+                $resetAttempt = g2ml_formRateLimitTake(
+                    'password_reset',
+                    (int) getSetting('security.password_reset_max_per_ip_per_hour', 5)
+                );
             }
 
-            if ($resetCount >= 5)
+            // Say why the request was refused, or carry on when the limit allows it.
+            if ($resetAttempt === 'unavailable')
+            {
+                if (function_exists('__')) {
+                    $formError = __('form.error_unavailable');
+                } else {
+                    $formError = 'We cannot process this form just now. Please try again later.';
+                }
+            }
+            elseif ($resetAttempt === 'limited')
             {
                 if (function_exists('__')) {
                     $formError = __('forgot_password.error_rate_limit');
@@ -116,10 +161,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
             else
             {
-                $email = trim($_POST['email'] ?? '');
+                if (isset($_POST['email'])) // The form sent an address.
+                {
+                    $forgotPostedEmail = $_POST['email']; // Use what was sent.
+                }
+                else // The form sent no address.
+                {
+                    $forgotPostedEmail = ''; // Treat it as empty.
+                }
+                $email = trim($forgotPostedEmail); // Without blank characters at either end.
 
+                // An address that is empty or not shaped like an e-mail address is refused with a message on the field and on the form.
                 if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false)
                 {
+                    $emailError = g2ml_words('errors.field_email', 'Enter an email address, for example name@example.com.');
+
                     if (function_exists('__')) {
                         $formError = __('forgot_password.error_email');
                     } else {
@@ -137,19 +193,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
     }
 }
 
-// CAPTCHA config
-$turnstileSiteKey = getSetting('captcha.turnstile_site_key', '');
-$recaptchaSiteKey = getSetting('captcha.recaptcha_site_key', '');
-$captchaType      = 'none';
+// CAPTCHA box, and the security policy that lets the browser load it
+$captchaWidget = ['type' => 'none', 'siteKey' => ''];
 
-if ($turnstileSiteKey !== '')
+// Fetch the CAPTCHA box details when the helper is loaded.
+if (function_exists('g2ml_captchaPrepareWidget'))
 {
-    $captchaType = 'turnstile';
+    $captchaWidget = g2ml_captchaPrepareWidget();
 }
-elseif ($recaptchaSiteKey !== '')
-{
-    $captchaType = 'recaptcha';
-}
+
+// Hand the chosen type and site key to the page below; both site keys hold the same value and only the one for the chosen type is used.
+$captchaType      = $captchaWidget['type'];
+$turnstileSiteKey = $captchaWidget['siteKey'];
+$recaptchaSiteKey = $captchaWidget['siteKey'];
 ?>
 
 <!-- ====================================================================== -->
@@ -158,7 +214,7 @@ elseif ($recaptchaSiteKey !== '')
 <section class="page-header text-center" aria-labelledby="forgot-heading">
     <div class="container">
         <h1 id="forgot-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('forgot_password.heading'); } else { echo 'Forgot Password'; } ?>
+            <?php if (function_exists('__')) { echo __('forgot_password.heading'); } else { echo 'Forgot Password'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('forgot_password.subtitle'); } else { echo "Enter your email and we'll send you a reset link."; } ?>
@@ -177,10 +233,10 @@ elseif ($recaptchaSiteKey !== '')
                     <div class="card-body p-4">
                         <h2 id="form-heading" class="h5 mb-3">
                             <i class="fas fa-envelope" aria-hidden="true"></i>
-                            <?php if (function_exists('__')) { echo __('forgot_password.form_heading'); } else { echo 'Reset Your Password'; } ?>
+                            <?php if (function_exists('__')) { echo __('forgot_password.form_heading'); } else { echo 'Reset Your Password'; } // The form heading: translated, or built-in English when translation is not loaded. ?>
                         </h2>
 
-                        <?php if ($formSuccess) { ?>
+                        <?php if ($formSuccess) { // After a request that was accepted, show the confirmation and a link back to sign in; otherwise show the form. ?>
                         <div class="alert alert-success" role="status">
                             <i class="fas fa-check-circle" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('forgot_password.success'); } else { echo 'If an account exists with that email, we\'ve sent a password reset link. Please check your inbox (and spam folder).'; } ?>
@@ -193,7 +249,7 @@ elseif ($recaptchaSiteKey !== '')
                         </div>
                         <?php } else { ?>
 
-                            <?php if ($formError !== '') { ?>
+                            <?php if ($formError !== '') { // The error shown after a refused attempt, when there is one. ?>
                             <div class="alert alert-danger" role="alert">
                                 <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                                 <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -201,9 +257,10 @@ elseif ($recaptchaSiteKey !== '')
                             <?php } ?>
 
                             <form action="/forgot-password" method="POST" id="forgot-password-form" novalidate>
-                                <?php echo g2ml_csrfField('forgot_password_form'); ?>
+                                <?php echo g2ml_csrfField('forgot_password_form'); // The hidden security token that proves the form came from this site. ?>
 
                                 <?php
+                                    // The email field's label, hint and starting value (what was typed before a refused attempt), then the field itself.
                                     if (function_exists('__')) {
                                         $fieldLabel = __('forgot_password.label_email');
                                     } else {
@@ -214,8 +271,8 @@ elseif ($recaptchaSiteKey !== '')
                                     } else {
                                         $fieldPlaceholder = 'you@example.com';
                                     }
-                                    if (isset($_POST['email'])) {
-                                        $fieldValue = g2ml_sanitiseOutput($_POST['email']);
+                                    if (isset($_POST['email']) && is_string($_POST['email'])) {
+                                        $fieldValue = $_POST['email'];
                                     } else {
                                         $fieldValue = '';
                                     }
@@ -228,10 +285,11 @@ elseif ($recaptchaSiteKey !== '')
                                     'required'     => true,
                                     'autocomplete' => 'email',
                                     'value' => $fieldValue,
+                                    'error' => $emailError,
                                 ]);
                                 ?>
 
-                                <?php if ($captchaType === 'turnstile') { ?>
+                                <?php if ($captchaType === 'turnstile') { // The CAPTCHA box for the kind in use, Cloudflare Turnstile or Google reCAPTCHA; nothing when there is none. ?>
                                 <div class="cf-turnstile mb-3"
                                      data-sitekey="<?php echo g2ml_sanitiseOutput($turnstileSiteKey); ?>"
                                      data-theme="auto">
@@ -245,12 +303,12 @@ elseif ($recaptchaSiteKey !== '')
                                 <div class="d-grid mb-3">
                                     <button type="submit" class="btn btn-primary btn-lg">
                                         <i class="fas fa-paper-plane" aria-hidden="true"></i>
-                                        <?php if (function_exists('__')) { echo __('forgot_password.submit_button'); } else { echo 'Send Reset Link'; } ?>
+                                        <?php if (function_exists('__')) { echo __('forgot_password.submit_button'); } else { echo 'Send Reset Link'; } // The submit button's words: translated, or built-in English. ?>
                                     </button>
                                 </div>
 
                                 <p class="text-center text-body-secondary small mb-0">
-                                    <?php if (function_exists('__')) { echo __('forgot_password.remember_password'); } else { echo 'Remember your password?'; } ?>
+                                    <?php if (function_exists('__')) { echo __('forgot_password.remember_password'); } else { echo 'Remember your password?'; } // The prompt to sign in instead, with its link, translated or in built-in English. ?>
                                     <a href="/login"><?php if (function_exists('__')) { echo __('forgot_password.login_link'); } else { echo 'Log in'; } ?></a>
                                 </p>
                             </form>

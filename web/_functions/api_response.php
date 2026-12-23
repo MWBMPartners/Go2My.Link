@@ -46,11 +46,27 @@
 // 🛡️ Direct Access Guard
 // ============================================================================
 // This file only defines functions; it must never be requested directly.
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 🔍 Format negotiation (pure, testable)
@@ -72,11 +88,13 @@ function g2ml_apiWantsXml(array $get, string $acceptHeader): bool
     // 1) An explicit "?format=xml" wins outright.
     $formatParameter = '';
 
+    // Take the format value only when it was given as text.
     if (isset($get['format']) && is_string($get['format']))
     {
         $formatParameter = strtolower(trim($get['format']));
     }
 
+    // An explicit request for XML is answered with XML.
     if ($formatParameter === 'xml')
     {
         return true;
@@ -85,17 +103,71 @@ function g2ml_apiWantsXml(array $get, string $acceptHeader): bool
     // 2) Otherwise honour an Accept header that names an XML media type.
     $normalisedAccept = strtolower($acceptHeader);
 
+    // An Accept header that names application/xml asks for XML.
     if (str_contains($normalisedAccept, 'application/xml'))
     {
         return true;
     }
 
+    // An Accept header that names text/xml asks for XML.
     if (str_contains($normalisedAccept, 'text/xml'))
     {
         return true;
     }
 
     return false;
+}
+
+/**
+ * Whether an Accept header is a browser asking for a web page.
+ *
+ * Every browser sends an Accept header naming text/html when it loads a page
+ * or submits a form, and Chrome, Firefox and Safari also name
+ * application/xml in it ("text/html,application/xhtml+xml,application/xml;
+ * q=0.9,..."). g2ml_apiWantsXml() alone would read that as a request for
+ * XML. An endpoint that also serves plain HTML forms uses this to tell the
+ * two apart (#306).
+ *
+ * @param  string $acceptHeader  The raw Accept header ('' when absent).
+ * @return bool                  True when the header names text/html.
+ */
+function g2ml_apiAcceptNamesHtml(string $acceptHeader): bool
+{
+    return str_contains(strtolower($acceptHeader), 'text/html');
+}
+
+/**
+ * Whether the short-link create endpoint (/api/create/) should answer with
+ * JSON or XML, rather than send the visitor back to the homepage.
+ *
+ * Yes for the homepage's JavaScript request (X-Requested-With) and for an
+ * API client that asks for XML ("?format=xml", or an Accept header naming
+ * XML). No for a browser's own form submit with JavaScript off: its Accept
+ * header names text/html as well as application/xml, and it wants the page
+ * back (#306). "?format=xml" still selects XML from a browser.
+ *
+ * @param  bool                 $isAjax        True when X-Requested-With is XMLHttpRequest.
+ * @param  array<string, mixed> $get           The query-string values ($_GET).
+ * @param  string               $acceptHeader  The raw Accept header ('' when absent).
+ * @return bool                                True for a JSON or XML answer.
+ */
+function g2ml_apiCreateWantsStructured(bool $isAjax, array $get, string $acceptHeader): bool
+{
+    if ($isAjax)
+    {
+        return true;
+    }
+
+    // Start from the Accept header as given.
+    $acceptForXmlCheck = $acceptHeader;
+
+    // A browser-style Accept header that names HTML is ignored when looking for XML.
+    if (g2ml_apiAcceptNamesHtml($acceptHeader))
+    {
+        $acceptForXmlCheck = '';
+    }
+
+    return g2ml_apiWantsXml($get, $acceptForXmlCheck);
 }
 
 // ============================================================================
@@ -117,6 +189,7 @@ function g2ml_sanitiseXmlElementName(string $key): string
 {
     $sanitised = preg_replace('/[^A-Za-z0-9_.\-]/', '_', $key);
 
+    // A name that is empty after the replacement, or whose replacement failed, becomes a plain "item".
     if ($sanitised === null || $sanitised === '')
     {
         return 'item';
@@ -125,6 +198,7 @@ function g2ml_sanitiseXmlElementName(string $key): string
     // The name must not start with a digit, hyphen or full stop.
     $firstCharacter = substr($sanitised, 0, 1);
 
+    // Put an underscore in front when the first character is not a letter or an underscore.
     if (preg_match('/[A-Za-z_]/', $firstCharacter) !== 1)
     {
         $sanitised = '_' . $sanitised;
@@ -152,6 +226,7 @@ function g2ml_scalarToXmlText(mixed $value): string
         return '';
     }
 
+    // True and false are written as the words "true" and "false".
     if (is_bool($value))
     {
         if ($value === true)
@@ -159,9 +234,11 @@ function g2ml_scalarToXmlText(mixed $value): string
             return 'true';
         }
 
+        // Any boolean that is not true is false.
         return 'false';
     }
 
+    // Text is escaped so it cannot add markup.
     if (is_string($value))
     {
         return htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
@@ -186,6 +263,7 @@ function g2ml_arrayToXml(array $data, int $indentLevel = 1): string
     $xml    = '';
     $indent = str_repeat('    ', $indentLevel);
 
+    // Write one element for every entry of the data.
     foreach ($data as $key => $value)
     {
         if (is_int($key))
@@ -197,6 +275,7 @@ function g2ml_arrayToXml(array $data, int $indentLevel = 1): string
             $elementName = g2ml_sanitiseXmlElementName((string) $key);
         }
 
+        // A nested list becomes a nested element; anything else becomes a text element.
         if (is_array($value))
         {
             $xml = $xml . $indent . '<' . $elementName . '>' . "\n";
@@ -257,11 +336,13 @@ function g2ml_apiRespond(array $data, int $statusCode = 200): never
 {
     $acceptHeader = '';
 
+    // Take the Accept header only when the server gave it as text.
     if (isset($_SERVER['HTTP_ACCEPT']) && is_string($_SERVER['HTTP_ACCEPT']))
     {
         $acceptHeader = $_SERVER['HTTP_ACCEPT'];
     }
 
+    // Answer in XML when it was asked for, otherwise in JSON.
     if (g2ml_apiWantsXml($_GET, $acceptHeader))
     {
         http_response_code($statusCode);
@@ -275,6 +356,7 @@ function g2ml_apiRespond(array $data, int $statusCode = 200): never
         echo json_encode($data);
     }
 
+    // Nothing more is sent after the answer.
     exit;
 }
 
@@ -308,6 +390,7 @@ function g2ml_apiEnvelope(mixed $data, array $meta = []): array
         'requestId' => g2ml_generateToken(8),
     ];
 
+    // The caller's meta values are added to, and can replace, the two standard ones.
     $mergedMeta = array_merge($baseMeta, $meta);
 
     return [
@@ -323,21 +406,60 @@ function g2ml_apiEnvelope(mixed $data, array $meta = []): array
  * @param  int         $httpCode  The HTTP status code being returned (echoed into error.code).
  * @param  string      $message   A generic, non-leaking human-readable message.
  * @param  string|null $field     Optional offending field name, for validation errors.
- * @return array<string, mixed>    {"status":"error","error":{"code":...,"message":...,"field":...}}
+ * @param  string|null $errorCode A stable name for the refusal (#360). Programs compare this, never the
+ *                                 message. Without one, the name for the HTTP status is used.
+ * @param  array<string, mixed> $details  Extra fields added to "error" (#358). They never replace the four above.
+ * @return array<string, mixed>    {"status":"error","error":{"code":...,"message":...,"field":...,"error_code":...}}
  *
  * Usage example:
  *   g2ml_apiRespond(g2ml_apiErrorBody(401, 'Invalid or expired API key.'), 401);
  */
-function g2ml_apiErrorBody(int $httpCode, string $message, ?string $field = null): array
+function g2ml_apiErrorBody(int $httpCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = []): array
 {
-    return [
-        'status' => 'error',
-        'error'  => [
-            'code'    => $httpCode,
-            'message' => $message,
-            'field'   => $field,
-        ],
+    if ($errorCode === null) // The caller gave no name of its own.
+    {
+        $errorCode = g2ml_apiDefaultErrorCode($httpCode); // Every refusal still carries one.
+    }
+
+    $error = [
+        'code'       => $httpCode,  // The HTTP status, as before.
+        'message'    => $message,   // For people to read; the wording may change.
+        'field'      => $field,     // The field at fault, or null.
+        'error_code' => $errorCode, // For programs to compare; it does not change (#360).
     ];
+
+    return [
+        'status' => 'error',           // Always 'error' here.
+        'error'  => $error + $details, // "+" keeps the four above if a detail has the same name.
+    ];
+}
+
+/**
+ * The stable name used when a refusal has no more exact one (#360). Pure.
+ *
+ * @param  int    $httpCode  The HTTP status.
+ * @return string            A lower-case name with underscores.
+ */
+function g2ml_apiDefaultErrorCode(int $httpCode): string
+{
+    $codes = [
+        400 => 'bad_request',         // The request could not be read.
+        401 => 'unauthorised',        // No usable key.
+        403 => 'forbidden',           // Not allowed.
+        404 => 'not_found',           // Nothing there.
+        409 => 'conflict',            // Already in use.
+        422 => 'validation_failed',   // A field is missing or wrong.
+        429 => 'rate_limited',        // Too many requests.
+        500 => 'internal_error',      // A fault on our side.
+        503 => 'service_unavailable', // Try again later.
+    ];
+
+    if (isset($codes[$httpCode])) // A status in the list.
+    {
+        return $codes[$httpCode]; // Its name.
+    }
+
+    return 'error'; // Any other status.
 }
 
 // ============================================================================
@@ -371,18 +493,41 @@ class G2mlApiHandlerException extends RuntimeException
 {
     private int $httpStatusCode;
     private ?string $field;
+    private ?string $errorCode; // The stable name (#360), or null for the status's own.
+    /** @var array<string, mixed> */
+    private array $details; // Extra fields for the error body (#358).
 
     /**
      * @param int         $httpStatusCode  The HTTP status code to send (e.g. 404, 409, 422).
      * @param string      $message         A generic, non-leaking human-readable message.
      * @param string|null $field           Optional offending field name, for validation errors.
+     * @param string|null $errorCode       Optional stable name for the refusal (#360).
+     * @param array<string, mixed> $details  Optional extra fields for the error body (#358).
      */
-    public function __construct(int $httpStatusCode, string $message, ?string $field = null)
+    public function __construct(int $httpStatusCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = [])
     {
         parent::__construct($message);
 
         $this->httpStatusCode = $httpStatusCode;
         $this->field           = $field;
+        $this->errorCode       = $errorCode; // Kept for the front controller.
+        $this->details         = $details;   // Kept for the front controller.
+    }
+
+    /**
+     * @return string|null  The stable name, or null for the status's own.
+     */
+    public function getErrorCode(): ?string
+    {
+        return $this->errorCode; // As given.
+    }
+
+    /**
+     * @return array<string, mixed>  Extra fields for the error body.
+     */
+    public function getDetails(): array
+    {
+        return $this->details; // As given.
     }
 
     /**
@@ -465,27 +610,34 @@ function g2ml_apiMatchParamRoute(string $httpMethod, string $sanitisedRoute, arr
 {
     $segments = explode('/', $sanitisedRoute);
 
+    // A route of this kind has exactly two parts: the prefix and the code.
     if (count($segments) !== 2)
     {
         return null;
     }
 
+    // The first part is the route prefix.
     $routePrefix = $segments[0];
 
+    // Only the listed prefixes have routes with a code.
     if (!in_array($routePrefix, g2ml_apiParamRoutePrefixes(), true))
     {
         return null;
     }
 
+    // The second part is the code the visitor gave.
     $candidateCode = $segments[1];
 
+    // A code is 1 to 50 letters, digits, underscores or hyphens.
     if (preg_match('/^[A-Za-z0-9_-]{1,50}$/', $candidateCode) !== 1)
     {
         return null;
     }
 
+    // The key a route with a code is registered under.
     $paramRouteKey = $httpMethod . ' ' . $routePrefix . '/{code}';
 
+    // A route that is not registered is no match.
     if (!isset($paramRouteTable[$paramRouteKey]))
     {
         return null;
@@ -514,11 +666,13 @@ function g2ml_apiSanitiseRoute(string $rawRoute): ?string
 {
     $trimmedRoute = trim($rawRoute, '/');
 
+    // A route with nothing left after trimming is the empty route, which is allowed.
     if ($trimmedRoute === '')
     {
         return '';
     }
 
+    // Only letters, digits, slashes, underscores and hyphens are allowed; anything else is refused with null.
     if (preg_match('/^[A-Za-z0-9\/_-]+$/', $trimmedRoute) !== 1)
     {
         return null;

@@ -5,7 +5,7 @@
 # Unauthorised copying, modification, or distribution is strictly prohibited.
 
 # =============================================================================
-# Go2My.Link — .htaccess for Lnks.page (Component C — LinksPage)
+# Go2My.Link — .htaccess for Lnks.Page (Component C — LinksPage)
 # =============================================================================
 #
 # Handles: HTTPS enforcement, security headers, slug routing.
@@ -34,9 +34,24 @@ RewriteCond %{HTTPS} off
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # =============================================================================
+# Test copies only: static files need the hidden pass (#357, D-087)
+# On alpha, beta and release-candidate, scripts/test-copy-pass.sh replaces the
+# marker line below with a rule that refuses any file served without PHP
+# (pictures, styles, scripts) unless the browser sends the copy's pass cookie,
+# which PHP gives only to someone allowed to use that copy. .well-known/ (the
+# security contact and certificate renewal) stays open. On the live copy the
+# marker stays a comment and does nothing. Keep it here, after the HTTPS
+# redirect and before every other rule, and keep it the only such line.
+# =============================================================================
+# G2ML-TEST-PASS-RULE
+
+# =============================================================================
 # Security Headers
 # =============================================================================
 <IfModule mod_headers.c>
+    # Do not tell visitors which PHP version the server runs (#319)
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
     Header set X-Content-Type-Options "nosniff"
     Header set X-Frame-Options "SAMEORIGIN"
     Header set X-XSS-Protection "1; mode=block"
@@ -47,10 +62,11 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
     # LinksPage (Component C) is a PUBLIC render surface for third-party-
     # authored content (page title/bio, item links, social links, theme
     # colours — see web/Lnks.page/_functions/linkspage_renderer.php). Every
-    # page this component serves (the "coming soon" homepage, the branded
+    # page this component serves (the home page, the branded
     # 404, and the rendered LinksPage itself) is fully self-contained —
     # no CDN scripts/stylesheets — so the policy below intentionally has NO
-    # third-party origins, unlike the other two components. Theme/background
+    # third-party origins for scripts, stylesheets or fonts; images are the
+    # one exception (see the LP-10 note below). Theme/background
     # colours are injected into a <style> block (never an inline `style=`
     # attribute driven by unvalidated data — see hex validation in
     # linkspage_renderer.php), so 'unsafe-inline' is scoped to style-src only;
@@ -58,15 +74,31 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
     # ships no inline scripts at all. object-src is 'none' (no plugins/embeds
     # of any kind), closing the classic Flash/Java CSP bypass vector.
     #
+    # Images before 2026-09-21 (issue #221, LP-10): avatar and per-link icon
+    # URLs supplied by the creator were blocked from rendering on the public page
+    # even though they displayed in the admin preview. This was because img-src
+    # only allowed 'self' and data: URIs. Now, img-src allows https: URLs in
+    # addition, meaning any image served over HTTPS can be displayed to visitors.
+    # This will allow a creator's avatars and link icons to show, but it reveals
+    # the visitor's IP to whatever external server hosts the image (the same as
+    # any website embedding an external image). It also means a creator can point
+    # an avatar or icon URL at a server they control, and so learn when the page
+    # is viewed and the viewer's IP address and browser (a "tracking pixel").
+    # Nothing in the code prevents this today: linkspage.tracking_pixels is only
+    # a registered name for a planned feature that has not been built. The owner
+    # decided (#243, item 11) to narrow img-src back to our own server once the
+    # planned image upload exists (LP-16, #231); the narrowing itself is #264
+    # (LP-28). Images cannot run script regardless of origin.
+    #
     # 🧨 Component C.6 (#49): `Header setifempty` (NOT `Header set`) so a
     # LinksPage rendering owner-supplied CUSTOM HTML can serve an even STRICTER
     # per-response policy (script-src 'none' — see index.php Step 9.5 and
     # g2ml_linkspageCustomHtmlCSP()) set from PHP WITHOUT this baseline
     # clobbering it. setifempty applies this baseline ONLY when PHP has not
-    # already set a CSP, so no other page is weakened — the coming-soon
-    # homepage, the 404, and system-template pages still receive this baseline.
+    # already set a CSP, so no other page is weakened — the
+    # home page, the 404, and system-template pages still receive this baseline.
     # 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
-    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self'; object-src 'none'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
 
     # HSTS — enforce HTTPS for 1 year
     Header set Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -147,6 +179,7 @@ ErrorDocument 500 /index.php?http_error=500
 # =============================================================================
 <IfModule mod_php.c>
     php_flag display_errors Off
+    php_flag display_startup_errors Off
     php_flag log_errors On
     php_value session.cookie_httponly 1
     php_value session.cookie_secure 1

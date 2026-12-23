@@ -22,6 +22,7 @@
  * ============================================================================
  */
 
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('about.title');
 } else {
@@ -40,7 +41,7 @@ if (function_exists('__')) {
 <section class="page-header text-center" aria-labelledby="about-heading">
     <div class="container">
         <h1 id="about-heading" class="display-4 fw-bold">
-            <?php if (function_exists('__')) { echo __('about.heading'); } else { echo 'About Go2My.Link'; } ?>
+            <?php if (function_exists('__')) { echo __('about.heading'); } else { echo 'About Go2My.Link'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
         </h1>
         <p class="lead text-body-secondary">
             <?php if (function_exists('__')) { echo __('about.subtitle'); } else { echo 'Smarter links for a connected world.'; } ?>
@@ -56,10 +57,10 @@ if (function_exists('__')) {
         <div class="row justify-content-center">
             <div class="col-lg-8">
                 <h2 id="mission-heading" class="h3 mb-3">
-                    <?php if (function_exists('__')) { echo __('about.mission_heading'); } else { echo 'Our Mission'; } ?>
+                    <?php if (function_exists('__')) { echo __('about.mission_heading'); } else { echo 'Our Mission'; } // The mission heading: translated, or built-in English when translation is not loaded. ?>
                 </h2>
                 <p class="text-body-secondary">
-                    <?php if (function_exists('__')) { echo __('about.mission_text'); } else { echo 'Go2My.Link was built to make link management simple, secure, and powerful. Whether you\'re sharing a single URL or managing thousands of links across an organisation, we provide the tools you need to shorten, track, and manage your links with confidence.'; } ?>
+                    <?php if (function_exists('__')) { echo __('about.mission_text_v2'); } else { echo 'Go2My.Link was built to make link management simple, secure, and powerful. Whether you\'re sharing a single web address or looking after links with your organisation, we provide tools to shorten, track, and manage your links with confidence.'; } ?>
                 </p>
             </div>
         </div>
@@ -83,7 +84,7 @@ if (function_exists('__')) {
                             <?php if (function_exists('__')) { echo __('about.offer_shorten'); } else { echo 'URL Shortening'; } ?>
                         </h3>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('about.offer_shorten_desc'); } else { echo 'Create clean, memorable short links from long URLs. Use our default g2my.link domain or bring your own custom domain.'; } ?>
+                            <?php if (function_exists('__')) { echo __('about.offer_shorten_desc_v2'); } else { echo 'Create clean, memorable short links from long web addresses on our g2my.link domain. Using your own domain is not part of the Free plan.'; } ?>
                         </p>
                     </div>
                 </div>
@@ -95,8 +96,14 @@ if (function_exists('__')) {
                             <i class="fas fa-chart-bar text-success" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('about.offer_analytics'); } else { echo 'Detailed Analytics'; } ?>
                         </h3>
+                        <?php
+                        // #210: "geographic data" is only true when an administrator
+                        // switches on IP geolocation, which is off by default — this key
+                        // says "where enabled" instead. New key, old row left as-is (seed
+                        // 058_truthful_marketing_translations.sql).
+                        ?>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('about.offer_analytics_desc'); } else { echo 'Understand your audience with click tracking, geographic data, device breakdowns, and referrer insights.'; } ?>
+                            <?php if (function_exists('__')) { echo __('about.offer_analytics_desc_v3'); } else { echo 'Understand your audience with click tracking, device breakdowns and referrer insights.'; } ?>
                         </p>
                     </div>
                 </div>
@@ -109,7 +116,7 @@ if (function_exists('__')) {
                             <?php if (function_exists('__')) { echo __('about.offer_orgs'); } else { echo 'Organisation Management'; } ?>
                         </h3>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('about.offer_orgs_desc'); } else { echo 'Manage links across teams with role-based access, custom domains per organisation, and shared link libraries.'; } ?>
+                            <?php if (function_exists('__')) { echo __('about.offer_orgs_desc_v2'); } else { echo 'Work as a team with two roles, admin and user. Members can see click statistics for the whole organisation.'; } ?>
                         </p>
                     </div>
                 </div>
@@ -121,8 +128,14 @@ if (function_exists('__')) {
                             <i class="fas fa-shield-alt text-danger" aria-hidden="true"></i>
                             <?php if (function_exists('__')) { echo __('about.offer_security'); } else { echo 'Enterprise Security'; } ?>
                         </h3>
+                        <?php
+                        // #210: two-factor authentication and SSO are not built (#34, #36).
+                        // This new key claims only what exists — encryption at rest,
+                        // role-based access, an activity log. New key, old row left as-is
+                        // (seed 058_truthful_marketing_translations.sql).
+                        ?>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('about.offer_security_desc'); } else { echo 'AES-256 encryption at rest, two-factor authentication, SSO integration, and comprehensive audit logging.'; } ?>
+                            <?php if (function_exists('__')) { echo __('about.offer_security_desc_v2'); } else { echo 'Sensitive data encrypted at rest with AES-256, role-based access, and an activity log of important actions.'; } ?>
                         </p>
                     </div>
                 </div>
@@ -139,7 +152,7 @@ if (function_exists('__')) {
         <div class="row justify-content-center">
             <div class="col-lg-8 text-center">
                 <h2 id="team-heading" class="h3 mb-3">
-                    <?php if (function_exists('__')) { echo __('about.team_heading'); } else { echo 'Built by MWBM Partners'; } ?>
+                    <?php if (function_exists('__')) { echo __('about.team_heading'); } else { echo 'Built by MWBM Partners'; } // The team heading: translated, or built-in English when translation is not loaded. ?>
                 </h2>
                 <p class="text-body-secondary">
                     <?php if (function_exists('__')) { echo __('about.team_text'); } else { echo 'Go2My.Link is developed and maintained by MWBM Partners Ltd (t/a MWservices), a technology company focused on building practical, reliable web tools. We believe in clean architecture, strong security, and accessible design.'; } ?>

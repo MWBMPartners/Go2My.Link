@@ -12,17 +12,19 @@
  * ✨ Go2My.Link — Short URL Creation Logic (Component A)
  * ============================================================================
  *
- * Provides functions for creating short URLs, rate limiting anonymous
- * creation, and verifying CAPTCHA responses.
+ * Provides functions for creating short URLs and rate limiting anonymous
+ * creation. (The CAPTCHA check is in web/_functions/captcha.php, #334.)
  *
  * Functions:
  *   - createShortURL()           — Create a new short URL
- *   - checkAnonymousRateLimit()  — Check IP-based rate limits
+ *   - g2ml_anonymousLinkReserve() — The home page form's per-address limit
  *   - getDefaultShortDomain()    — Get the default short domain for an org
- *   - verifyCaptcha()            — Verify Turnstile/reCAPTCHA response
+ *   - g2ml_linkUsesSharedShortCodes() — Whether a new link uses the shared
+ *                                  g2my.link codes (#289)
+ *   - g2ml_findLinkForInfo()     — Find the link the public info page shows (#289)
  *
- * Dependencies: db_query.php, settings.php, security.php, activity_logger.php
- *               (all loaded via page_init.php)
+ * Dependencies: db_query.php, settings.php, security.php, activity_logger.php,
+ *               entitlements.php (all loaded via page_init.php), link_limit.php
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -35,11 +37,34 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
+// The limit on switched-on links (#327), used by createShortURL() and by the
+// dashboard's edit page.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'link_limit.php';
 
 // ============================================================================
 // 🔤 Custom short-code (alias) constraints — shared in one place (FG-001)
@@ -63,9 +88,10 @@ if (!defined('G2ML_CUSTOM_CODE_PATTERN'))
 // ============================================================================
 // Component B (g2my.link) serves a small set of handler/reserved paths directly
 // (robots.txt, favicon.ico, the validating/expired/404 interstitials, the API
-// and admin trees, the installer, and the www host label). A custom alias that
-// matches one of these would shadow the real handler when resolved, so we
-// reject it at creation time. Comparison is case-insensitive.
+// and admin trees, the installer, the /vendor/ folder that holds the pages'
+// local copies of Bootstrap and Font Awesome (#285), and the www host label).
+// A custom alias that matches one of these would shadow the real handler when
+// resolved, so we reject it at creation time. Comparison is case-insensitive.
 //
 // To extend the block list, add an entry to $reserved below — it is the single
 // source of truth. Entries are stored lowercase; the incoming code is
@@ -84,6 +110,12 @@ if (!defined('G2ML_CUSTOM_CODE_PATTERN'))
 // @param  string $code  The candidate custom short code.
 // @return bool           True when the code is reserved (must be rejected).
 // ============================================================================
+/**
+ * Say whether a candidate custom short code is on the reserved list. The code is compared in lower case after blank characters are removed from both ends.
+ *
+ * @param  string $code  The candidate custom short code.
+ * @return bool          True when the code is reserved and must be refused.
+ */
 function g2ml_isReservedShortCode(string $code): bool
 {
     // Single source of truth — keep lowercase, extend as new routes are added.
@@ -101,10 +133,12 @@ function g2ml_isReservedShortCode(string $code): bool
         'api',
         'admin',
         'install',
+        'vendor',
         'www',
         'bulk',
     ];
 
+    // Compare in lower case, ignoring blank characters at either end.
     $normalised = strtolower(trim($code));
 
     return in_array($normalised, $reserved, true);
@@ -124,6 +158,7 @@ if (!defined('G2ML_TAG_MAX_LENGTH'))
     define('G2ML_TAG_MAX_LENGTH', 100);
 }
 
+// Define the per-link tag cap unless it is already set.
 if (!defined('G2ML_MAX_TAGS_PER_LINK'))
 {
     define('G2ML_MAX_TAGS_PER_LINK', 10);
@@ -143,18 +178,27 @@ if (!defined('G2ML_MAX_TAGS_PER_LINK'))
 // @param  string $tag  The raw tag text.
 // @return string       The derived slug (may be '' when nothing usable remains).
 // ============================================================================
+/**
+ * Turn a tag's text into a URL-safe slug: lower case, every run of characters that is not an ASCII letter or digit becomes one hyphen, hyphens are removed from both ends, and the result is cut to the column width.
+ *
+ * @param  string $tag  The raw tag text.
+ * @return string       The slug, or '' when nothing usable remains.
+ */
 function g2ml_slugifyTag(string $tag): string
 {
     $lower = mb_strtolower(trim($tag), 'UTF-8');
     $slug  = preg_replace('/[^a-z0-9]+/', '-', $lower);
 
+    // A pattern replace that gave no result produces an empty slug.
     if ($slug === null)
     {
         return '';
     }
 
+    // Remove hyphens from both ends.
     $slug = trim($slug, '-');
 
+    // Cut a slug that is too long for the column, then remove any hyphen left at the end.
     if (strlen($slug) > G2ML_TAG_MAX_LENGTH)
     {
         $slug = substr($slug, 0, G2ML_TAG_MAX_LENGTH);
@@ -178,6 +222,13 @@ function g2ml_slugifyTag(string $tag): string
 // @param  int          $maxTags  Maximum number of tags to keep (0 = no cap).
 // @return array<int, array{name: string, slug: string}>
 // ============================================================================
+/**
+ * Turn a comma-separated string or a list of tag texts into a list of name and slug pairs. Blank tags, tags with no plain letters or digits (a-z, 0-9) and repeated slugs are skipped, and the list stops at the cap.
+ *
+ * @param  string|array $tags     Comma-separated string or list of raw tags.
+ * @param  int          $maxTags  The most tags to keep (0 for no cap).
+ * @return array<int, array{name: string, slug: string}>
+ */
 function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER_LINK): array
 {
     if (is_string($tags))
@@ -189,9 +240,11 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
         $rawList = $tags;
     }
 
+    // The tags kept so far, and the slugs already seen.
     $normalised = [];
     $seenSlugs  = [];
 
+    // Go through each raw tag in order.
     foreach ($rawList as $rawTag)
     {
         if ($maxTags > 0 && count($normalised) >= $maxTags)
@@ -199,35 +252,43 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
             break;
         }
 
+        // Skip anything that is not text.
         if (!is_string($rawTag))
         {
             continue;
         }
 
+        // Remove blank characters from both ends of the name.
         $name = trim($rawTag);
 
+        // Skip an empty name.
         if ($name === '')
         {
             continue;
         }
 
+        // Work out the slug for this name.
         $slug = g2ml_slugifyTag($name);
 
+        // Skip a name with no plain letters or digits (a-z, 0-9) in it.
         if ($slug === '')
         {
             continue;
         }
 
+        // Skip a tag whose slug was already seen.
         if (isset($seenSlugs[$slug]))
         {
             continue;
         }
 
+        // Cut a name that is longer than the column.
         if (mb_strlen($name, 'UTF-8') > G2ML_TAG_MAX_LENGTH)
         {
             $name = mb_substr($name, 0, G2ML_TAG_MAX_LENGTH, 'UTF-8');
         }
 
+        // Remember the slug and keep the tag.
         $seenSlugs[$slug] = true;
         $normalised[]     = [
             'name' => $name,
@@ -254,6 +315,14 @@ function g2ml_normaliseTags(string|array $tags, int $maxTags = G2ML_MAX_TAGS_PER
 // @param  string $orgHandle  Owning organisation handle.
 // @return int                The tag's UID, or 0 when it could not be resolved.
 // ============================================================================
+/**
+ * Find a tag by its slug within an organisation, or create it, and return its id.
+ *
+ * @param  string $tagName    The display name.
+ * @param  string $tagSlug    The URL-safe slug.
+ * @param  string $orgHandle  The owning organisation.
+ * @return int                The tag's id, or 0 when it could not be found or created.
+ */
 function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandle): int
 {
     $existing = dbSelectOne(
@@ -262,17 +331,20 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
         [$tagSlug, $orgHandle]
     );
 
+    // A tag row was found, so use its id.
     if ($existing !== null && $existing !== false && isset($existing['tagUID']))
     {
         return (int) $existing['tagUID'];
     }
 
+    // No row was found (or the read failed): try to insert the tag.
     $inserted = dbInsert(
         "INSERT INTO tblTags (tagName, tagSlug, orgHandle, createdAt) VALUES (?, ?, ?, NOW())",
         'sss',
         [$tagName, $tagSlug, $orgHandle]
     );
 
+    // The insert gave a new id, so use it.
     if (is_int($inserted) && $inserted > 0)
     {
         return $inserted;
@@ -288,6 +360,7 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
             [$tagSlug, $orgHandle]
         );
 
+        // The row the other request made was found, so use its id.
         if ($raced !== null && $raced !== false && isset($raced['tagUID']))
         {
             return (int) $raced['tagUID'];
@@ -316,6 +389,14 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
 // @param  string|array $tags       Comma-separated string OR array of raw tags.
 // @return int                      Count of tags successfully linked.
 // ============================================================================
+/**
+ * Link tags to a short URL that has just been created. A failure on one tag is logged and does not stop the others or undo the short URL.
+ *
+ * @param  int          $urlUID     The new short URL's row number.
+ * @param  string       $orgHandle  The owning organisation.
+ * @param  string|array $tags       Comma-separated string or list of raw tags.
+ * @return int                      How many tags were linked.
+ */
 function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array $tags): int
 {
     if ($urlUID <= 0)
@@ -323,49 +404,259 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
         return 0;
     }
 
+    // Clean up the tag input.
     $normalised = g2ml_normaliseTags($tags);
 
+    // Nothing usable is left, so nothing is linked.
     if (count($normalised) === 0)
     {
         return 0;
     }
 
+    // Count the tags linked.
     $linkedCount = 0;
 
+    // Link each tag in turn; a failure on one is logged and does not stop the others.
     foreach ($normalised as $tag)
     {
         try
         {
             $tagUID = g2ml_findOrCreateTag($tag['name'], $tag['slug'], $orgHandle);
 
+            // A tag that could not be found or created is skipped.
             if ($tagUID <= 0)
             {
-                error_log('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
                 continue;
             }
 
+            // Link the tag to the short URL; INSERT IGNORE means a link that already exists is not an error.
             $junctionResult = dbInsert(
                 "INSERT IGNORE INTO tblShortURLTags (urlUID, tagUID) VALUES (?, ?)",
                 'ii',
                 [$urlUID, $tagUID]
             );
 
+            // A failed link is skipped.
             if ($junctionResult === false)
             {
-                error_log('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
                 continue;
             }
 
+            // Count this tag as linked.
             $linkedCount = $linkedCount + 1;
         }
         catch (Throwable $tagError)
         {
-            error_log('[Go2My.Link] WARNING: tag attach threw for URL ' . $urlUID . ': ' . $tagError->getMessage());
+            g2ml_serverLog('[Go2My.Link] WARNING: tag attach threw for URL ' . $urlUID . ': ' . $tagError->getMessage());
             continue;
         }
     }
 
     return $linkedCount;
+}
+
+// ============================================================================
+// 🛡️ g2ml_validateLinkDestination — the one shared destination check (#205)
+// ============================================================================
+// Before #205, createShortURL() ran three checks on a destination URL
+// (well-formed http/https, not one of our own short domains, not an
+// internal/metadata host) but the dashboard's edit-link page ran only the
+// first of the three, and the API's PUT handler ran the first and third but
+// not the second. That meant a signed-in user could create a link to an
+// ordinary site, then EDIT it to point at 127.0.0.1, at a cloud-metadata
+// address, or — through the dashboard or the API — at one of our own short
+// domains, none of which CREATING a link would have allowed (#205). This
+// function now holds all three checks; every place that writes a
+// destinationURL calls it instead of running any of the checks itself.
+//
+// The three checks, in the same order createShortURL always ran them:
+//   1. g2ml_sanitiseURL() — must be a well-formed http/https URL.
+//   1b. g2ml_destinationProblem() — the stricter link check (#308): number-like
+//      hosts, odd ports and broken `xn--` labels on every PHP version, plus the
+//      browser-style parser when this PHP has one. Refused as 'invalid_url'.
+//   2. Not one of our own short domains (the three built-in ones, or a
+//      registered custom short domain), and not a SUBDOMAIN of one of the
+//      three built-in domains (admin.go2my.link, for example) — a link back
+//      to our own service is never a legitimate destination and could create
+//      a redirect loop. This subdomain widening is deliberately scoped to
+//      the built-in domains only: a registered custom short domain belongs
+//      to a customer, and only the exact host they registered is ours to
+//      refuse — a subdomain of THEIR domain is theirs to decide about, not
+//      ours.
+//   3. g2ml_destinationHostIsAllowed() — the anti-SSRF guard (#100): rejects
+//      loopback, link-local/metadata, userinfo (user:pass@), and (by
+//      default) private hosts.
+//
+// Test seam: unit tests run DB-free (see tests/run.php), so this
+// function cannot query tblOrgShortDomains from there. Setting
+// $GLOBALS['g2ml_link_destination_custom_domains_override'] to an array of
+// extra short-domain hostnames makes this function use that array in place
+// of the database read — unset (the normal runtime case) means "query
+// tblOrgShortDomains as usual". This mirrors the existing
+// $GLOBALS['g2ml_dns_txt_lookup_override'] idiom (web/_functions/org.php).
+//
+// 📖 Reference: web/_functions/security.php — g2ml_sanitiseURL(), g2ml_destinationHostIsAllowed()
+// 📖 Reference: https://www.php.net/manual/en/function.parse-url.php
+//
+// @param  string $rawURL  The destination URL as submitted, untrimmed.
+// @return array  ['ok' => bool, 'url' => ?string, 'errorCode' => string,
+//                 'error' => string] — on success 'url' is the sanitised
+//                 destination, 'errorCode' is '' and 'error' is ''; on
+//                 failure 'url' is null and 'errorCode' is one of
+//                 'invalid_url', 'own_domain', 'blocked_destination'.
+// ============================================================================
+/**
+ * Check a destination address: it must be a well-formed http or https address, pass the stricter link check, not be one of our own short domains and pass the host guard.
+ *
+ * @param  string $rawURL  The destination as submitted.
+ * @return array           Keys ok, url, errorCode and error, as described above.
+ */
+#[\NoDiscard('the result says whether the destination may be used and gives the cleaned address; ignoring it skips the check')]
+function g2ml_validateLinkDestination(string $rawURL): array
+{
+    $rawURL = trim($rawURL);
+
+    // Check 1: well-formed http/https URL.
+    $sanitisedURL = g2ml_sanitiseURL($rawURL);
+
+    // A malformed address is refused.
+    if ($sanitisedURL === false)
+    {
+        return [
+            'ok'        => false,
+            'url'       => null,
+            'errorCode' => 'invalid_url',
+            'error'     => 'Invalid URL format. Please enter a valid HTTP or HTTPS URL.',
+        ];
+    }
+
+    // Check 1b: the stricter link check (#308). It refuses a host that ends
+    // in a number but is not a normal IPv4 address, an odd port, broken
+    // `xn--` labels, and (when this PHP has the browser-style parser) anything the browser-style
+    // parser cannot read or reads as a different host. Same message as check 1.
+    if (g2ml_destinationProblem($sanitisedURL) !== null)
+    {
+        return [
+            'ok'        => false,
+            'url'       => null,
+            'errorCode' => 'invalid_url',
+            'error'     => 'Invalid URL format. Please enter a valid HTTP or HTTPS URL.',
+        ];
+    }
+
+    // Check 2: not one of our own short domains, and not a subdomain of one
+    // of the three built-in domains.
+    $parsed  = parse_url($sanitisedURL);
+    if (isset($parsed['host'])) // The address has a host.
+    {
+        $hostFromURL = $parsed['host']; // Use it.
+    }
+    else // No host (or the address could not be split).
+    {
+        $hostFromURL = ''; // Treat it as empty.
+    }
+    $urlHost = strtolower($hostFromURL); // Compare in lower case.
+
+    // Strip a trailing dot — "g2my.link." resolves to the same address as
+    // "g2my.link", but as a PHP string it equals neither 'g2my.link' nor
+    // '.g2my.link', so without this a link could be typed with a trailing
+    // dot to slip past the own-domain check below while still reaching us
+    // (#205).
+    $urlHost = rtrim($urlHost, '.');
+
+    // Strip www. prefix for comparison — so www.lnks.page matches lnks.page.
+    if (strpos($urlHost, 'www.') === 0)
+    {
+        $urlHost = substr($urlHost, 4);
+    }
+
+    // Our three own short domains; the blocked list starts with them.
+    $builtInDomains = ['g2my.link', 'go2my.link', 'lnks.page'];
+    $blockedDomains = $builtInDomains;
+
+    if (isset($GLOBALS['g2ml_link_destination_custom_domains_override'])
+        && is_array($GLOBALS['g2ml_link_destination_custom_domains_override']))
+    {
+        // Test seam — see the doc block above. No database read happens here.
+        foreach ($GLOBALS['g2ml_link_destination_custom_domains_override'] as $overrideDomain)
+        {
+            $blockedDomains[] = strtolower((string) $overrideDomain);
+        }
+    }
+    else
+    {
+        $customDomains = dbSelect(
+            "SELECT shortDomain FROM tblOrgShortDomains WHERE isActive = 1",
+            '',
+            []
+        );
+
+        // dbSelect() only ever returns array|false, so once false is
+        // eliminated the remaining value is guaranteed to be an array — no
+        // separate is_array() check is needed. A read failure here keeps
+        // today's behaviour (the built-in list only) rather than blocking
+        // every destination check outright; logged once so a real database
+        // problem is not silent.
+        if ($customDomains === false)
+        {
+            g2ml_serverLog('[Go2My.Link] WARNING: g2ml_validateLinkDestination could not read tblOrgShortDomains; checking against the built-in short domains only.');
+        }
+        else
+        {
+            foreach ($customDomains as $row)
+            {
+                $blockedDomains[] = strtolower($row['shortDomain']);
+            }
+        }
+    }
+
+    // Is the host exactly on the blocked list?
+    $isOwnDomain = in_array($urlHost, $blockedDomains, true);
+
+    if ($isOwnDomain === false)
+    {
+        // Subdomain widening (#205) — built-in domains only; see the doc
+        // block above for why a custom domain's subdomains are NOT covered.
+        foreach ($builtInDomains as $builtInDomain)
+        {
+            if (str_ends_with($urlHost, '.' . $builtInDomain))
+            {
+                $isOwnDomain = true;
+                break;
+            }
+        }
+    }
+
+    // Refuse an address on one of our own short domains.
+    if ($isOwnDomain)
+    {
+        return [
+            'ok'        => false,
+            'url'       => null,
+            'errorCode' => 'own_domain',
+            'error'     => 'Cannot shorten URLs that point to this service.',
+        ];
+    }
+
+    // Check 3: anti-SSRF host guard (#100).
+    if (g2ml_destinationHostIsAllowed($sanitisedURL) === false)
+    {
+        return [
+            'ok'        => false,
+            'url'       => null,
+            'errorCode' => 'blocked_destination',
+            'error'     => 'That destination is not permitted. Please enter a public HTTP or HTTPS URL.',
+        ];
+    }
+
+    return [
+        'ok'        => true,
+        'url'       => $sanitisedURL,
+        'errorCode' => '',
+        'error'     => '',
+    ];
 }
 
 // ============================================================================
@@ -432,18 +723,31 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
 //                  column's default) when absent.
 // @return array  ['success' => bool, 'shortCode' => ?string,
 //                 'shortURL' => ?string, 'error' => ?string,
-//                 'qrUuidTaken' => ?bool] — qrUuidTaken is only present and
-//                 true when the failure was a qrCodeExternalUUID collision
-//                 (#145); absent for every other outcome.
+//                 'qrUuidTaken' => ?bool, 'errorCode' => ?string] —
+//                 qrUuidTaken is only present and true when the failure was
+//                 a qrCodeExternalUUID collision (#145); absent for every
+//                 other outcome. errorCode is present only for the three
+//                 destination-check failures from g2ml_validateLinkDestination()
+//                 (#205) — 'invalid_url', 'own_domain', 'blocked_destination'
+//                 — and for 'code_generation_failed' when sp_generateShortCode
+//                 itself failed (#197); absent on every other failure and on
+//                 success.
 // ============================================================================
+/**
+ * Create a short URL record and return its address.
+ *
+ * @param  string $longURL  The destination address to shorten.
+ * @param  array  $options  Optional settings, as described above.
+ * @return array            The result keys are described above.
+ */
 function createShortURL(string $longURL, array $options = []): array
 {
     // ========================================================================
-    // 📋 Step 1: Validate and sanitise the URL
+    // 📋 Step 1: Require a non-empty URL
     // ========================================================================
-    // 📖 Reference: web/_functions/security.php — g2ml_sanitiseURL()
     $longURL = trim($longURL);
 
+    // An empty address is refused.
     if ($longURL === '')
     {
         return [
@@ -454,99 +758,90 @@ function createShortURL(string $longURL, array $options = []): array
         ];
     }
 
-    // Validate URL format (must be http:// or https://)
-    $sanitisedURL = g2ml_sanitiseURL($longURL);
+    // ========================================================================
+    // 🛡️ Step 2: The shared destination check (#205)
+    // ========================================================================
+    // Sanitise, refuse our own short domains, refuse internal/metadata hosts
+    // — see g2ml_validateLinkDestination() above in this file for the full
+    // policy and why this now lives in one place shared with the dashboard
+    // edit page and the API's PUT handler.
+    // ========================================================================
+    $destinationCheck = g2ml_validateLinkDestination($longURL);
 
-    if ($sanitisedURL === false)
+    // Pass on the refusal from the destination check.
+    if ($destinationCheck['ok'] === false)
     {
         return [
             'success'   => false,
             'shortCode' => null,
             'shortURL'  => null,
-            'error'     => 'Invalid URL format. Please enter a valid HTTP or HTTPS URL.',
+            'error'     => $destinationCheck['error'],
+            'errorCode' => $destinationCheck['errorCode'],
         ];
     }
 
-    // ========================================================================
-    // 🛡️ Step 2: Block self-referencing URLs
-    // ========================================================================
-    // Prevent users from shortening URLs that point to our own short domains,
-    // which would create redirect loops.
-    //
-    // 📖 Reference: https://www.php.net/manual/en/function.parse-url.php
-    // ========================================================================
-    $parsed = parse_url($sanitisedURL);
-    $urlHost = strtolower($parsed['host'] ?? '');
-
-    // Strip www. prefix for comparison
-    if (strpos($urlHost, 'www.') === 0)
-    {
-        $urlHost = substr($urlHost, 4);
-    }
-
-    // Built-in blocked domains
-    $blockedDomains = ['g2my.link', 'go2my.link', 'lnks.page'];
-
-    // Also check registered custom short domains from the database
-    $customDomains = dbSelect(
-        "SELECT shortDomain FROM tblOrgShortDomains WHERE isActive = 1",
-        '',
-        []
-    );
-
-    // dbSelect() only ever returns array|false, so once false is
-    // eliminated the remaining value is guaranteed to be an array — no
-    // separate is_array() check is needed.
-    if ($customDomains !== false)
-    {
-        foreach ($customDomains as $row)
-        {
-            $blockedDomains[] = strtolower($row['shortDomain']);
-        }
-    }
-
-    if (in_array($urlHost, $blockedDomains, true))
-    {
-        return [
-            'success'   => false,
-            'shortCode' => null,
-            'shortURL'  => null,
-            'error'     => 'Cannot shorten URLs that point to this service.',
-        ];
-    }
-
-    // ========================================================================
-    // 🛡️ Step 2b: Block internal / metadata / userinfo destinations (SSRF)
-    // ========================================================================
-    // F-005 / #100: a short URL whose destination resolves to a loopback,
-    // link-local, cloud-metadata, or (by default) private host turns the
-    // redirect engine into an SSRF pivot. Reject creation up front so no row
-    // is ever written. The shared guard also rejects userinfo (user:pass@)
-    // URLs. Private destinations stay blocked unless the operator opts in via
-    // redirect.allow_private_destinations.
-    //
-    // 📖 Reference: web/_functions/security.php — g2ml_destinationHostIsAllowed()
-    // ========================================================================
-    if (g2ml_destinationHostIsAllowed($sanitisedURL) === false)
-    {
-        return [
-            'success'   => false,
-            'shortCode' => null,
-            'shortURL'  => null,
-            'error'     => 'That destination is not permitted. Please enter a public HTTP or HTTPS URL.',
-        ];
-    }
+    // Use the cleaned address from here on.
+    $sanitisedURL = $destinationCheck['url'];
 
     // ========================================================================
     // 📋 Step 3: Extract options
     // ========================================================================
-    $orgHandle  = $options['orgHandle'] ?? '[default]';
-    $userUID    = $options['userUID'] ?? null;
-    $title      = $options['title'] ?? null;
-    $categoryID = $options['categoryID'] ?? null;
-    $startDate  = $options['startDate'] ?? null;
-    $endDate    = $options['endDate'] ?? null;
-    $notes      = $options['notes'] ?? null;
+    if (isset($options['orgHandle'])) // The caller supplied this option.
+    {
+        $orgHandle = $options['orgHandle']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $orgHandle = '[default]'; // Fall back to the default.
+    }
+    if (isset($options['userUID'])) // The caller supplied this option.
+    {
+        $userUID = $options['userUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $userUID = null; // Fall back to the default.
+    }
+    if (isset($options['title'])) // The caller supplied this option.
+    {
+        $title = $options['title']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $title = null; // Fall back to the default.
+    }
+    if (isset($options['categoryID'])) // The caller supplied this option.
+    {
+        $categoryID = $options['categoryID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $categoryID = null; // Fall back to the default.
+    }
+    if (isset($options['startDate'])) // The caller supplied this option.
+    {
+        $startDate = $options['startDate']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $startDate = null; // Fall back to the default.
+    }
+    if (isset($options['endDate'])) // The caller supplied this option.
+    {
+        $endDate = $options['endDate']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $endDate = null; // Fall back to the default.
+    }
+    if (isset($options['notes'])) // The caller supplied this option.
+    {
+        $notes = $options['notes']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $notes = null; // Fall back to the default.
+    }
 
     // isActive (SEC-RECHECK-01 hardening): a caller may create a link inactive.
     // Default active to preserve behaviour for every existing caller. The value
@@ -554,7 +849,14 @@ function createShortURL(string $longURL, array $options = []): array
     // scoped only by shortCode, which — since UQ_shortcode_org is per-org and
     // FG-001 lets a user mint an alias duplicating another org's code — would
     // deactivate a different tenant's live link).
-    $isActiveOption = $options['isActive'] ?? true;
+    if (isset($options['isActive'])) // The caller supplied this option.
+    {
+        $isActiveOption = $options['isActive']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $isActiveOption = true; // Fall back to the default.
+    }
     if ($isActiveOption)
     {
         $isActiveValue = 1;
@@ -576,15 +878,31 @@ function createShortURL(string $longURL, array $options = []): array
     // 📖 Reference: web/_sql/schema/020_shorturls_categories_tags.sql (createdVia ENUM)
     // ========================================================================
     $createdViaAllowed = ['web', 'api', 'import', 'admin', 'cuercode'];
-    $createdViaOption  = $options['createdVia'] ?? 'web';
+    if (isset($options['createdVia'])) // The caller supplied this option.
+    {
+        $createdViaOption = $options['createdVia']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $createdViaOption = 'web'; // Fall back to the default.
+    }
 
+    // Any value that is not one of the allowed ones becomes 'web'.
     if (!is_string($createdViaOption) || !in_array($createdViaOption, $createdViaAllowed, true))
     {
         $createdViaOption = 'web';
     }
 
-    $createdViaAPIKeyUIDOption = $options['createdViaAPIKeyUID'] ?? null;
+    if (isset($options['createdViaAPIKeyUID'])) // The caller supplied this option.
+    {
+        $createdViaAPIKeyUIDOption = $options['createdViaAPIKeyUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $createdViaAPIKeyUIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied key id is made a whole number.
     if ($createdViaAPIKeyUIDOption !== null)
     {
         $createdViaAPIKeyUIDOption = (int) $createdViaAPIKeyUIDOption;
@@ -598,35 +916,69 @@ function createShortURL(string $longURL, array $options = []): array
     // supplies them (the API layer only does so for a verified qr:link-scoped
     // create); every other caller gets NULL, exactly the column defaults.
     // ========================================================================
-    $qrCodeExternalIDOption = $options['qrCodeExternalID'] ?? null;
+    if (isset($options['qrCodeExternalID'])) // The caller supplied this option.
+    {
+        $qrCodeExternalIDOption = $options['qrCodeExternalID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeExternalIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied QR id is made a whole number.
     if ($qrCodeExternalIDOption !== null)
     {
         $qrCodeExternalIDOption = (int) $qrCodeExternalIDOption;
     }
 
-    $qrCodeExternalUUIDOption = $options['qrCodeExternalUUID'] ?? null;
+    if (isset($options['qrCodeExternalUUID'])) // The caller supplied this option.
+    {
+        $qrCodeExternalUUIDOption = $options['qrCodeExternalUUID']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeExternalUUIDOption = null; // Fall back to the default.
+    }
 
+    // A supplied QR UUID is made text with blank characters removed.
     if ($qrCodeExternalUUIDOption !== null)
     {
         $qrCodeExternalUUIDOption = trim((string) $qrCodeExternalUUIDOption);
 
+        // An empty UUID counts as not supplied.
         if ($qrCodeExternalUUIDOption === '')
         {
             $qrCodeExternalUUIDOption = null;
         }
     }
 
-    $qrCodeLinkedAtOption = $options['qrCodeLinkedAt'] ?? null;
+    if (isset($options['qrCodeLinkedAt'])) // The caller supplied this option.
+    {
+        $qrCodeLinkedAtOption = $options['qrCodeLinkedAt']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $qrCodeLinkedAtOption = null; // Fall back to the default.
+    }
 
+    // A supplied link time is made text.
     if ($qrCodeLinkedAtOption !== null)
     {
         $qrCodeLinkedAtOption = (string) $qrCodeLinkedAtOption;
     }
 
     // Custom alias (FG-001): empty/absent means "generate a random code".
-    $customCode = trim((string) ($options['customCode'] ?? ''));
+    if (isset($options['customCode'])) // The caller supplied this option.
+    {
+        $customCodeRaw = $options['customCode']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $customCodeRaw = ''; // Fall back to the default.
+    }
+    $customCode = trim((string) $customCodeRaw); // Remove blank characters from both ends of the alias.
 
+    // Any non-empty alias means the custom code is used.
     if ($customCode !== '')
     {
         $useCustomCode = true;
@@ -637,9 +989,15 @@ function createShortURL(string $longURL, array $options = []): array
     }
 
     // Determine code length from options or settings
-    $codeLength = $options['codeLength']
-        ?? (int) getSetting('shortcode.anonymous_length',
-            getSetting('shortcode.default_length', 7));
+    if (isset($options['codeLength'])) // The caller chose a code length.
+    {
+        $codeLength = $options['codeLength']; // Use it as given.
+    }
+    else // No length chosen, or null.
+    {
+        $codeLength = (int) getSetting('shortcode.anonymous_length',
+            getSetting('shortcode.default_length', 7)); // Use the setting, which is read only now.
+    }
 
     // ========================================================================
     // 🔤 Step 3b: Validate a supplied custom alias (FG-001)
@@ -662,6 +1020,8 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortCode' => null,
                 'shortURL'  => null,
                 'error'     => 'Custom alias must be 3 to 50 characters using only letters, numbers, hyphens, and underscores.',
+                'field'     => 'custom_code',
+                'apiCode'   => 'alias_invalid', // The API's stable name (#360).
             ];
         }
 
@@ -672,97 +1032,34 @@ function createShortURL(string $longURL, array $options = []): array
                 'shortCode' => null,
                 'shortURL'  => null,
                 'error'     => 'That alias is reserved and cannot be used. Please choose another.',
+                'field'     => 'custom_code',
+                'apiCode'   => 'alias_reserved', // The API's stable name (#360).
             ];
         }
     }
 
     // ========================================================================
-    // 💎 Step 3c: Enforce the org's maxLinks entitlement (#146)
+    // 🔗 Step 3d: Which set of codes does this link use? (#289, D-003)
     // ========================================================================
-    // Counts the org's current ACTIVE short URLs (an indexed, org-scoped
-    // query against IDX_url_org) and checks it against the org's tier via
-    // g2ml_checkLimit(). GlobalAdmin / '[default]' / an unlimited tier always
-    // resolve to a NULL limit (allowed) inside g2ml_getOrgTier() — see
-    // web/_functions/entitlements.php. This NEVER retroactively touches an
-    // existing link; it only blocks a NEW create once the org is already at
-    // (or over) its plan's link count.
+    // The short domain the new link's address is printed with decides it,
+    // so the address we hand back is always one that opens:
+    //   • g2my.link (the default organisation, anybody with no organisation,
+    //     and a member of an organisation with no verified default short
+    //     domain of its own) — the shared codes, where each code is used
+    //     once across everybody. The row stores its code in sharedShortCode
+    //     as well, and the unique key on that column refuses a second link
+    //     with the same code, whoever makes it.
+    //   • the organisation's own verified default short domain — the
+    //     organisation's own codes only; sharedShortCode stays NULL, so
+    //     these codes never use up anybody's g2my.link codes.
+    // Worked out once here, before the insert, and used again in Step 6 to
+    // build the address, so the two can never disagree.
     //
-    // Fail OPEN: if the COUNT query itself fails, $currentActiveLinkCount
-    // stays 0 (dbSelect() already error_log()s the underlying failure), which
-    // can only ever make the check MORE permissive, never block a legitimate
-    // create because of a system fault.
-    //
-    // ⚠️  ACCEPTED RESIDUAL — maxLinks TOCTOU (#149.2, evaluated & documented,
-    //     NOT hardened): this count -> check -> insert is NOT atomic. Two
-    //     genuinely concurrent createShortURL() calls for the SAME org can
-    //     both COUNT before either INSERT commits, so both pass the check —
-    //     the org can overshoot maxLinks by a small margin (bounded by how
-    //     many creates for that org are truly in-flight at once, realistically
-    //     a handful, never unbounded). This was evaluated for a safe fix and
-    //     deliberately left as-is:
-    //       - A `SELECT ... FOR UPDATE` (or equivalent locking read) on the
-    //         count, or an atomic `INSERT ... SELECT ... WHERE (COUNT...) < ?`,
-    //         would close the window, but an aggregate COUNT(*) with no
-    //         exact-match index takes InnoDB next-key locks across the WHOLE
-    //         matching range under REPEATABLE READ — serializing EVERY
-    //         concurrent create for that org for the duration of the lock,
-    //         including across this function's own shortCode collision retry
-    //         loop below (multiple generate+insert attempts inside one
-    //         transaction). That harms the busiest orgs the MOST — precisely
-    //         the population most likely to hit this race — trading a soft,
-    //         cosmetic over-provisioning edge case for a real throughput
-    //         regression and added deadlock surface on the hottest path in
-    //         the codebase.
-    //       - A post-insert re-check-and-rollback (detect the overshoot AFTER
-    //         committing, then deactivate the "losing" row) avoids the lock
-    //         contention, but trades it for a confusing UX regression: a
-    //         caller can receive success=true and then have their link
-    //         silently deactivated moments later by an unrelated concurrent
-    //         request, with no deterministic rule for which of several
-    //         simultaneous creators "wins" — worse than the residual itself.
-    //     maxLinks is a soft, plan-communication limit — never a security or
-    //     tenant-isolation boundary (no cross-org data exposure, no privilege
-    //     escalation; it only ever affects the requesting org's own count) —
-    //     so a small, bounded overshoot under genuine concurrency is an
-    //     acceptable trade against those regressions. If a HARD real-time cap
-    //     is ever required, prefer an out-of-band reconciliation (e.g. a
-    //     periodic job that deactivates the newest links over the cap) over
-    //     locking this hot path.
-    //
-    // 📖 Reference: web/_functions/entitlements.php — g2ml_checkLimit()
-    // 📖 Reference: web/_sql/schema/020_shorturls_categories_tags.sql (IDX_url_org)
+    // 📖 Reference: g2ml_linkUsesSharedShortCodes() below
+    // 📖 Reference: web/_sql/schema/020_shorturls_categories_tags.sql (sharedShortCode)
     // ========================================================================
-    if (function_exists('g2ml_checkLimit'))
-    {
-        $activeLinkCountRow = dbSelectOne(
-            "SELECT COUNT(*) AS cnt FROM tblShortURLs WHERE orgHandle = ? AND isActive = 1",
-            's',
-            [$orgHandle]
-        );
-
-        if ($activeLinkCountRow !== null && $activeLinkCountRow !== false)
-        {
-            $currentActiveLinkCount = (int) $activeLinkCountRow['cnt'];
-        }
-        else
-        {
-            error_log('[Go2My.Link] WARNING: entitlements — could not count active links for org: ' . $orgHandle . ' — treating as 0 (fail OPEN).');
-            $currentActiveLinkCount = 0;
-        }
-
-        $linkLimitCheck = g2ml_checkLimit($orgHandle, 'maxLinks', $currentActiveLinkCount);
-
-        if ($linkLimitCheck['allowed'] === false)
-        {
-            return [
-                'success'      => false,
-                'shortCode'    => null,
-                'shortURL'     => null,
-                'error'        => 'You have reached your plan\'s link limit. Please upgrade to create more short links.',
-                'limitReached' => true,
-            ];
-        }
-    }
+    $shortDomain          = getDefaultShortDomain($orgHandle);
+    $usesSharedShortCodes = g2ml_linkUsesSharedShortCodes($orgHandle, $shortDomain);
 
     // ========================================================================
     // 🎲 + 💾 Steps 4 & 5: Obtain a short code and insert
@@ -805,17 +1102,69 @@ function createShortURL(string $longURL, array $options = []): array
     }
 
     // Insert SQL is static; only the bound short code changes between attempts.
+    // Every identifier is in backticks (house rule for new and changed SQL).
     // 📖 Reference: web/_functions/db_query.php — dbInsert()
-    $insertSQL = "INSERT INTO tblShortURLs
-        (orgHandle, shortCode, destinationURL, destinationType,
-         createdByUserUID, title, categoryID, urlNotes,
-         startDate, endDate, isActive, createdVia, createdViaAPIKeyUID,
-         qrCodeExternalID, qrCodeExternalUUID, qrCodeLinkedAt, createdAt, updatedAt)
+    $insertSQL = "INSERT INTO `tblShortURLs`
+        (`orgHandle`, `shortCode`, `sharedShortCode`, `destinationURL`, `destinationType`,
+         `createdByUserUID`, `title`, `categoryID`, `urlNotes`,
+         `startDate`, `endDate`, `isActive`, `createdVia`, `createdViaAPIKeyUID`,
+         `qrCodeExternalID`, `qrCodeExternalUUID`, `qrCodeLinkedAt`, `createdAt`, `updatedAt`)
         VALUES
-        (?, ?, ?, 'url',
+        (?, ?, ?, ?, 'url',
          ?, ?, ?, ?,
          ?, ?, ?, ?, ?,
          ?, ?, ?, NOW(), NOW())";
+
+    // ========================================================================
+    // 💎 The limit on switched-on links (#146, #327 — link_limit.php)
+    // ========================================================================
+    // An organisation's plan limits its members' links together; a signed-in
+    // person's links outside any organisation are limited to the Free plan's
+    // number; a link with no owner is not limited here. A new link is refused
+    // at the limit even if it is to be created switched off.
+    //
+    // The lock is held from the count until the row is written, so two creates
+    // at the same moment cannot both take the last place. It is let go just
+    // after the loop below. If the script stops with an error before then, the
+    // database lets it go when the connection closes.
+    //
+    // 📖 Reference: web/Go2My.Link/_functions/link_limit.php
+    // ========================================================================
+    $limitOwnerUID = null;
+
+    // A known user owns the link for the limit check.
+    if ($userUID !== null)
+    {
+        $limitOwnerUID = (int) $userUID;
+    }
+
+    // Ask for a place under the limit; this may hold a database lock.
+    $limitGate = g2ml_linkLimitOpen($orgHandle, $limitOwnerUID);
+
+    if ($limitGate['allowed'] === false)
+    {
+        $refusal = [
+            'success'   => false,
+            'shortCode' => null,
+            'shortURL'  => null,
+            // #209: paid plans cannot be bought yet (D-020), so the message
+            // must not tell anyone to upgrade.
+            'error'     => g2ml_linkLimitMessage($limitGate, 'create'),
+        ];
+
+        // Say whether the refusal was because the lock was busy or because the limit was reached.
+        if ($limitGate['reason'] === 'busy')
+        {
+            $refusal['limitBusy'] = true;
+        }
+        else
+        {
+            $refusal['limitReached'] = true;
+        }
+
+        // Stop here: no link is made.
+        return $refusal;
+    }
 
     for ($attempt = 1; $attempt <= $maxAttempts; $attempt++)
     {
@@ -834,20 +1183,45 @@ function createShortURL(string $longURL, array $options = []): array
                 ['@outputCode']
             );
 
-            if ($spResult === false || empty($spResult['@outputCode']))
+            // sp_generateShortCode used to turn a database error into the
+            // same NULL it returns after running out of attempts (#197). The
+            // error now reaches dbCallProcedure(), which returns false, so
+            // the two cases are logged differently; the visitor's message is
+            // unchanged.
+            if ($spResult === false)
             {
-                error_log('[Go2My.Link] ERROR: sp_generateShortCode failed for org: ' . $orgHandle . ' (attempt ' . $attempt . ')');
+                g2ml_serverLog('[Go2My.Link] ERROR: sp_generateShortCode — database error while generating a code for org ' . $orgHandle . ' (the MySQL message is in the dbCallProcedure line just before this one).');
                 $generationFailed = true;
                 break;
             }
 
+            // No code came back, so give up.
+            if (empty($spResult['@outputCode']))
+            {
+                g2ml_serverLog('[Go2My.Link] WARNING: sp_generateShortCode — 20 random codes of length ' . $codeLength . ' were all already in use for org ' . $orgHandle . '; consider longer codes.');
+                $generationFailed = true;
+                break;
+            }
+
+            // Use the generated code.
             $shortCode = $spResult['@outputCode'];
+        }
+
+        // A link on g2my.link holds its code in sharedShortCode as well; a
+        // link on its organisation's own domain leaves it NULL (Step 3d).
+        if ($usesSharedShortCodes === true)
+        {
+            $sharedShortCodeValue = $shortCode;
+        }
+        else
+        {
+            $sharedShortCodeValue = null;
         }
 
         // Build the types string and params array for this candidate.
         // s = string, i = integer (nullable userUID handled as string for NULL)
-        $types  = 'sss';
-        $params = [$orgHandle, $shortCode, $sanitisedURL];
+        $types  = 'ssss';
+        $params = [$orgHandle, $shortCode, $sharedShortCodeValue, $sanitisedURL];
 
         // createdByUserUID (nullable integer)
         if ($userUID !== null)
@@ -921,6 +1295,7 @@ function createShortURL(string $longURL, array $options = []): array
         $types   .= 's';
         $params[] = $qrCodeLinkedAtOption;
 
+        // Try to write the row.
         $insertResult = dbInsert($insertSQL, $types, $params);
 
         if ($insertResult !== false)
@@ -929,10 +1304,13 @@ function createShortURL(string $longURL, array $options = []): array
             break;
         }
 
-        // The insert failed on a duplicate key (1062). Two DIFFERENT unique
+        // The insert failed on a duplicate key (1062). Three DIFFERENT unique
         // constraints can produce this SAME errno — UQ_shortcode_org (the
-        // short code) and, when qrCodeExternalUUID was supplied, the QR-UUID
-        // uniqueness guard (UQ_url_qr_uuid, #145) — and they must be handled
+        // code inside this organisation), UQ_url_shared_code (the code on
+        // g2my.link, already used by somebody else — #289) and, when
+        // qrCodeExternalUUID was supplied, the QR-UUID uniqueness guard
+        // (UQ_url_qr_uuid, #145). The first two both mean "this code is
+        // taken" and are handled the same way; the QR one must be handled
         // completely differently: a QR-UUID collision means CueRCode's QR is
         // ALREADY linked to a (different) short URL, which regenerating a new
         // random short code would never fix, so it must fail outright rather
@@ -955,9 +1333,10 @@ function createShortURL(string $longURL, array $options = []): array
                     [$qrCodeExternalUUIDOption]
                 );
 
+                // A row was found, so the duplicate came from the QR UUID: stop and report it. No row, or a failed read, goes on to the short code checks.
                 if ($qrUuidCollisionRow !== null && $qrUuidCollisionRow !== false)
                 {
-                    error_log('[Go2My.Link] INFO: CueRCode qrCodeExternalUUID already linked (1062) — uuid: ' . $qrCodeExternalUUIDOption . ', org: ' . $orgHandle);
+                    g2ml_serverLog('[Go2My.Link] INFO: CueRCode qrCodeExternalUUID already linked (1062) — uuid: ' . $qrCodeExternalUUIDOption . ', org: ' . $orgHandle);
                     $qrUuidTaken = true;
                     break;
                 }
@@ -969,19 +1348,24 @@ function createShortURL(string $longURL, array $options = []): array
             // record that it is taken and stop without any fallback.
             if ($useCustomCode === true)
             {
-                error_log('[Go2My.Link] INFO: custom alias already taken (1062) — code: ' . $shortCode . ', org: ' . $orgHandle);
+                g2ml_serverLog('[Go2My.Link] INFO: custom alias already taken (1062) — code: ' . $shortCode . ', org: ' . $orgHandle);
                 $customCodeTaken = true;
                 break;
             }
 
-            error_log('[Go2My.Link] WARNING: short code collision (1062) — code: ' . $shortCode . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
+            // A random code collided: forget it and go round again for a new one.
+            g2ml_serverLog('[Go2My.Link] WARNING: short code collision (1062) — code: ' . $shortCode . ', org: ' . $orgHandle . ', attempt ' . $attempt . ' of ' . $maxAttempts);
             $shortCode = null;
             continue;
         }
 
-        error_log('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
+        // Any other insert failure ends the attempts.
+        g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
         break;
     }
+
+    // The row is written (or was not): let the next request count.
+    g2ml_linkLimitClose($limitGate);
 
     // A QR UUID that is already linked to another short URL gets its own
     // distinguishable error and NEVER falls back to a random-code retry
@@ -1008,23 +1392,33 @@ function createShortURL(string $longURL, array $options = []): array
             'shortCode' => null,
             'shortURL'  => null,
             'error'     => 'That alias is already taken. Please choose another.',
+            'field'     => 'custom_code',
+            'apiCode'   => 'alias_taken', // The API's stable name (#360).
         ];
     }
 
     if ($generationFailed === true)
     {
+        // The visitor sees the same message whatever the cause. 'errorCode'
+        // lets a caller recognise a code-generation failure without parsing
+        // the error text; the log lines above say which cause it was (#197).
+        // Existing callers ignore an array key they do not read, so this is
+        // additive.
         return [
             'success'   => false,
             'shortCode' => null,
             'shortURL'  => null,
             'error'     => 'Failed to generate a unique short code. Please try again.',
+            'errorCode' => 'code_generation_failed',
         ];
     }
 
+    // No attempt wrote a row: refuse.
     if ($insertResult === false)
     {
-        error_log('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
+        g2ml_serverLog('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
 
+        // Refuse with the general error.
         return [
             'success'   => false,
             'shortCode' => null,
@@ -1036,8 +1430,9 @@ function createShortURL(string $longURL, array $options = []): array
     // ========================================================================
     // 🔗 Step 6: Build the full short URL
     // ========================================================================
-    $shortDomain = getDefaultShortDomain($orgHandle);
-    $shortURL    = 'https://' . $shortDomain . '/' . $shortCode;
+    // $shortDomain was worked out in Step 3d, and decided which set of codes
+    // the link went into, so this address is always one that opens.
+    $shortURL = 'https://' . $shortDomain . '/' . $shortCode;
 
     // ========================================================================
     // 🏷️ Step 6b: Attach optional tags (authenticated dashboard — FG-002)
@@ -1051,8 +1446,16 @@ function createShortURL(string $longURL, array $options = []): array
     //
     // 📖 Reference: g2ml_attachTagsToShortURL() above
     // ========================================================================
-    $tagsOption = $options['tags'] ?? null;
+    if (isset($options['tags'])) // The caller supplied this option.
+    {
+        $tagsOption = $options['tags']; // Use what was supplied.
+    }
+    else // Not supplied, or supplied as null.
+    {
+        $tagsOption = null; // Fall back to the default.
+    }
 
+    // Attach tags only when some were given as text or a list and the row was written.
     if (($tagsOption !== null)
         && (is_string($tagsOption) || is_array($tagsOption))
         && is_int($insertResult)
@@ -1064,7 +1467,7 @@ function createShortURL(string $longURL, array $options = []): array
         }
         catch (Throwable $tagAttachError)
         {
-            error_log('[Go2My.Link] WARNING: tag attach failed for URL ' . $insertResult . ': ' . $tagAttachError->getMessage());
+            g2ml_serverLog('[Go2My.Link] WARNING: tag attach failed for URL ' . $insertResult . ': ' . $tagAttachError->getMessage());
         }
     }
 
@@ -1089,72 +1492,73 @@ function createShortURL(string $longURL, array $options = []): array
 }
 
 // ============================================================================
-// ⏱️ checkAnonymousRateLimit — Check IP-based rate limits
+// ⏱️ g2ml_anonymousLinkReserve — The home page link form's limit, per address
 // ============================================================================
-// Uses tblActivityLog to count recent 'create_link' actions from the same IP.
-// No Redis needed — pure MySQL query against indexed columns.
+// Counts links made from this IP address in tblFormAttempts (as a keyed hash,
+// see web/_functions/form_rate_limit.php) and takes a place before the link is
+// made. It used to count 'create_link' rows in tblActivityLog, which is not
+// written for a Do Not Track or Global Privacy Control visitor, or when
+// analytics.log_activity is off, so the limit did not apply to them (#332).
 //
-// 📖 Reference: https://dev.mysql.com/doc/refman/8.0/en/date-and-time-functions.html
+// The caller hands the place back with g2ml_formRateLimitRelease() when no
+// link was made. If the count cannot be taken the answer is 'unavailable' and
+// the caller must refuse: this is the only limit on strangers making links
+// when no CAPTCHA keys are set.
 //
-// @param  string $ipAddress  The client IP address
-// @return array              ['allowed' => bool, 'remaining' => int,
-//                             'hourlyCount' => int, 'dailyCount' => int]
+// A setting of 0 refuses every link, as it did before #332.
+//
+// @return array  ['outcome' => 'allowed'|'limited'|'unavailable',
+//                 'attemptUID' => int|null,
+//                 'hourlyCount' => int, 'dailyCount' => int]
 // ============================================================================
-function checkAnonymousRateLimit(string $ipAddress): array
+/**
+ * Take a place under the hourly and daily limits for links made from this address.
+ *
+ * @return array  Keys outcome, attemptUID, hourlyCount and dailyCount.
+ */
+#[\NoDiscard('the link must not be made unless this says allowed')]
+function g2ml_anonymousLinkReserve(): array
 {
-    // Get rate limit settings
-    $perHour = (int) getSetting('ratelimit.anonymous_per_hour', 10);
-    $perDay  = (int) getSetting('ratelimit.anonymous_per_day', 50);
+    $reservation = [
+        'outcome'    => 'unavailable',
+        'attemptUID' => null,
+        'counts'     => [],
+    ];
 
-    // Count recent creations from this IP (hourly window)
-    // Uses IDX_log_ip, IDX_log_action, IDX_log_created indexes
-    $hourlyRow = dbSelectOne(
-        "SELECT COUNT(*) AS cnt
-         FROM tblActivityLog
-         WHERE logAction = 'create_link'
-           AND ipAddress = ?
-           AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
-        's',
-        [$ipAddress]
-    );
-
-    if (($hourlyRow !== null && $hourlyRow !== false)) {
-        $hourlyCount = (int) $hourlyRow['cnt'];
-    } else {
-        $hourlyCount = 0;
-    }
-
-    // Count recent creations from this IP (daily window)
-    $dailyRow = dbSelectOne(
-        "SELECT COUNT(*) AS cnt
-         FROM tblActivityLog
-         WHERE logAction = 'create_link'
-           AND ipAddress = ?
-           AND createdAt >= DATE_SUB(NOW(), INTERVAL 24 HOUR)",
-        's',
-        [$ipAddress]
-    );
-
-    if (($dailyRow !== null && $dailyRow !== false)) {
-        $dailyCount = (int) $dailyRow['cnt'];
-    } else {
-        $dailyCount = 0;
-    }
-
-    // Check if limits are exceeded
-    $allowed   = ($hourlyCount < $perHour) && ($dailyCount < $perDay);
-    $remaining = min($perHour - $hourlyCount, $perDay - $dailyCount);
-
-    if ($remaining < 0)
+    // Take a place when the limiter is loaded; without it the answer stays 'unavailable'.
+    if (function_exists('g2ml_formRateLimitReserve'))
     {
-        $remaining = 0;
+        $reservation = g2ml_formRateLimitReserve('anonymous_link', [
+            3600  => (int) getSetting('ratelimit.anonymous_per_hour', 10),
+            86400 => (int) getSetting('ratelimit.anonymous_per_day', 50),
+        ]);
+    }
+
+    // The count for the last hour, or 0 when the limiter gave none.
+    if (isset($reservation['counts'][3600])) // A count for the hour was given.
+    {
+        $hourlyCountValue = $reservation['counts'][3600]; // Use it.
+    }
+    else // None given.
+    {
+        $hourlyCountValue = 0; // Count none.
+    }
+
+    // The count for the last day, or 0 when the limiter gave none.
+    if (isset($reservation['counts'][86400])) // A count for the day was given.
+    {
+        $dailyCountValue = $reservation['counts'][86400]; // Use it.
+    }
+    else // None given.
+    {
+        $dailyCountValue = 0; // Count none.
     }
 
     return [
-        'allowed'     => $allowed,
-        'remaining'   => $remaining,
-        'hourlyCount' => $hourlyCount,
-        'dailyCount'  => $dailyCount,
+        'outcome'     => $reservation['outcome'],
+        'attemptUID'  => $reservation['attemptUID'],
+        'hourlyCount' => $hourlyCountValue,
+        'dailyCount'  => $dailyCountValue,
     ];
 }
 
@@ -1178,6 +1582,12 @@ function checkAnonymousRateLimit(string $ipAddress): array
 // @param  string $orgHandle  The organisation handle
 // @return string             The short domain (e.g., 'g2my.link', 'camsda.link')
 // ============================================================================
+/**
+ * Give an organisation's default short domain, which must be verified and switched on, or g2my.link when it has none.
+ *
+ * @param  string $orgHandle  The organisation.
+ * @return string             The short domain.
+ */
 function getDefaultShortDomain(string $orgHandle): string
 {
     $row = dbSelectOne(
@@ -1192,6 +1602,7 @@ function getDefaultShortDomain(string $orgHandle): string
         [$orgHandle]
     );
 
+    // Use the domain when one was found and it is not empty.
     if ($row !== null && $row !== false && !empty($row['shortDomain']))
     {
         return $row['shortDomain'];
@@ -1202,85 +1613,150 @@ function getDefaultShortDomain(string $orgHandle): string
 }
 
 // ============================================================================
-// 🤖 verifyCaptcha — Verify a Turnstile or reCAPTCHA response
+// 🔗 g2ml_linkUsesSharedShortCodes — does a new link use the g2my.link codes?
 // ============================================================================
-// Performs server-side verification of the CAPTCHA response by posting to
-// the provider's verify endpoint. Uses PHP streams (no cURL dependency)
-// for shared hosting compatibility.
+// Owner decision D-003 (#289): a member of an organisation that has no short
+// web address of its own gets g2my.link links that work like anybody
+// else's, and each code on g2my.link is used only once across everybody. An
+// organisation WITH its own verified default short domain keeps its own set
+// of codes on that domain.
 //
-// 📖 Reference: https://developers.cloudflare.com/turnstile/get-started/server-side-validation/
-// 📖 Reference: https://developers.google.com/recaptcha/docs/verify
-// 📖 Reference: https://www.php.net/manual/en/function.file-get-contents.php
+// The answer follows the domain the link's address is printed with (from
+// getDefaultShortDomain() above), so the address handed back always opens:
+// a link printed as g2my.link/CODE must be findable by the g2my.link lookup,
+// which reads tblShortURLs.sharedShortCode. The default organisation always
+// uses the shared codes, whatever its domain rows say, because g2my.link IS
+// its domain.
 //
-// @param  string $type       'turnstile' or 'recaptcha'
-// @param  string $response   The CAPTCHA response token from the client
-// @param  string $secretKey  The server-side secret key
-// @return bool               True if verification succeeded
+// Pure function — no database access — so the unit suite can test it.
+//
+// @param  string $orgHandle    The organisation the link belongs to.
+// @param  string $shortDomain  What getDefaultShortDomain($orgHandle) returned.
+// @return bool                 True: store the code in sharedShortCode too.
 // ============================================================================
-function verifyCaptcha(string $type, string $response, string $secretKey): bool
+/**
+ * Say whether a new link's code is also stored as a shared g2my.link code.
+ *
+ * @param  string $orgHandle    The organisation the link belongs to.
+ * @param  string $shortDomain  The domain the link's address is printed with.
+ * @return bool                 True when the code goes in sharedShortCode too.
+ */
+function g2ml_linkUsesSharedShortCodes(string $orgHandle, string $shortDomain): bool
 {
-    if ($response === '' || $secretKey === '')
+    if ($orgHandle === '[default]')
     {
-        return false;
+        return true;
     }
 
-    // Determine the verify endpoint URL
-    switch ($type)
+    // A link printed on g2my.link uses the shared codes.
+    if (strtolower($shortDomain) === 'g2my.link')
     {
-        case 'turnstile':
-            $verifyURL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-            break;
-
-        case 'recaptcha':
-            $verifyURL = 'https://www.google.com/recaptcha/api/siteverify';
-            break;
-
-        default:
-            return false;
+        return true;
     }
 
-    // Build the POST data
-    // 📖 Reference: https://www.php.net/manual/en/function.http-build-query.php
-    $postData = http_build_query([
-        'secret'   => $secretKey,
-        'response' => $response,
-        'remoteip' => g2ml_getClientIP(),
-    ]);
+    return false;
+}
 
-    // Create the stream context for the POST request
-    // 📖 Reference: https://www.php.net/manual/en/function.stream-context-create.php
-    $context = stream_context_create([
-        'http' => [
-            'method'  => 'POST',
-            'header'  => 'Content-Type: application/x-www-form-urlencoded' . "\r\n"
-                       . 'Content-Length: ' . strlen($postData) . "\r\n",
-            'content' => $postData,
-            'timeout' => 10, // 10 second timeout
-        ],
-        'ssl' => [
-            'verify_peer'      => true,
-            'verify_peer_name' => true,
-        ],
-    ]);
+// ============================================================================
+// 🔍 g2ml_findLinkForInfo — find the link the public info page describes
+// ============================================================================
+// The info page (/info/CODE, or a pasted short address) must show the same
+// link that following the address would open, so this mirrors the redirect
+// lookup in web/_sql/procedures/sp_lookupShortURL.sql (#289):
+//   • no domain, or g2my.link — the shared g2my.link codes (sharedShortCode),
+//     whichever organisation owns the link. Before #289 this looked only at
+//     the default organisation's links, so an organisation member's link
+//     was "not found" here.
+//   • an organisation's own domain — only when that domain is verified and
+//     active (the same rule the redirect uses, #91); then the code is looked
+//     up among that organisation's own links. An unverified domain finds
+//     nothing, exactly as following the address would.
+//
+// Every query is a prepared statement and every identifier is in backticks.
+//
+// @param  string $shortCode     A code already checked by
+//                               g2ml_infoNormaliseShortCode().
+// @param  string $lookupDomain  The pasted address's domain in lower case, or
+//                               '' for g2my.link / a bare code.
+// @return array|null            The link row plus 'shortDomain' (the domain to
+//                               show it with), or null when there is none.
+// ============================================================================
+/**
+ * Find the link the public info page describes, the same one that following the address would open.
+ *
+ * @param  string $shortCode     A code already checked by g2ml_infoNormaliseShortCode().
+ * @param  string $lookupDomain  The pasted address's domain in lower case, or ''.
+ * @return array|null            The link row plus 'shortDomain', or null when there is none.
+ */
+function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
+{
+    $selectColumns = "SELECT s.`shortCode`, s.`destinationURL`, s.`destinationType`,
+                s.`isActive`, s.`title`, s.`createdAt`,
+                s.`startDate`, s.`endDate`, s.`orgHandle`, s.`staffDisabledAt`,
+                c.`categoryName`
+         FROM `tblShortURLs` s
+         LEFT JOIN `tblCategories` c ON s.`categoryID` = c.`categoryID` AND c.`orgHandle` = s.`orgHandle`";
 
-    // Make the verification request
-    $responseBody = @file_get_contents($verifyURL, false, $context);
+    // By default look up the shared g2my.link codes.
+    $useSharedCodes = true;
+    $domainOrg      = '';
+    $displayDomain  = 'g2my.link';
 
-    if ($responseBody === false)
+    // A domain was given: find which organisation owns it, if it is verified and switched on.
+    if ($lookupDomain !== '')
     {
-        error_log('[Go2My.Link] WARNING: CAPTCHA verification request failed for type: ' . $type);
-        return false;
+        $domainRow = dbSelectOne(
+            "SELECT `orgHandle`
+             FROM `tblOrgShortDomains`
+             WHERE `shortDomain` = ?
+               AND `verificationStatus` = 'verified'
+               AND `isActive` = 1
+             LIMIT 1",
+            's',
+            [$lookupDomain]
+        );
+
+        // No such verified, active domain (or a failed read): nothing is found.
+        if ($domainRow === null || $domainRow === false)
+        {
+            return null;
+        }
+
+        // An organisation's own domain looks only among that organisation's own codes.
+        if ((string) $domainRow['orgHandle'] !== '[default]')
+        {
+            $useSharedCodes = false;
+            $domainOrg      = (string) $domainRow['orgHandle'];
+            $displayDomain  = $lookupDomain;
+        }
     }
 
-    // Parse the JSON response
-    // 📖 Reference: https://www.php.net/manual/en/function.json-decode.php
-    $result = json_decode($responseBody, true);
-
-    if (!is_array($result))
+    // Look the code up among the shared codes or the organisation's own codes.
+    if ($useSharedCodes === true)
     {
-        error_log('[Go2My.Link] WARNING: CAPTCHA verification returned invalid JSON');
-        return false;
+        $linkRow = dbSelectOne(
+            $selectColumns . " WHERE s.`sharedShortCode` = ? LIMIT 1",
+            's',
+            [$shortCode]
+        );
+    }
+    else
+    {
+        $linkRow = dbSelectOne(
+            $selectColumns . " WHERE s.`shortCode` = ? AND s.`orgHandle` = ? LIMIT 1",
+            'ss',
+            [$shortCode, $domainOrg]
+        );
     }
 
-    return isset($result['success']) && $result['success'] === true;
+    // No row, or a failed read: nothing found.
+    if ($linkRow === null || $linkRow === false)
+    {
+        return null;
+    }
+
+    // Add the domain the link should be shown with.
+    $linkRow['shortDomain'] = $displayDomain;
+
+    return $linkRow;
 }

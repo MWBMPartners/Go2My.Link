@@ -1,0 +1,315 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — Standards checks (#341)
+# =============================================================================
+#
+# The checks the owner's standing rules ask for (.llm-rules/standards/
+# B11-automated-checks.md) that ci.yml does not already run. The full list, with
+# what is still missing, is in docs/CI_CHECKS.md.
+#
+# MEANT TO BLOCK: "Secret scan", "Changelog updated" and "Commit messages"
+# (the last one only warns on a pull request into main: two old commits that are
+# not yet on main have first lines in the wrong form). A job only blocks a merge
+# once the owner adds it to a ruleset as a required check.
+#
+# WARNING ONLY (job-level continue-on-error: true): "JavaScript lint", "CSS
+# lint", "HTML and CSS validity", "Third-party notices and licences" and "Libraries
+# loaded from a CDN". The first three have never been run on this code, so
+# whether it passes is not known. The last two are offline PHP checks that pass
+# on a developer's machine (#341) but have not run on GitHub.
+#
+# TOOLS. No action is used except the checkout and Node set-up already pinned in
+# ci.yml. gitleaks is built with "go install" at one version, which Go checks
+# against its public checksum database. The npm tools are installed at one
+# version each into a temporary folder, with install scripts switched off; the
+# packages they depend on are NOT pinned. No job is given a secret.
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      v1.0.0 — Launch Hardening (#341)
+# =============================================================================
+
+name: Standards
+
+on:
+  push:
+    # Every branch, so the working branch (which has no pull request by design)
+    # gets the checks too (#341, piece A).
+    branches:
+      - '**'
+    # Pushes that only touch notes and documents skip the run. This is on the
+    # push trigger ONLY: a filter on pull_request would leave a required check
+    # waiting for ever on a pull request that touches only these files.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+      - '.OpenAI/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standards-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Looks for committed passwords, keys and tokens in the whole history of
+  # every branch fetched. Findings are printed with the value hidden.
+  # LIMIT: it recognises known shapes and random-looking text. A short or
+  # ordinary-looking password can get past it.
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Uses the Go that GitHub's runner image already has. The module path is
+      # the one the gitleaks program itself was built under.
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: "v8.30.1"
+        run: go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+
+      - name: Scan the history
+        run: |
+          "$(go env GOPATH)/bin/gitleaks" git . --redact --no-banner --verbose
+
+  changelog:
+    name: Changelog updated
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Values from the pull request reach the script as environment variables,
+      # never pasted into the command text.
+      - name: Check CHANGELOG.md changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          # These three let a genuine backport through (see the script).
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPOSITORY: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: sh scripts/ci-check-changelog.sh "${BASE_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}" "${HEAD_REPOSITORY}" "${THIS_REPOSITORY}" "${BASE_BRANCH}"
+
+  commit-messages:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.base_ref == 'main' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # On a push there is no pull request, so the starting point is where this
+      # branch left alpha: the commits the branch has and alpha does not. If
+      # origin/alpha is missing (it should not be, as the whole history is
+      # fetched), fall back to the commit before this push, and if that is not
+      # usable either, to the parent of the newest commit, so that at least the
+      # newest commit is checked.
+      - name: Work out where to start checking
+        id: start
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -eu
+          if [ "${EVENT_NAME}" = "pull_request" ]
+          then
+              start="${PR_BASE_SHA}"
+          elif start="$(git merge-base origin/alpha HEAD 2>/dev/null)"
+          then
+              echo "Starting from where this branch left origin/alpha."
+          elif [ "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null
+          then
+              echo "origin/alpha was not found; starting from the commit before this push."
+              start="${PUSH_BEFORE_SHA}"
+          else
+              echo "origin/alpha and the previous commit were not found; checking only the newest commit."
+              start="$(git rev-parse HEAD^)"
+          fi
+          echo "start=${start}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check commit message form
+        env:
+          START_SHA: ${{ steps.start.outputs.start }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: sh scripts/ci-check-commits.sh "${START_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
+
+  javascript-lint:
+    name: JavaScript lint (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: ESLint
+        env:
+          ESLINT_VERSION: "9.17.0"
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund "eslint@${ESLINT_VERSION}"
+          mapfile -t files < <(git ls-files 'web/*.js' | grep -vE '_libraries/|/vendor/|\.min\.js$')
+          if [ "${#files[@]}" -eq 0 ]
+          then
+              echo "No JavaScript files were found to check."
+              exit 1
+          fi
+          "${tools}/node_modules/.bin/eslint" --config .github/lint/eslint.config.mjs "${files[@]}"
+
+  css-lint:
+    name: CSS lint (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Stylelint
+        env:
+          STYLELINT_VERSION: "16.12.0"
+          STYLELINT_CONFIG_VERSION: "14.0.1"
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund \
+            "stylelint@${STYLELINT_VERSION}" "stylelint-config-recommended@${STYLELINT_CONFIG_VERSION}"
+          mapfile -t files < <(git ls-files 'web/*.css' | grep -vE '_libraries/|/vendor/|\.min\.css$')
+          if [ "${#files[@]}" -eq 0 ]
+          then
+              echo "No CSS files were found to check."
+              exit 1
+          fi
+          "${tools}/node_modules/.bin/stylelint" --config .github/lint/stylelintrc.json \
+            --config-basedir "${tools}/node_modules" "${files[@]}"
+
+  # The W3C Nu checker (the same one validator.w3.org uses) on the plain .html
+  # files, and its CSS mode on the project's own CSS files. The pages PHP builds
+  # are NOT checked here: that is "Rendered pages" in quality.yml. The checker is
+  # a Java program; this uses the Java that GitHub's ubuntu-latest image already
+  # has (no setup-java action is pinned anywhere in this repository, so none is
+  # added). Only errors are reported (--errors-only). The few messages about
+  # valid modern CSS that the checker does not know yet are listed, each with
+  # its reason, in .github/lint/vnu-filter.txt (B03.2).
+  html-validity:
+    name: HTML and CSS validity (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Nu checker
+        env:
+          VNU_JAR_VERSION: "26.12.12"
+        run: |
+          set -uo pipefail
+          tools="${RUNNER_TEMP}/lint-tools"
+          npm install --prefix "${tools}" --no-save --ignore-scripts --no-audit --no-fund "vnu-jar@${VNU_JAR_VERSION}"
+          vnu="${tools}/node_modules/vnu-jar/build/dist/vnu.jar"
+          mapfile -t html_files < <(git ls-files 'web/*.html' | grep -vE '_libraries/|/vendor/')
+          mapfile -t css_files < <(git ls-files 'web/*.css' | grep -vE '_libraries/|/vendor/|\.min\.css$')
+          if [ "${#html_files[@]}" -eq 0 ] || [ "${#css_files[@]}" -eq 0 ]
+          then
+              echo "No HTML or no CSS files were found to check."
+              exit 1
+          fi
+          failed=0
+          java -jar "${vnu}" --errors-only --filterfile .github/lint/vnu-filter.txt "${html_files[@]}" || failed=1
+          java -jar "${vnu}" --css --errors-only --filterfile .github/lint/vnu-filter.txt "${css_files[@]}" || failed=1
+          exit "${failed}"
+
+  # Two checks on the copied libraries (B14), both offline. Each is tried on a
+  # developer's machine, not yet on GitHub, so they warn only (as D-117 sets
+  # for any new check) until their first clean run there.
+  #
+  # Licences: every entry in .github/lint/copied-libraries.json has a licence;
+  # one that is not on the approved list has an owner decision number; and
+  # THIRD-PARTY-NOTICES.md names every entry with its version.
+  third-party-notices:
+    name: Third-party notices and licences (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Licences are recorded and named in THIRD-PARTY-NOTICES.md
+        run: php scripts/ci-check-libraries.php licences
+
+  # CDN links: a library the pages load from jsDelivr or cdnjs must be an entry
+  # in the same list, with the same version.
+  library-cdn-links:
+    name: Libraries loaded from a CDN are listed (warning only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      - name: Every CDN link matches a listed library
+        run: php scripts/ci-check-libraries.php cdn

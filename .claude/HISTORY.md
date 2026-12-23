@@ -2,7 +2,175 @@
 
 > Chronological log of significant Claude-assisted work, newest first. Portable
 > (repo-tracked) so the project's working history is available on every machine.
-> Companion to [.claude/memory/MEMORY.md](memory/MEMORY.md). Last updated **2026-07-19**.
+> Companion to [.claude/memory/MEMORY.md](memory/MEMORY.md) and the live handoff
+> [.github/HANDOFF.md](../.github/HANDOFF.md). Last updated **2026-11-23**.
+
+---
+
+## 2026-11-18 → 2026-11-23 — PHP 8.6 readiness
+
+Branch: **`feat/2026-09-21-linkspage-and-sweep`** (all pushed). Live detail:
+[.github/HANDOFF.md](../.github/HANDOFF.md), section "PHP 8.6 readiness (#308)".
+
+- **The owner asked (2026-11-18, issue #308) for the code to be ready for PHP 8.6**, due on
+  2026-11-19, with every document brought up to date. The same day they set a standing rule: three
+  tiers of work, each with its own model and effort level (gather facts, analyse and plan, build;
+  `470d75d`).
+- **What was found.** The 88 test failures first seen on PHP 8.6 were not the code: the stock PHP
+  images lack the `mysqli` extension (and the 8.6 release-candidate image lacks `mbstring`), so a
+  test image was added. The deprecated `mysqli ping()` was a real bug: with strict database errors
+  on, a dropped connection threw an error instead of reconnecting, so a dropped connection during a
+  request was fatal. PHPStan was red on the first pull request waiting to happen (CI had not run on
+  the branch since 2026-10-19).
+- **PHP 8.6.0 was released on 2026-11-19** and everything passes on it: 1069 unit and 241 database
+  tests on each of PHP 8.4.27, 8.5.12 and 8.6.0. CI counts 8.6.0 now; its 8.6 checks run in our own
+  Docker image because the pinned `setup-php` still lists 8.6 as a nightly build.
+- **The commits (oldest first):** `38b6361` strict lint, test image, deprecations fail tests;
+  `1ee688a` local runner on three versions; `beeb815` the ping replacement and the installer's
+  warning; `1491d2e` CI and deploy on 8.4, 8.5 and 8.6; `93c5756` backtraces for fatal errors;
+  `93dc9b8` 8.6.0 counted; `b5d67f2` letters and spaces no longer deleted from links (#309);
+  `1fb3d9b`, `38d2e2a`, `38d315e` the stricter link check at create and edit, on LinksPage
+  addresses, and when a link is followed (off by default); and `84f3795`, `#[\NoDiscard]` on
+  nine security checks.
+- **The owner's decisions:** the allowed letters (Vietnamese, the extra Cyrillic letters, 々 and the
+  Turkish dotless i accepted; ĸ refused; the Japanese dash and slash look-alikes refused next to
+  Latin letters); the follow-time check is a setting that is off; the version-gated-file method for
+  newer syntax is written down but not built.
+- **How the work was done:** by separate agents, each piece reviewed by a fresh Claude Opus agent
+  (Codex is not installed in the cloud session), so every commit still owes a Codex catch-up review.
+- **Filed:** #309 (letters, fixed), #310 (upgrade PHPStan, since 2.2.4 stops at PHP 8.5.99), #311
+  (a session warning in the database tests; the data export's file write is not checked), #312 (the
+  uncaught-exception log can hold argument values; long titles fail to save), #313 (a test gap for
+  the direct-access guard).
+
+---
+
+## 2026-10-05 → 2026-11-02 — Site polish sweep, and the HTTP2Shell security review
+
+Branch: **`feat/2026-09-21-linkspage-and-sweep`** (all pushed). Live detail:
+[.github/HANDOFF.md](../.github/HANDOFF.md).
+
+- **The owner asked (2026-10-05) for a full check of the three sites** for anything that makes a site
+  look unfinished, and for a standing rule to keep checking. The findings became issues #277–#295:
+  #277–#288 were fixed, and #289–#295 are design questions for the owner.
+- **Fixed (one commit each):** the Shorten button and Create link page could not find their files
+  (#277, `399733f`); pages now run before the header, so titles, redirects and status codes work
+  (#278, `1a5b5e3`); "&" and apostrophes were saved escaped (#280, `4af86c5`); three security gaps
+  (#281, `ce1a616`); the dashboard had no styles or scripts of its own and broken menu links (#279,
+  `ff954db`); small leftovers, among them a missing /legal page (#284, `2fbbabd`); favicons,
+  canonical addresses, share images, robots.txt and sitemaps (#282, `2ab7857`); forms that gave no
+  sign of working and could be sent twice (#286, `fd4cb24`); service workers that stored signed-in
+  pages (#283, `fbdad7f`); contrast and focus rings that failed WCAG AA (#287, `e771fc1`); unused
+  jQuery, a 350 KB logo, developer notes in page source and fallbacks that could not work (#285,
+  `d826518`).
+- **The standing rule is rule 14 in `working-rules.md`** (#288, `21f30da`), with a unit test for
+  the parts a machine can check. The owner is to paste the machine-wide copy into
+  `~/.claude/CLAUDE.md`; its text is on the #288 issue.
+- **CVE-2026-111497 ("HTTP2Shell", a bug in Google's Brotli decoder):** the owner asked for a review
+  on 2026-11-02 (#302, `13684ad`). The application does not decode Brotli, so it is not exposed. CI
+  moved to Node 24, and a test now fails if anything starts decoding it. Questions for Dreamhost and
+  Cloudflare are with the owner.
+- **The work paused on 2026-10-05 when the usage limit was reached, and resumed on 2026-11-02.** In
+  the resumed cloud container host names do not resolve, so two tests that look up `example.com` and
+  `en.wikipedia.org` fail there; that is the container, not the code (tests/README.md says how to work around it).
+- **Codex was not available in the cloud session**, so every piece was reviewed by a fresh Claude
+  Opus agent instead, round after round until clean. Each piece still owes a Codex catch-up review.
+- **A final browser re-check** of all three sites confirmed the fixes and found two more bugs, fixed
+  in #306 (`1d7520a`): Shorten without JavaScript had never worked in a browser (every browser's
+  form submit names `application/xml`, so the endpoint answered in XML), and the dashboard's
+  breach-response page refused non-admins on a bare page.
+- Follow-up issues found along the way: #303, #304, #305, #307.
+
+## 2026-09-25 — CX-01 and SX-198 built; Codex's allowance turns out to be shared
+
+Branch: **`feat/2026-09-21-linkspage-and-sweep`** (all pushed). Live detail:
+[.github/HANDOFF.md](../.github/HANDOFF.md).
+
+- **CX-01 (#218, `79d6e11`):** every error message LinksPage's save code returns now goes through the
+  translation system, with the English in a new seed (065). **SX-198 (#198, `64b3ca5`):** all 54
+  "do not open this file directly" guards compare real file paths, so the scheduled-jobs endpoint,
+  which shares its file name with a library, is no longer redirected away before it runs.
+- **Codex was out of credit at 00:03** although no Go2My.Link session had used it since its reset:
+  the allowance is shared with the owner's other projects. The catch-up review was scheduled for
+  04:40, and a lock file kept the item reviewers off Codex meanwhile, so both items were reviewed
+  only by a fresh Claude Opus agent. Both still need the Codex catch-up.
+- **CX-01 took eight review rounds** although its code was right from the first: each fix
+  lengthened the comments and the next round found a new false statement in them. The build
+  workflow now tells builders to keep comments short enough to be certainly true, and never to
+  write review-round history into code (`5740c07`).
+- **The test script had been leaving a whole test database behind on every run** (a MySQL data
+  volume that `docker rm -f` without `-v` does not remove). Seven were found and removed; the script
+  now removes them itself (`5740c07`).
+- Also fixed in the build workflow (`9669b25`): the reviewer now names Codex's model, and the
+  finaliser writes to the handoff's Finished table.
+
+## 2026-09-22 — Handoff moved to `.github/HANDOFF.md`
+
+Owner decision 17 (#243): the project's one handoff moves from `.claude/HANDOFF.md` to
+`.github/HANDOFF.md`, as it is in the sister project MeedyaDL. Moved with `git mv` so its history
+follows; references to it in this repository (`CLAUDE.md`, `AGENTS.md`, `.claude/README.md`,
+`.claude/memory/*.md`, this file's own header link to the handoff, `scripts/sync-ai-context.sh`,
+`PRE_LAUNCH_CHECKLIST.md`, `PROJECT_STATUS.md`, `SECURITY.md`, and two code comments) were updated in
+the same commit — **except** `.gitignore` and `.dev-team/config.yml`, which still name the old
+`.claude/HANDOFF.md` path on purpose; issue `#249` (a later, separate piece of work that also moves the
+plugin's own files, decision 19) updates both. The same commit also wrote decisions 16, 18 and 19 into
+`.claude/memory/working-rules.md`. Past entries below that mention the handoff's earlier location keep
+the wording they were written with — they describe what was true at the time, not what is true now —
+but the one Markdown link inside the 2026-09-21 entry below was re-pointed to `../.github/HANDOFF.md`
+so it still opens the right file; only that link's address changed, not what the entry says.
+
+## 2026-09-23 — Build programme under way; rules moved to Opus for planning; Codex unblocked
+
+Branch: **`feat/2026-09-21-linkspage-and-sweep`** (all pushed; `76ad243` is the tip). Continues the
+2026-09-21 session below. Live detail: [.github/HANDOFF.md](../.github/HANDOFF.md).
+
+- **Six more pieces landed:** avatars and icons display with `http://` refused on save (#221, #273,
+  `5340025`); form values no longer double-escaped (#220, `0255229`); **the handoff moved to
+  `.github/HANDOFF.md`** with owner decisions 16–19 written into the rules (#248, `8302613`); the
+  dev-team plugin's files moved to `docs/dev-team/` with a real security policy at
+  `.github/SECURITY.md` (#249, `b4d6b52`); sample names replace the owner's real name and email in
+  tracked files, with a history-rewrite plan written but not run (#242, `76ad243`).
+- **Codex was not out of credit after all.** It refuses on this machine unless the model is named
+  (`-c model="gpt-6-astra"`); the earlier "unavailable" records were partly this. Its one full
+  catch-up review found untranslated LinksPage error messages (now CX-01), and its review of the
+  history-rewrite plan found two faults four Claude rounds had missed — one would have turned
+  "balanced" into a corrupted word in every commit of a rewritten history.
+- **Rules changed by the owner:** deep analysis and planning now use **Opus**, one agent at a time,
+  not Fable first. Recorded in the project rules, `CLAUDE.md`, `AGENTS.md` and the machine-wide file.
+- **Two safety locks added** after a Haiku builder made seven unreviewed commits: local git hooks
+  refuse any commit or push unless the finaliser allows it for that one command. Haiku is no longer
+  used as a builder here.
+- **The build machinery is now in the repository** (`.claude/programme/`): the plan, its schema, a
+  unit test that checks the plan against the schema, the build workflow and the test script — so a
+  fresh session can carry on without this one's memory.
+
+---
+
+## 2026-09-21 — Issue sweep, LinksPage programme, standing rules in the repo, handoff moved
+
+Branch: **`feat/2026-09-21-linkspage-and-sweep`** (cut from `alpha` at `cd59feb`, pushed; one pull
+request to `alpha` later). Live detail is in [HANDOFF.md](../.github/HANDOFF.md); this is the summary.
+
+- **Repository re-aligned** with GitHub; the merged 2026-09-07 branch deleted locally (safe delete).
+- **Analysis workflow** (9 agents: 2 web researchers on Linktree, Beacons, the influenceflow.io 2026
+  guide and ~20 other link-in-bio services; an Opus LinksPage inventory; 4 Opus issue checkers over
+  all 169 issues; then 2 **Fable** planners one after the other).
+- **Issue sweep posted:** 65 actions; #199 closed; #147 and #114 reopened; 11 new issues #204–#214;
+  86 issues added to project board #4 (everything from #135 on had been left off).
+- **LinksPage programme filed:** umbrella #215 (tier matrix, binding gating design) + 26 feature
+  issues #216–#241. Headline finding: several shipped LinksPage features never worked (social links
+  fail to save, font saved as "0", images blocked by the page's own security policy, age gate loops
+  in production because of the session cookie domain), there are no click statistics at all, and
+  the pricing engine's on/off switch can never switch on (string-vs-boolean comparison).
+- **Standing working rules written into the repo** (`.claude/memory/working-rules.md`, #202), Codex
+  context added (root `AGENTS.md`, `.OpenAI/` generated copy + sync script + GitHub check),
+  `.dev-team/config.yml` added. Reviewed over **9 rounds** by fresh Opus agents because Codex was out
+  of credit — needs the Codex catch-up review. The reviews found that the dev-team plugin overwrites
+  and commits a root `HANDOFF.md`, so **the handoff moved to `.claude/HANDOFF.md`** (as the owner had
+  asked) and the root file is now ignored; the plugin is limited to analysis and review here.
+- Found and filed: no automated check against `.php` in web addresses (#203); the owner's real name
+  in six tracked files (#242). PHP 8.5 turns out to be installed on the owner's Mac; tests still run
+  on PHP 8.4 in Docker to match CI.
 
 ---
 

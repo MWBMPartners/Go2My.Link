@@ -21,6 +21,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.invite_title');
 } else {
@@ -32,40 +33,85 @@ if (function_exists('__')) {
     $pageDesc = 'Send an invitation to join your organisation.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
+// Refuse anyone outside an organisation or without the right to manage it.
 if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 {
-    echo '<div class="container py-5"><div class="alert alert-danger">';
-    echo '<i class="fas fa-lock" aria-hidden="true"></i> ';
-    echo 'You do not have permission to invite members.';
-    echo '</div></div>';
+    if (function_exists('__')) {
+        $deniedMessage = __('org.invite_error_forbidden');
+    } else {
+        $deniedMessage = 'You do not have permission to invite members.';
+    }
+    g2ml_renderOrgAccessDenied($orgHandle, $deniedMessage);
     return;
 }
 
+// Load the organisation, whose name is shown on the page.
 $org = getOrganisation($orgHandle);
 
-$formSuccess = false;
+// Work out whether the invitation was already sent, and start with no error.
+$formSuccess = !empty($GLOBALS['_g2ml_saved']['sent']);
 $formError   = '';
 
 // ============================================================================
 // Handle form submission
 // ============================================================================
 
+// The form's fields that may be put back after a refusal (D-094).
+$refillFields = ['invite_email', 'invite_role'];
+
+// A visit after signing in again: what was typed when the sign-in ran out is
+// put back, once, for the same account (form_refill.php, D-094). Nothing is
+// saved: the person checks it and sends the form again.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$formSuccess && g2ml_formRefillPosted($refillFields))
+{
+    $formError = g2ml_formRefillNotice(); // Says what happened.
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken = $_POST['_csrf_token'] ?? '';
+    // The security token sent with the form, or an empty one when none was sent.
+    $csrfToken = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked just below.
+    }
 
     if (!g2ml_validateCSRFToken($csrfToken, 'invite_member_form'))
     {
-        $formError = 'Session expired. Please try again.';
+        // Put back what passes the checks in form_refill.php (D-094); the
+        // rest of what was posted is removed, so nothing from another website
+        // is shown.
+        if (g2ml_formRefillPosted($refillFields))
+        {
+            $formError = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $formError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
-        $email = strtolower(trim(g2ml_sanitiseInput($_POST['invite_email'] ?? '')));
-        $role  = $_POST['invite_role'] ?? 'User';
+        // The email address as sent, or an empty one when it was not sent.
+        $postedEmail = '';
+        if (isset($_POST['invite_email']))
+        {
+            $postedEmail = $_POST['invite_email']; // Cleaned and lower-cased just below.
+        }
+        $email = strtolower(trim(g2ml_sanitiseInput($postedEmail)));
 
+        // The role asked for, or an ordinary user when none was sent.
+        $role  = 'User';
+        if (isset($_POST['invite_role']))
+        {
+            $role = $_POST['invite_role']; // The role sent with the form.
+        }
+
+        // Ask for an email address; otherwise try to send the invitation.
         if ($email === '')
         {
             $formError = 'Email address is required.';
@@ -74,9 +120,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         {
             $result = inviteMember($orgHandle, $email, $role);
 
+            // On success remember it for the redirect; otherwise show the reason it gave.
             if ($result['success'])
             {
                 $formSuccess = true;
+                $GLOBALS['_g2ml_after_save'] = ['sent' => true];
             }
             else
             {
@@ -104,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             Invite Member
         </h1>
 
-        <?php if ($formSuccess) { ?>
+        <?php if ($formSuccess) { // Show the success card once the invitation is sent. ?>
         <!-- Success -->
         <div class="card shadow-sm border-success">
             <div class="card-body text-center py-5">
@@ -125,17 +173,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             </div>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // Otherwise show the form. ?>
         <!-- Form -->
         <div class="card shadow-sm">
             <div class="card-body">
 
                 <p class="text-body-secondary mb-4">
-                    Send an invitation to join <strong><?php echo g2ml_sanitiseOutput($org['orgName']); ?></strong>.
+                    Send an invitation to join <strong><?php echo g2ml_sanitiseOutput($org['orgName']); // The organisation's name. ?></strong>.
                     The invitee will receive an email with a link to accept.
                 </p>
 
-                <?php if ($formError !== '') { ?>
+                <?php if ($formError !== '') { // Show the error message when there is one. ?>
                 <div class="alert alert-danger" role="alert">
                     <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
                     <?php echo g2ml_sanitiseOutput($formError); ?>
@@ -143,9 +191,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 <?php } ?>
 
                 <form action="/org/members/invite" method="POST" novalidate>
-                    <?php echo g2ml_csrfField('invite_member_form'); ?>
+                    <?php echo g2ml_csrfField('invite_member_form'); // The hidden security token for this form. ?>
 
                     <?php
+                    // The email address box.
                     echo formField([
                         'id'           => 'invite-email',
                         'name'         => 'invite_email',
@@ -153,7 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                         'type'         => 'email',
                         'required'     => true,
                         'autocomplete' => 'email',
-                        'value'        => g2ml_sanitiseOutput($_POST['invite_email'] ?? ''),
+                        'value'        => g2ml_postedText('invite_email'),
                         'helpText'     => 'The email address of the person you want to invite.',
                     ]);
                     ?>
@@ -161,10 +210,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     <div class="mb-3">
                         <label for="invite-role" class="form-label">Role</label>
                         <select class="form-select" id="invite-role" name="invite_role">
-                            <option value="User" <?php if ((($_POST['invite_role'] ?? 'User') === 'User')) { echo 'selected'; } ?>>
+                            <option value="User" <?php if ((!isset($_POST['invite_role']) || $_POST['invite_role'] === 'User')) { echo 'selected'; } // Selected unless another role was sent. ?>>
                                 User — Can create and manage their own short links
                             </option>
-                            <option value="Admin" <?php if ((($_POST['invite_role'] ?? '') === 'Admin')) { echo 'selected'; } ?>>
+                            <option value="Admin" <?php if ((isset($_POST['invite_role']) && $_POST['invite_role'] === 'Admin')) { echo 'selected'; } // Selected only when Admin was sent. ?>>
                                 Admin — Can manage organisation settings, members, and domains
                             </option>
                         </select>

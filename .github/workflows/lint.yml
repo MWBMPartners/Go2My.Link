@@ -7,17 +7,17 @@
 # cosmetic style/info/warning lint (SC2129 "group your redirects", SC2086
 # quoting info, …) never fails the build — only genuine breakage does.
 #
-# Runs only when workflow files change, so it costs no CI minutes on
-# ordinary code pushes.
+# Runs on every push and pull request (#341), so that it can be made a required
+# check: a check with a path filter never reports on other pull requests.
+#
+# actionlint 1.7.12 and ShellCheck come from the actionlint project's own Docker
+# image, named by its fixed fingerprint (digest), so what runs cannot change
+# underneath us. Dependabot does not update this line; change it by hand.
 name: Lint Workflows
 
 on:
   push:
-    paths:
-      - '.github/workflows/**'
   pull_request:
-    paths:
-      - '.github/workflows/**'
   workflow_dispatch:
 
 # Least-privilege: this job only reads the checked-out tree.
@@ -35,14 +35,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Install actionlint (pinned, checksum-verified by the official script)
-        run: |
-          bash <(curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash") 1.7.12
+        with:
+          persist-credentials: false
 
       - name: Lint workflow files
         env:
           # Suppress cosmetic shellcheck style/info/warning; fail only on
           # genuine errors (plus all of actionlint's own native checks).
           SHELLCHECK_OPTS: --severity=error
-        run: ./actionlint -color
+          # rhysd/actionlint 1.7.12
+          ACTIONLINT_IMAGE: "rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+        run: |
+          docker run --rm --network none -e SHELLCHECK_OPTS \
+            -v "${PWD}:/repo:ro" -w /repo "${ACTIONLINT_IMAGE}" -color

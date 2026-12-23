@@ -1,6 +1,6 @@
 <!--
 File: /BrandKit/BRAND_GUIDELINES.md
-Purpose: Practical usage rules for Go2My.link branding
+Purpose: Practical usage rules for Go2My.Link branding
 (C) 2025–present MWBM Partners Ltd (d/b/a MW Services)
 Version: 1.0
 -->

@@ -47,6 +47,7 @@ require_once dirname(__DIR__, 2) . '/web/G2My.Link/_functions/redirect_resolver.
 // No-op cases — MUST return the original string byte-for-byte.
 // ----------------------------------------------------------------------------
 
+// Test: appendUtmToDestination: an empty $linkUtm array is a no-op
 test('appendUtmToDestination: an empty $linkUtm array is a no-op', function (): void
 {
     $destination = 'https://example.com/path?existing=1';
@@ -54,6 +55,7 @@ test('appendUtmToDestination: an empty $linkUtm array is a no-op', function (): 
     assert_same($destination, $result, 'No configured UTM values must leave the destination byte-identical');
 });
 
+// Test: appendUtmToDestination: $linkUtm with only null/empty values is a no-op
 test('appendUtmToDestination: $linkUtm with only null/empty values is a no-op', function (): void
 {
     $destination = 'https://example.com/path';
@@ -68,6 +70,7 @@ test('appendUtmToDestination: $linkUtm with only null/empty values is a no-op', 
     assert_same($destination, $result, 'All-empty configured values must leave the destination byte-identical');
 });
 
+// Test: appendUtmToDestination: an unparseable destination is returned unchanged
 test('appendUtmToDestination: an unparseable destination is returned unchanged', function (): void
 {
     $destination = 'not a url at all';
@@ -76,6 +79,7 @@ test('appendUtmToDestination: an unparseable destination is returned unchanged',
     assert_same($destination, $result, 'An unparseable destination must never be corrupted — return it untouched');
 });
 
+// Test: appendUtmToDestination: a destination missing a host (e.g. a bare path) is returned unchanged
 test('appendUtmToDestination: a destination missing a host (e.g. a bare path) is returned unchanged', function (): void
 {
     $destination = '/relative/path?x=1';
@@ -84,6 +88,7 @@ test('appendUtmToDestination: a destination missing a host (e.g. a bare path) is
     assert_same($destination, $result, 'A destination with no host must never be corrupted — return it untouched');
 });
 
+// Test: appendUtmToDestination: a non-string linkUtm value is ignored, not coerced
 test('appendUtmToDestination: a non-string linkUtm value is ignored, not coerced', function (): void
 {
     $destination = 'https://example.com/path';
@@ -96,6 +101,7 @@ test('appendUtmToDestination: a non-string linkUtm value is ignored, not coerced
 // Appending onto a destination with no existing query string.
 // ----------------------------------------------------------------------------
 
+// Test: appendUtmToDestination: appends a single utm_source onto a destination with no query string
 test('appendUtmToDestination: appends a single utm_source onto a destination with no query string', function (): void
 {
     $destination = 'https://example.com/landing';
@@ -104,6 +110,7 @@ test('appendUtmToDestination: appends a single utm_source onto a destination wit
     assert_same('https://example.com/landing?utm_source=twitter', $result, 'A bare destination gets a fresh query string appended');
 });
 
+// Test: appendUtmToDestination: appends all five configured utm fields
 test('appendUtmToDestination: appends all five configured utm fields', function (): void
 {
     $destination = 'https://example.com/landing';
@@ -126,6 +133,7 @@ test('appendUtmToDestination: appends all five configured utm fields', function 
 // Override semantics — the link's configured value wins.
 // ----------------------------------------------------------------------------
 
+// Test: appendUtmToDestination: the configured utm_source overrides a same-named param already on the destination
 test('appendUtmToDestination: the configured utm_source overrides a same-named param already on the destination', function (): void
 {
     $destination = 'https://example.com/landing?utm_source=direct';
@@ -134,6 +142,7 @@ test('appendUtmToDestination: the configured utm_source overrides a same-named p
     assert_same('https://example.com/landing?utm_source=twitter', $result, 'The link owner configured value must win over an existing destination param');
 });
 
+// Test: appendUtmToDestination: unrelated existing query params are preserved alongside the appended UTM values
 test('appendUtmToDestination: unrelated existing query params are preserved alongside the appended UTM values', function (): void
 {
     $destination = 'https://example.com/landing?ref=partner&existing=1';
@@ -146,6 +155,7 @@ test('appendUtmToDestination: unrelated existing query params are preserved alon
 // Preservation of the rest of the URL: scheme, auth, host, port, path, fragment.
 // ----------------------------------------------------------------------------
 
+// Test: appendUtmToDestination: preserves scheme, host, port, path and fragment exactly
 test('appendUtmToDestination: preserves scheme, host, port, path and fragment exactly', function (): void
 {
     $destination = 'https://example.com:8443/deep/path/segment#section-2';
@@ -158,6 +168,7 @@ test('appendUtmToDestination: preserves scheme, host, port, path and fragment ex
     );
 });
 
+// Test: appendUtmToDestination: preserves userinfo (user:pass@) in the destination
 test('appendUtmToDestination: preserves userinfo (user:pass@) in the destination', function (): void
 {
     $destination = 'https://user:pass@example.com/secure';
@@ -166,6 +177,7 @@ test('appendUtmToDestination: preserves userinfo (user:pass@) in the destination
     assert_same('https://user:pass@example.com/secure?utm_source=email', $result, 'Userinfo must survive the rebuild');
 });
 
+// Test: appendUtmToDestination: http (not just https) destinations are handled identically
 test('appendUtmToDestination: http (not just https) destinations are handled identically', function (): void
 {
     $destination = 'http://example.com/path';
@@ -178,22 +190,26 @@ test('appendUtmToDestination: http (not just https) destinations are handled ide
 // Encoding / header-injection safety.
 // ----------------------------------------------------------------------------
 
+// Test: appendUtmToDestination: a stored value containing CR/LF is percent-encoded, never emitted raw
 test('appendUtmToDestination: a stored value containing CR/LF is percent-encoded, never emitted raw', function (): void
 {
     $destination  = 'https://example.com/path';
     $maliciousUtm = ['utmCampaign' => "line1\r\nSet-Cookie: pwned=1"];
     $result       = g2ml_appendUtmToDestination($destination, $maliciousUtm);
 
+    // The rebuilt URL must hold no raw line break and must keep the value only in its percent-encoded form.
     assert_false(str_contains($result, "\r"), 'A raw carriage return must never appear in the rebuilt URL');
     assert_false(str_contains($result, "\n"), 'A raw line feed must never appear in the rebuilt URL');
     assert_contains('utm_campaign=line1%0D%0ASet-Cookie%3A%20pwned%3D1', $result, 'The value must be present ONLY in its percent-encoded form (RFC3986 — space encodes as %20)');
 });
 
+// Test: appendUtmToDestination: a stored value containing an ampersand cannot inject an extra query parameter
 test('appendUtmToDestination: a stored value containing an ampersand cannot inject an extra query parameter', function (): void
 {
     $destination  = 'https://example.com/path';
     $maliciousUtm = ['utmSource' => 'twitter&admin=1'];
     $result       = g2ml_appendUtmToDestination($destination, $maliciousUtm);
 
+    // An & inside a value must be percent-encoded and not read as a new parameter.
     assert_same('https://example.com/path?utm_source=twitter%26admin%3D1', $result, 'An embedded & must be percent-encoded, not treated as a parameter separator');
 });

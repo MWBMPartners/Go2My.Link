@@ -1,6 +1,6 @@
 <!--
 File: /BrandKit/docs/FONT_INFO.md
-Purpose: Font notes for Go2My.link logo
+Purpose: Font notes for Go2My.Link logo
 (C) 2025–present MWBM Partners Ltd (d/b/a MW Services)
 Version: 1.0
 -->

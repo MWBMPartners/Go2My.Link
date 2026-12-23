@@ -22,6 +22,10 @@
  * ============================================================================
  */
 
+// Kept out of search results (#282).
+$pageRobots = 'noindex, nofollow';
+
+// The page title and description for the browser: the translated words, or built-in English when the translation function is not loaded.
 if (function_exists('__')) {
     $pageTitle = __('error.404_title');
 } else {
@@ -33,6 +37,7 @@ if (function_exists('__')) {
     $pageDesc = 'The page you are looking for could not be found.';
 }
 
+// Tell the browser and search engines that this page is an error: status 404.
 http_response_code(404);
 ?>
 
@@ -44,7 +49,7 @@ http_response_code(404);
             </div>
             <h1 id="error-heading" class="display-4 fw-bold mb-3">404</h1>
             <h2 class="h4 mb-3">
-                <?php if (function_exists('__')) { echo __('error.404_heading'); } else { echo 'Page Not Found'; } ?>
+                <?php if (function_exists('__')) { echo __('error.404_heading'); } else { echo 'Page Not Found'; } // The page heading: translated, or built-in English when translation is not loaded. ?>
             </h2>
             <p class="text-body-secondary mb-4">
                 <?php if (function_exists('__')) { echo __('error.404_message'); } else { echo 'The page you are looking for could not be found. It may have been moved or deleted.'; } ?>
@@ -54,7 +59,7 @@ http_response_code(404);
                     <i class="fas fa-home" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('error.go_home'); } else { echo 'Go Home'; } ?>
                 </a>
-                <a href="/contact" class="btn btn-outline-secondary">
+                <a href="<?php echo g2ml_mainSiteURL('/contact'); ?>" class="btn btn-outline-secondary">
                     <i class="fas fa-envelope" aria-hidden="true"></i>
                     <?php if (function_exists('__')) { echo __('error.contact_us'); } else { echo 'Contact Us'; } ?>
                 </a>

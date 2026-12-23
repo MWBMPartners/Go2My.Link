@@ -10,8 +10,8 @@ Go2My.Link uses a database-backed internationalisation (i18n) system with PHP tr
 - **Base language:** English (UK) — `en-GB`
 - **Translation storage:** `tblTranslations` (MySQL)
 - **Language registry:** `tblLanguages` (MySQL)
-- **Core functions:** `web/_functions/i18n.php` (12 functions)
-- **Total translation keys:** ~1,075
+- **Core functions:** `web/_functions/i18n.php` (14 functions)
+- **Total translation keys:** over 3,000 (about 3,100)
 
 ## 🏗️ Architecture
 
@@ -25,8 +25,8 @@ echo __('nav.login');
 // Output: "Log In"
 
 // With placeholder replacement
-echo __('welcome', ['name' => 'Lance']);
-// Output: "Welcome, Lance!"
+echo __('welcome', ['name' => 'Jane']);
+// Output: "Welcome, Jane!"
 
 // HTML-safe output (escapes special characters)
 echo _e('button.delete');
@@ -110,7 +110,7 @@ translationValue: Welcome back, {name}!
 
 ```php
 echo __('welcome', ['name' => $user['firstName']]);
-// Output: "Welcome back, Lance!"
+// Output: "Welcome back, Jane!"
 ```
 
 ### 🔢 Pluralisation
@@ -147,7 +147,7 @@ INSERT INTO tblTranslations (localeCode, translationKey, translationValue, conte
 VALUES
     ('es', 'nav.home', 'Inicio', 'Main navigation', 0),
     ('es', 'nav.about', 'Acerca de', 'Main navigation', 0),
-    -- ... all ~1,075 keys
+    -- ... and the rest of the keys
 ```
 
 ### Step 3: Update completion percentage
@@ -216,7 +216,7 @@ For right-to-left languages (Arabic, Hebrew, etc.):
 | 🔧 i18n Functions | `web/_functions/i18n.php` |
 | 🗄️ Schema | `web/_sql/schema/035_translations.sql` |
 | 🌱 Language Seeds | `web/_sql/seeds/005_languages.sql` |
-| 🌱 Translation Seeds (en-GB) | `web/_sql/seeds/010_phase6_translations.sql` |
+| 🌱 Translation Seeds (en-GB) | spread over many files in `web/_sql/seeds/` (for example `010_phase6_translations.sql` and `022_help_translations.sql`); the latest file that sets a key wins |
 | 🌐 Language Switcher | `web/_includes/language_switcher.php` |
 | 🔄 Google Translate Widget | `web/_includes/translate_widget.php` |
 | 🚀 Page Initialisation | `web/_includes/page_init.php` |

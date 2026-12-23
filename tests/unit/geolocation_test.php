@@ -56,11 +56,13 @@ require_once dirname(__DIR__, 2) . '/web/_functions/geolocation.php';
 // 🔒 Fail-closed when the settings layer is unavailable
 // ============================================================================
 
+// Test: geolocationEnabled: returns false when the settings layer is unavailable (fails closed)
 test('geolocationEnabled: returns false when the settings layer is unavailable (fails closed)', function (): void
 {
     assert_false(g2ml_geolocationEnabled(), 'Without getSetting(), geolocation must default to disabled');
 });
 
+// Test: geolocationAvailable: returns false when the settings layer is unavailable (fails closed)
 test('geolocationAvailable: returns false when the settings layer is unavailable (fails closed)', function (): void
 {
     assert_false(g2ml_geolocationAvailable(), 'Without getSetting(), geolocation must never be considered available');
@@ -70,46 +72,56 @@ test('geolocationAvailable: returns false when the settings layer is unavailable
 // 🌍 g2ml_geolocateIP() — basic input handling (no override needed)
 // ============================================================================
 
+// Test: geolocateIP: an empty IP string returns all-null immediately
 test('geolocateIP: an empty IP string returns all-null immediately', function (): void
 {
     $result = g2ml_geolocateIP('');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 });
 
+// Test: geolocateIP: a malformed (non-IP) string returns all-null
 test('geolocateIP: a malformed (non-IP) string returns all-null', function (): void
 {
     $result = g2ml_geolocateIP('not-an-ip-address');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 });
 
+// Test: geolocateIP: IPv4 loopback (127.0.0.1) returns all-null — private/reserved, no lookup attempted
 test('geolocateIP: IPv4 loopback (127.0.0.1) returns all-null — private/reserved, no lookup attempted', function (): void
 {
     $result = g2ml_geolocateIP('127.0.0.1');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 });
 
+// Test: geolocateIP: RFC1918 private (10.0.0.5) returns all-null — private/reserved, no lookup attempted
 test('geolocateIP: RFC1918 private (10.0.0.5) returns all-null — private/reserved, no lookup attempted', function (): void
 {
     $result = g2ml_geolocateIP('10.0.0.5');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 });
 
+// Test: geolocateIP: IPv6 loopback (::1) returns all-null — private/reserved, no lookup attempted
 test('geolocateIP: IPv6 loopback (::1) returns all-null — private/reserved, no lookup attempted', function (): void
 {
     $result = g2ml_geolocateIP('::1');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
@@ -128,13 +140,16 @@ test('geolocateIP: IPv6 loopback (::1) returns all-null — private/reserved, no
 // ever reached the "no database" code path it is meant to exercise.
 // ============================================================================
 
+// Test: geolocateIP: with no override and no real database present, a public IP resolves to all-null without throwing
 test('geolocateIP: with no override and no real database present, a public IP resolves to all-null without throwing', function (): void
 {
     unset($GLOBALS['g2ml_geoip_reader_override']);
     unset($GLOBALS['_g2ml_geoip_reader_cache']);
 
+    // Look up the address.
     $result = g2ml_geolocateIP('8.8.8.8');
 
+    // Check these results, the first being: No database is present in this sandbox, so countryCode must stay null
     assert_same(null, $result['countryCode'], 'No database is present in this sandbox, so countryCode must stay null');
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
@@ -144,6 +159,7 @@ test('geolocateIP: with no override and no real database present, a public IP re
 // 🧵 $GLOBALS['g2ml_geoip_reader_override'] seam
 // ============================================================================
 
+// Test: geolocateIP: override returning a full record extracts countryCode/regionCode/cityName
 test('geolocateIP: override returning a full record extracts countryCode/regionCode/cityName', function (): void
 {
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip): ?array
@@ -162,15 +178,19 @@ test('geolocateIP: override returning a full record extracts countryCode/regionC
         return null;
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('8.8.4.4');
 
+    // Check the results.
     assert_same('US', $result['countryCode']);
     assert_same('CA', $result['regionCode']);
     assert_same('Mountain View', $result['cityName']);
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });
 
+// Test: geolocateIP: override returning a Country-tier record (no subdivisions/city) leaves regionCode/cityName null
 test('geolocateIP: override returning a Country-tier record (no subdivisions/city) leaves regionCode/cityName null', function (): void
 {
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip): ?array
@@ -180,15 +200,19 @@ test('geolocateIP: override returning a Country-tier record (no subdivisions/cit
         ];
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('1.1.1.1');
 
+    // Check these results, the first being: GeoLite2-Country-tier data only ever provides countryCode
     assert_same('GB', $result['countryCode'], 'GeoLite2-Country-tier data only ever provides countryCode');
     assert_same(null, $result['regionCode'], 'No subdivisions in a Country-tier record');
     assert_same(null, $result['cityName'], 'No city in a Country-tier record');
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });
 
+// Test: geolocateIP: override returning null (unknown IP within the database) resolves to all-null
 test('geolocateIP: override returning null (unknown IP within the database) resolves to all-null', function (): void
 {
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip): ?array
@@ -196,19 +220,24 @@ test('geolocateIP: override returning null (unknown IP within the database) reso
         return null;
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('9.9.9.9');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });
 
+// Test: geolocateIP: a private/reserved IP resolves to all-null WITHOUT ever consulting the override
 test('geolocateIP: a private/reserved IP resolves to all-null WITHOUT ever consulting the override', function (): void
 {
     $overrideWasCalled = false;
 
+    // Install an override that records that it was called.
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip) use (&$overrideWasCalled): ?array
     {
         $overrideWasCalled = true;
@@ -216,14 +245,18 @@ test('geolocateIP: a private/reserved IP resolves to all-null WITHOUT ever consu
         return ['country' => ['iso_code' => 'US']];
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('192.168.1.50');
 
+    // Check these results, the first being: A private/reserved IP must short-circuit BEFORE the override is ever consulted
     assert_false($overrideWasCalled, 'A private/reserved IP must short-circuit BEFORE the override is ever consulted');
     assert_same(null, $result['countryCode']);
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });
 
+// Test: geolocateIP: an override that throws is caught and resolves to all-null (never escapes)
 test('geolocateIP: an override that throws is caught and resolves to all-null (never escapes)', function (): void
 {
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip): ?array
@@ -231,15 +264,19 @@ test('geolocateIP: an override that throws is caught and resolves to all-null (n
         throw new RuntimeException('simulated decoder failure');
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('208.67.222.222');
 
+    // Check these results, the first being: An exception from the reader must degrade to null, never escape
     assert_same(null, $result['countryCode'], 'An exception from the reader must degrade to null, never escape');
     assert_same(null, $result['regionCode']);
     assert_same(null, $result['cityName']);
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });
 
+// Test: geolocateIP: an override returning a non-array value is treated as "not found"
 test('geolocateIP: an override returning a non-array value is treated as "not found"', function (): void
 {
     $GLOBALS['g2ml_geoip_reader_override'] = function (string $ip)
@@ -247,9 +284,12 @@ test('geolocateIP: an override returning a non-array value is treated as "not fo
         return 'not-an-array';
     };
 
+    // Look up the address.
     $result = g2ml_geolocateIP('208.67.220.220');
 
+    // Check the results.
     assert_same(null, $result['countryCode']);
 
+    // Take the override away again, so other tests are not affected.
     unset($GLOBALS['g2ml_geoip_reader_override']);
 });

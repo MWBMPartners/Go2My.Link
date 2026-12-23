@@ -40,16 +40,19 @@ require_once dirname(__DIR__, 2) . '/web/_functions/api_ratelimit.php';
 // ✂️ g2ml_apiBoundLogValue — length capping
 // ============================================================================
 
+// Test: boundLogValue: null passes straight through as null
 test('boundLogValue: null passes straight through as null', function (): void
 {
     assert_same(null, g2ml_apiBoundLogValue(null, 255));
 });
 
+// Test: boundLogValue: a value under the limit is returned unchanged
 test('boundLogValue: a value under the limit is returned unchanged', function (): void
 {
     assert_same('/api/v1/ping', g2ml_apiBoundLogValue('/api/v1/ping', 255));
 });
 
+// Test: boundLogValue: a value exactly at the limit is unchanged
 test('boundLogValue: a value exactly at the limit is unchanged', function (): void
 {
     $exact = str_repeat('a', 255);
@@ -62,10 +65,12 @@ test('boundLogValue: an over-length endpoint is capped to the column width (255)
     $oversizedEndpoint = '/api/v1/' . str_repeat('A', 400);
     $bounded           = g2ml_apiBoundLogValue($oversizedEndpoint, 255);
 
+    // A very long endpoint comes back as a string capped at 255 bytes, so the logging column can never overflow.
     assert_true(is_string($bounded), 'A bounded endpoint must be a string, never null');
     assert_same(255, strlen($bounded), 'An over-length endpoint must be capped to exactly 255 bytes so the VARCHAR(255) INSERT can never overflow');
 });
 
+// Test: boundLogValue: an over-length HTTP method is capped to 10
 test('boundLogValue: an over-length HTTP method is capped to 10', function (): void
 {
     $bounded = g2ml_apiBoundLogValue(str_repeat('G', 40), 10);
@@ -76,16 +81,19 @@ test('boundLogValue: an over-length HTTP method is capped to 10', function (): v
 // 🧼 g2ml_apiBoundLogValue — control-character stripping (log-injection guard)
 // ============================================================================
 
+// Test: boundLogValue: CR/LF are stripped so a percent-decoded route cannot inject a forged log line
 test('boundLogValue: CR/LF are stripped so a percent-decoded route cannot inject a forged log line', function (): void
 {
     $withNewlines = "/api/v1/ping\r\nFORGED LOG LINE";
     $bounded      = g2ml_apiBoundLogValue($withNewlines, 255);
 
+    // Line breaks are stripped from the endpoint but the visible text stays.
     assert_false(str_contains($bounded, "\r"), 'A carriage return must never survive into the logged value');
     assert_false(str_contains($bounded, "\n"), 'A line feed must never survive into the logged value');
     assert_same('/api/v1/pingFORGED LOG LINE', $bounded, 'Only the control characters are removed; the visible text is otherwise preserved');
 });
 
+// Test: boundLogValue: assorted control characters (NUL, TAB, DEL) are all stripped
 test('boundLogValue: assorted control characters (NUL, TAB, DEL) are all stripped', function (): void
 {
     $withControls = "GET\x00\x09\x7Fping";

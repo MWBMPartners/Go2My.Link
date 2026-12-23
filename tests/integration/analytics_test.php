@@ -78,62 +78,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlAnalyticsTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlAnalyticsTestHost === false || $g2mlAnalyticsTestHost === '')
     {
         $g2mlAnalyticsTestHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlAnalyticsTestHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlAnalyticsTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlAnalyticsTestPortRaw === false || $g2mlAnalyticsTestPortRaw === '')
     {
         $g2mlAnalyticsTestPortRaw = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlAnalyticsTestPortRaw);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlAnalyticsTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlAnalyticsTestUser === false || $g2mlAnalyticsTestUser === '')
     {
         $g2mlAnalyticsTestUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlAnalyticsTestUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlAnalyticsTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlAnalyticsTestPass === false)
     {
         $g2mlAnalyticsTestPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlAnalyticsTestPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlAnalyticsTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlAnalyticsTestName === false || $g2mlAnalyticsTestName === '')
     {
         $g2mlAnalyticsTestName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlAnalyticsTestName);
 }
 
+// Use the four-byte Unicode character set when the application has none yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -173,6 +188,7 @@ function g2ml_analyticstest_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -191,22 +207,29 @@ function g2ml_analyticstest_insert_user(mysqli $db, string $orgHandle, string $m
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `isSuspended`) '
-        . 'VALUES (?, ?, ?, ?, 1, 0)'
+        // The key owner is a global administrator so that these tests, which are
+        // not about plans, may make keys on any plan (#328). The plan rule has
+        // its own file, api_plan_access_test.php.
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `isActive`, `isSuspended`, `role`, `emailVerified`, `termsAcceptedAt`) '
+        . "VALUES (?, ?, ?, ?, 1, 0, 'GlobalAdmin', 1, NOW())"
     );
 
+    // Stop with the database's message when the statement could not be prepared.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (user) failed: ' . mysqli_error($db));
     }
 
+    // The test user's name, an address ending in analyticstest.test and a placeholder password hash.
     $username     = $marker;
     $email        = $marker . '@analyticstest.test';
     $passwordHash = 'x';
 
+    // Bind the values and run the statement.
     mysqli_stmt_bind_param($statement, 'ssss', $orgHandle, $username, $email, $passwordHash);
     $executed = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop with its error when it failed to run.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -214,6 +237,7 @@ function g2ml_analyticstest_insert_user(mysqli $db, string $orgHandle, string $m
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Take the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -233,13 +257,16 @@ function g2ml_analyticstest_make_key(string $orgHandle, int $userUID, array $sco
 {
     $created = g2ml_apiGenerateKey($userUID, $orgHandle, 'analytics-test key', $scopes, null);
 
+    // Stop with an error when the key could not be made.
     if ($created['success'] !== true)
     {
         throw new RuntimeException('Test key generation failed.');
     }
 
+    // Check the new key.
     $verified = g2ml_apiVerifyKey($created['plaintextKey']);
 
+    // Stop with an error when it does not verify.
     if (!is_array($verified))
     {
         throw new RuntimeException('Test key failed to verify immediately after creation.');
@@ -295,8 +322,10 @@ function g2ml_analyticstest_seedClick(array $overrides = []): void
         'createdAt'      => '2026-06-01 12:00:00',
     ];
 
+    // Merge the test's changes into the default click row.
     $row = array_merge($defaults, $overrides);
 
+    // The type letters for each column, so the values can be bound.
     $columnTypes = [
         'logAction'      => 's',
         'logStatus'      => 's',
@@ -315,24 +344,29 @@ function g2ml_analyticstest_seedClick(array $overrides = []): void
         'createdAt'      => 's',
     ];
 
+    // Take the column names, the bound types and an empty list of values.
     $columnNames = array_keys($columnTypes);
     $types       = implode('', array_values($columnTypes));
     $params      = [];
 
+    // Collect the values in column order.
     foreach ($columnNames as $columnName)
     {
         $params[] = $row[$columnName];
     }
 
+    // Build the question marks and the column list for the insert.
     $placeholders = implode(', ', array_fill(0, count($columnNames), '?'));
     $columnList   = implode(', ', $columnNames);
 
+    // Insert the click row.
     $inserted = dbInsert(
         'INSERT INTO tblActivityLog (' . $columnList . ') VALUES (' . $placeholders . ')',
         $types,
         $params
     );
 
+    // Stop with an error when the insert failed.
     if ($inserted === false)
     {
         throw new RuntimeException('Seed activity row insert failed: errno ' . dbLastErrno());
@@ -356,6 +390,7 @@ function g2ml_analyticstest_seedApiRequest(int $apiKeyUID, int $responseCode, st
         [$apiKeyUID, '/api/v1/urls', 'GET', $responseCode, '198.51.100.90', $createdAt]
     );
 
+    // Stop with an error when the insert failed.
     if ($inserted === false)
     {
         throw new RuntimeException('Seed API request row insert failed: errno ' . dbLastErrno());
@@ -419,25 +454,31 @@ g2ml_analyticstest_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make a user in each of two organisations.
 $g2mlAnalyticsUserA = g2ml_analyticstest_insert_user($db, '[default]', 'analyticsA_' . substr(hash('sha256', (string) microtime(true)), 0, 10));
 $g2mlAnalyticsUserB = g2ml_analyticstest_insert_user($db, 'orgbanalytics', 'analyticsB_' . substr(hash('sha256', (string) microtime(true) . 'b'), 0, 10));
 
+// Make an analytics key for each user.
 $g2mlAnalyticsKeyA = g2ml_analyticstest_make_key('[default]', $g2mlAnalyticsUserA, ['analytics:read']);
 $g2mlAnalyticsKeyB = g2ml_analyticstest_make_key('orgbanalytics', $g2mlAnalyticsUserB, ['analytics:read']);
 
+// Remove any short codes left by an earlier run.
 g2ml_analyticstest_deleteCode($db, 'analyticsA1');
 g2ml_analyticstest_deleteCode($db, 'analyticsA2');
 g2ml_analyticstest_deleteCode($db, 'analyticsB1');
 
+// Create three short codes, two for the first organisation and one for the second.
 $g2mlAnalyticsCreateA1 = createShortURL('https://example.com/analyticsA1', ['orgHandle' => '[default]', 'userUID' => $g2mlAnalyticsUserA, 'customCode' => 'analyticsA1']);
 $g2mlAnalyticsCreateA2 = createShortURL('https://example.com/analyticsA2', ['orgHandle' => '[default]', 'userUID' => $g2mlAnalyticsUserA, 'customCode' => 'analyticsA2']);
 $g2mlAnalyticsCreateB1 = createShortURL('https://example.com/analyticsB1', ['orgHandle' => 'orgbanalytics', 'userUID' => $g2mlAnalyticsUserB, 'customCode' => 'analyticsB1']);
 
+// Stop when any of them could not be created.
 if ($g2mlAnalyticsCreateA1['success'] !== true || $g2mlAnalyticsCreateA2['success'] !== true || $g2mlAnalyticsCreateB1['success'] !== true)
 {
     throw new RuntimeException('Setup: failed to create one of the analytics test short codes.');
 }
 
+// Clear the activity rows left by an earlier run.
 g2ml_analyticstest_clearActivity('analyticsA1');
 g2ml_analyticstest_clearActivity('analyticsA2');
 g2ml_analyticstest_clearActivity('analyticsB1');
@@ -471,6 +512,7 @@ for ($g2mlAnalyticsB1Index = 0; $g2mlAnalyticsB1Index < 10; $g2mlAnalyticsB1Inde
     ]);
 }
 
+// The date range every test below asks about.
 $g2mlAnalyticsFrom = '2026-06-01 00:00:00';
 $g2mlAnalyticsTo   = '2026-06-03 23:59:59';
 
@@ -478,10 +520,12 @@ $g2mlAnalyticsTo   = '2026-06-03 23:59:59';
 // 📈 g2ml_analyticsClicksOverTime()
 // ============================================================================
 
+// Test: analyticsClicksOverTime: day-bucket series matches the seeded per-day counts, excludes the failed resolution
 test('analyticsClicksOverTime: day-bucket series matches the seeded per-day counts, excludes the failed resolution', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $series = g2ml_analyticsClicksOverTime('[default]', 'analyticsA1', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 'day');
 
+    // There must be two days, the first holding three successful clicks, with the failed one left out.
     assert_same(2, count($series), 'Two distinct days have successful clicks for analyticsA1');
     assert_same('2026-06-01', $series[0]['bucket'], 'First bucket is 2026-06-01 (ascending order)');
     assert_same(3, $series[0]['clicks'], '2026-06-01 has 3 successful clicks (the not_found row is excluded)');
@@ -489,17 +533,21 @@ test('analyticsClicksOverTime: day-bucket series matches the seeded per-day coun
     assert_same(2, $series[1]['clicks'], '2026-06-02 has 2 successful clicks');
 });
 
+// Test: analyticsClicksOverTime: org-wide (shortCode=null) sums across analyticsA1 and analyticsA2, never analyticsB1
 test('analyticsClicksOverTime: org-wide (shortCode=null) sums across analyticsA1 and analyticsA2, never analyticsB1', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $series = g2ml_analyticsClicksOverTime('[default]', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 'day');
 
+    // Add up the clicks in every day.
     $totalAcrossBuckets = 0;
 
+    // Add each day's clicks.
     foreach ($series as $point)
     {
         $totalAcrossBuckets = $totalAcrossBuckets + $point['clicks'];
     }
 
+    // The total must be the first organisation's own six, never including the other organisation's ten.
     assert_same(6, $totalAcrossBuckets, 'Org A total across all buckets is 5 (A1) + 1 (A2) = 6, never including B1\'s 10');
 });
 
@@ -507,10 +555,12 @@ test('analyticsClicksOverTime: org-wide (shortCode=null) sums across analyticsA1
 // 🔢 g2ml_analyticsTotals()
 // ============================================================================
 
+// Test: analyticsTotals: analyticsA1 totals — 5 clicks, 1 bot, 4 human, 4 unique IPs
 test('analyticsTotals: analyticsA1 totals — 5 clicks, 1 bot, 4 human, 4 unique IPs', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $totals = g2ml_analyticsTotals('[default]', 'analyticsA1', $g2mlAnalyticsFrom, $g2mlAnalyticsTo);
 
+    // The failed row must be excluded, one click must be a bot, four human and none unknown.
     assert_same(5, $totals['totalClicks'], 'The failed (not_found) row must be excluded — 5, not 6');
     assert_same(1, $totals['botClicks'], 'Exactly one seeded row has isBot=1');
     assert_same(4, $totals['humanClicks'], 'The other four seeded rows have isBot=0');
@@ -518,11 +568,13 @@ test('analyticsTotals: analyticsA1 totals — 5 clicks, 1 bot, 4 human, 4 unique
     assert_same(4, $totals['uniqueIPs'], 'Distinct IPs: .10, .11, .10 (repeat), .12, .13 => 4 unique');
 });
 
+// Test: analyticsTotals: org-wide totals for org A never include org B's 10 clicks
 test('analyticsTotals: org-wide totals for org A never include org B\'s 10 clicks', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $totalsA = g2ml_analyticsTotals('[default]', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo);
     assert_same(6, $totalsA['totalClicks'], 'Org A total is 5 + 1 = 6, org-scoped away from B\'s 10');
 
+    // The other organisation's total must be its own ten clicks only.
     $totalsB = g2ml_analyticsTotals('orgbanalytics', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo);
     assert_same(10, $totalsB['totalClicks'], 'Org B total is its own 10 clicks, org-scoped away from A\'s 6');
 });
@@ -538,36 +590,42 @@ test('analyticsTotals: org-wide totals for org A never include org B\'s 10 click
 // another's analytics). Scoped to user A it returns A's own data; scoped to
 // null it is the unchanged pre-#165 org-wide behaviour.
 
+// Test: #165 analyticsTotals: [default] scoped to the OWNING user returns their own clicks
 test('#165 analyticsTotals: [default] scoped to the OWNING user returns their own clicks', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserA): void
 {
     $totals = g2ml_analyticsTotals('[default]', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserA);
     assert_same(6, $totals['totalClicks'], 'User A owns analyticsA1(5)+A2(1) in [default] => 6');
 });
 
+// Test: #165 analyticsTotals: [default] scoped to a NON-owning user returns ZERO (no cross-user leak)
 test('#165 analyticsTotals: [default] scoped to a NON-owning user returns ZERO (no cross-user leak)', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserB): void
 {
     $totals = g2ml_analyticsTotals('[default]', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserB);
     assert_same(0, $totals['totalClicks'], 'User B owns no [default] links => 0, NOT the org-wide 6');
 });
 
+// Test: #165 analyticsTopLinks: [default] scoped to the owner returns only their codes
 test('#165 analyticsTopLinks: [default] scoped to the owner returns only their codes', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserA): void
 {
     $topLinks = g2ml_analyticsTopLinks('[default]', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10, $g2mlAnalyticsUserA);
     assert_same(2, count($topLinks), 'User A owns exactly two [default] codes with clicks (A1, A2)');
 });
 
+// Test: #165 analyticsTopLinks: [default] scoped to a non-owning user returns an EMPTY ranking
 test('#165 analyticsTopLinks: [default] scoped to a non-owning user returns an EMPTY ranking', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserB): void
 {
     $topLinks = g2ml_analyticsTopLinks('[default]', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10, $g2mlAnalyticsUserB);
     assert_same(0, count($topLinks), 'User B owns no [default] codes => empty, never A1/A2');
 });
 
+// Test: #165 analyticsBreakdown: [default] scoped to a non-owning user returns nothing
 test('#165 analyticsBreakdown: [default] scoped to a non-owning user returns nothing', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo, $g2mlAnalyticsUserB): void
 {
     $rows = g2ml_analyticsBreakdown('[default]', null, 'browserName', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10, $g2mlAnalyticsUserB);
     assert_same(0, count($rows), 'A non-owning [default] user sees no breakdown rows');
 });
 
+// Test: #165 analyticsTotals: null scope keeps the org-wide behaviour unchanged
 test('#165 analyticsTotals: null scope keeps the org-wide behaviour unchanged', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $totals = g2ml_analyticsTotals('[default]', null, $g2mlAnalyticsFrom, $g2mlAnalyticsTo, null);
@@ -578,16 +636,19 @@ test('#165 analyticsTotals: null scope keeps the org-wide behaviour unchanged', 
 // 🏆 g2ml_analyticsTopLinks()
 // ============================================================================
 
+// Test: analyticsTopLinks: org A ranks analyticsA1 above analyticsA2 and never surfaces analyticsB1
 test('analyticsTopLinks: org A ranks analyticsA1 above analyticsA2 and never surfaces analyticsB1', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $topLinks = g2ml_analyticsTopLinks('[default]', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10);
 
+    // Only the organisation's own two codes may be ranked, the busier first.
     assert_same(2, count($topLinks), 'Org A has exactly two codes with clicks in this window');
     assert_same('analyticsA1', $topLinks[0]['shortCode'], 'analyticsA1 (5 clicks) ranks first');
     assert_same(5, $topLinks[0]['clicks']);
     assert_same('analyticsA2', $topLinks[1]['shortCode'], 'analyticsA2 (1 click) ranks second');
     assert_same(1, $topLinks[1]['clicks']);
 
+    // The other organisation's busier code must never appear.
     foreach ($topLinks as $entry)
     {
         assert_not_same('analyticsB1', $entry['shortCode'], 'Org B\'s code (10 clicks — would otherwise dominate the ranking) must never appear in org A\'s top links');
@@ -598,17 +659,21 @@ test('analyticsTopLinks: org A ranks analyticsA1 above analyticsA2 and never sur
 // 🧩 g2ml_analyticsBreakdown()
 // ============================================================================
 
+// Test: analyticsBreakdown: browserName groups analyticsA1's clicks correctly
 test('analyticsBreakdown: browserName groups analyticsA1\'s clicks correctly', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $breakdown = g2ml_analyticsBreakdown('[default]', 'analyticsA1', 'browserName', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10);
 
+    // Collect the clicks for each browser.
     $byBrowser = [];
 
+    // Record each browser's clicks.
     foreach ($breakdown as $entry)
     {
         $byBrowser[$entry['value']] = $entry['clicks'];
     }
 
+    // Three browsers must appear with their clicks.
     assert_same(3, count($byBrowser), 'Three distinct browsers appear (Chrome, Firefox, Safari)');
     assert_same(3, $byBrowser['Chrome'], 'Chrome has 3 clicks');
     assert_same(1, $byBrowser['Firefox'], 'Firefox has 1 click');
@@ -616,26 +681,32 @@ test('analyticsBreakdown: browserName groups analyticsA1\'s clicks correctly', f
     assert_same('Chrome', $breakdown[0]['value'], 'The uniquely highest count (Chrome) sorts first');
 });
 
+// Test: analyticsBreakdown: an unwhitelisted dimension returns an empty array rather than ever reaching SQL
 test('analyticsBreakdown: an unwhitelisted dimension returns an empty array rather than ever reaching SQL', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $breakdown = g2ml_analyticsBreakdown('[default]', 'analyticsA1', 'ipAddress', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10);
     assert_same(0, count($breakdown), 'ipAddress is a real column, but is not on the dimension whitelist — must return empty, not error');
 
+    // A dimension written as an injection attempt must be rejected like any unknown one.
     $injectionAttempt = g2ml_analyticsBreakdown('[default]', 'analyticsA1', 'shortCode`; DROP TABLE tblActivityLog; --', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10);
     assert_same(0, count($injectionAttempt), 'An injection-shaped dimension must be rejected identically to any other unrecognised value');
 });
 
+// Test: analyticsBreakdown: (#43) countryCode groups analyticsA1's clicks correctly, NULL rows excluded
 test('analyticsBreakdown: (#43) countryCode groups analyticsA1\'s clicks correctly, NULL rows excluded', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $breakdown = g2ml_analyticsBreakdown('[default]', 'analyticsA1', 'countryCode', $g2mlAnalyticsFrom, $g2mlAnalyticsTo, 10);
 
+    // Collect the clicks for each country.
     $byCountry = [];
 
+    // Record each country's clicks.
     foreach ($breakdown as $entry)
     {
         $byCountry[$entry['value']] = $entry['clicks'];
     }
 
+    // Two countries must appear, the row with no country left out, and the busiest first.
     assert_same(2, count($byCountry), 'Two distinct countries appear (US, GB) — the NULL-countryCode row is excluded, not a third bucket');
     assert_same(3, $byCountry['US'], 'US has 3 clicks');
     assert_same(1, $byCountry['GB'], 'GB has 1 click');
@@ -646,10 +717,12 @@ test('analyticsBreakdown: (#43) countryCode groups analyticsA1\'s clicks correct
 // 🔗 g2ml_analyticsScanSources()
 // ============================================================================
 
+// Test: analyticsScanSources: only the two "qr" scans count, NULL scanSource rows are excluded
 test('analyticsScanSources: only the two "qr" scans count, NULL scanSource rows are excluded', function () use ($g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $scanSources = g2ml_analyticsScanSources('[default]', 'analyticsA1', $g2mlAnalyticsFrom, $g2mlAnalyticsTo);
 
+    // Only the one scan source must appear, with its two scans.
     assert_same(1, count($scanSources), 'Only one distinct non-NULL scanSource value exists ("qr")');
     assert_same('qr', $scanSources[0]['scanSource']);
     assert_same(2, $scanSources[0]['scans'], 'Two of the five successful clicks carried scanSource=qr');
@@ -659,6 +732,7 @@ test('analyticsScanSources: only the two "qr" scans count, NULL scanSource rows 
 // 🔑 g2ml_analyticsApiKeyUsage()
 // ============================================================================
 
+// Test: analyticsApiKeyUsage: counts requestCount/successCount/errorCount for the calling key, org-scoped
 test('analyticsApiKeyUsage: counts requestCount/successCount/errorCount for the calling key, org-scoped', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsKeyB): void
 {
     $keyAUID = (int) $g2mlAnalyticsKeyA['apiKeyUID'];
@@ -669,6 +743,7 @@ test('analyticsApiKeyUsage: counts requestCount/successCount/errorCount for the 
     g2ml_analyticstest_clearApiRequests($keyAUID);
     g2ml_analyticstest_clearApiRequests($keyBUID);
 
+    // Log requests for the two keys.
     try
     {
         g2ml_analyticstest_seedApiRequest($keyAUID, 200, '2026-06-01 09:00:00');
@@ -676,8 +751,10 @@ test('analyticsApiKeyUsage: counts requestCount/successCount/errorCount for the 
         g2ml_analyticstest_seedApiRequest($keyAUID, 404, '2026-06-01 09:10:00');
         g2ml_analyticstest_seedApiRequest($keyBUID, 200, '2026-06-01 09:00:00');
 
+        // Ask for the first organisation's key usage.
         $usageA = g2ml_analyticsApiKeyUsage('[default]', null, '2026-06-01 00:00:00', '2026-06-01 23:59:59');
 
+        // Only the first key must show, with its three requests and two successes.
         assert_same(1, count($usageA), 'Only one key (A) has requests within org A');
         assert_same($keyAUID, $usageA[0]['apiKeyUID']);
         assert_same(3, $usageA[0]['requestCount'], 'Three requests were logged for key A');
@@ -707,6 +784,7 @@ test('analyticsApiKeyUsage: counts requestCount/successCount/errorCount for the 
 // 🔍 g2ml_apiHandleAnalyticsGet() — GET /api/v1/analytics/{code}
 // ============================================================================
 
+// Test: apiHandleAnalyticsGet: happy path returns totals/clicks_over_time/scan_sources for analyticsA1
 test('apiHandleAnalyticsGet: happy path returns totals/clicks_over_time/scan_sources for analyticsA1', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $_GET = [
@@ -715,8 +793,10 @@ test('apiHandleAnalyticsGet: happy path returns totals/clicks_over_time/scan_sou
         'bucket' => 'day',
     ];
 
+    // Ask the API for one code's analytics.
     $result = g2ml_apiHandleAnalyticsGet($g2mlAnalyticsKeyA, g2ml_analyticstest_context(['code' => 'analyticsA1']));
 
+    // The answer must carry the code, day buckets and the right totals.
     assert_same('analyticsA1', $result['short_code']);
     assert_same('day', $result['period']['bucket']);
     assert_same(5, $result['totals']['total_clicks']);
@@ -728,9 +808,11 @@ test('apiHandleAnalyticsGet: happy path returns totals/clicks_over_time/scan_sou
     assert_same(2, $result['scan_sources'][0]['scans']);
     assert_false(isset($result['breakdown']), 'breakdown must be ABSENT when ?dimension= was not supplied');
 
+    // Clear the query values.
     $_GET = [];
 });
 
+// Test: apiHandleAnalyticsGet: ?dimension=browserName adds a breakdown block
 test('apiHandleAnalyticsGet: ?dimension=browserName adds a breakdown block', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $_GET = [
@@ -739,15 +821,19 @@ test('apiHandleAnalyticsGet: ?dimension=browserName adds a breakdown block', fun
         'dimension' => 'browserName',
     ];
 
+    // Ask the API for the code's analytics with a dimension.
     $result = g2ml_apiHandleAnalyticsGet($g2mlAnalyticsKeyA, g2ml_analyticstest_context(['code' => 'analyticsA1']));
 
+    // The breakdown must be present, by browser, with three items.
     assert_true(isset($result['breakdown']), 'breakdown must be PRESENT when ?dimension= was supplied');
     assert_same('browserName', $result['breakdown']['dimension']);
     assert_same(3, count($result['breakdown']['items']));
 
+    // Clear the query values.
     $_GET = [];
 });
 
+// Test: apiHandleAnalyticsGet: ?dimension=countryCode (#43) adds a breakdown block
 test('apiHandleAnalyticsGet: ?dimension=countryCode (#43) adds a breakdown block', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $_GET = [
@@ -756,34 +842,43 @@ test('apiHandleAnalyticsGet: ?dimension=countryCode (#43) adds a breakdown block
         'dimension' => 'countryCode',
     ];
 
+    // Ask the API for the code's analytics with a country dimension.
     $result = g2ml_apiHandleAnalyticsGet($g2mlAnalyticsKeyA, g2ml_analyticstest_context(['code' => 'analyticsA1']));
 
+    // The breakdown must be present, by country, with two items.
     assert_true(isset($result['breakdown']), 'breakdown must be PRESENT when ?dimension=countryCode was supplied');
     assert_same('countryCode', $result['breakdown']['dimension']);
     assert_same(2, count($result['breakdown']['items']), 'US and GB — the NULL-countryCode row is excluded');
 
+    // Clear the query values.
     $_GET = [];
 });
 
+// Test: apiHandleAnalyticsGet: an invalid ?dimension= throws a 422
 test('apiHandleAnalyticsGet: an invalid ?dimension= throws a 422', function () use ($g2mlAnalyticsKeyA): void
 {
     $_GET = ['dimension' => 'ipAddress'];
 
+    // An unknown dimension must be refused with a 422 error.
     assert_throws(function () use ($g2mlAnalyticsKeyA): void
     {
         g2ml_apiHandleAnalyticsGet($g2mlAnalyticsKeyA, g2ml_analyticstest_context(['code' => 'analyticsA1']));
     }, G2mlApiHandlerException::class, 'An unrecognised dimension must be rejected with a 422');
 
+    // Clear the query values.
     $_GET = [];
 });
 
+// Test: apiHandleAnalyticsGet: org B's key requesting org A's code gets a generic 404 (BOLA guard)
 test('apiHandleAnalyticsGet: org B\'s key requesting org A\'s code gets a generic 404 (BOLA guard)', function () use ($g2mlAnalyticsKeyB): void
 {
     $_GET = [];
 
+    // Note whether the handler refuses, and with which status code.
     $threw      = false;
     $statusCode = null;
 
+    // Ask for the first organisation's code with the other organisation's key.
     try
     {
         g2ml_apiHandleAnalyticsGet($g2mlAnalyticsKeyB, g2ml_analyticstest_context(['code' => 'analyticsA1']));
@@ -794,10 +889,12 @@ test('apiHandleAnalyticsGet: org B\'s key requesting org A\'s code gets a generi
         $statusCode = $notFoundException->getHttpStatusCode();
     }
 
+    // The key must be refused with a 404, like a code that does not exist.
     assert_true($threw, 'Org B\'s key must never be able to read org A\'s analytics');
     assert_same(404, $statusCode, 'A cross-org code lookup is a generic 404, identical to a non-existent code');
 });
 
+// Test: apiHandleAnalyticsGet: a genuinely non-existent code also 404s (identical to the cross-org case)
 test('apiHandleAnalyticsGet: a genuinely non-existent code also 404s (identical to the cross-org case)', function () use ($g2mlAnalyticsKeyA): void
 {
     assert_throws(function () use ($g2mlAnalyticsKeyA): void
@@ -810,6 +907,7 @@ test('apiHandleAnalyticsGet: a genuinely non-existent code also 404s (identical 
 // 📋 g2ml_apiHandleAnalyticsSummary() — GET /api/v1/analytics
 // ============================================================================
 
+// Test: apiHandleAnalyticsSummary: org A totals + top_links never include org B's code or clicks
 test('apiHandleAnalyticsSummary: org A totals + top_links never include org B\'s code or clicks', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $_GET = [
@@ -817,22 +915,27 @@ test('apiHandleAnalyticsSummary: org A totals + top_links never include org B\'s
         'to'   => $g2mlAnalyticsTo,
     ];
 
+    // Ask the API for the first organisation's summary.
     $result = g2ml_apiHandleAnalyticsSummary($g2mlAnalyticsKeyA, g2ml_analyticstest_context());
 
+    // The totals must be the first organisation's six, with its two top links and none of the other organisation's.
     assert_same(6, $result['totals']['total_clicks'], 'Org A summary totals must be 6, never 16 (which would include B\'s 10)');
     assert_same(2, count($result['top_links']));
     assert_same('analyticsA1', $result['top_links'][0]['short_code']);
     assert_same(5, $result['top_links'][0]['clicks']);
     assert_same('analyticsA2', $result['top_links'][1]['short_code']);
 
+    // The other organisation's code must never appear.
     foreach ($result['top_links'] as $entry)
     {
         assert_not_same('analyticsB1', $entry['short_code']);
     }
 
+    // Clear the query values.
     $_GET = [];
 });
 
+// Test: apiHandleAnalyticsSummary: ?limit=1 caps top_links to the single highest link
 test('apiHandleAnalyticsSummary: ?limit=1 caps top_links to the single highest link', function () use ($g2mlAnalyticsKeyA, $g2mlAnalyticsFrom, $g2mlAnalyticsTo): void
 {
     $_GET = [
@@ -841,10 +944,13 @@ test('apiHandleAnalyticsSummary: ?limit=1 caps top_links to the single highest l
         'limit' => '1',
     ];
 
+    // Ask the API for the summary with the limit set to one.
     $result = g2ml_apiHandleAnalyticsSummary($g2mlAnalyticsKeyA, g2ml_analyticstest_context());
 
+    // Only the single highest link must come back.
     assert_same(1, count($result['top_links']));
     assert_same('analyticsA1', $result['top_links'][0]['short_code']);
 
+    // Clear the query values.
     $_GET = [];
 });

@@ -22,17 +22,20 @@
  * ============================================================================
  */
 
+// Use the translated page title when translation is available, otherwise a plain one.
 if (function_exists('__')) {
     $pageTitle = __('dashboard.title');
 } else {
     $pageTitle = 'Dashboard';
 }
+// Use the translated page description when translation is available, otherwise a plain one.
 if (function_exists('__')) {
     $pageDesc = __('dashboard.description');
 } else {
     $pageDesc = 'Overview of your short links and activity.';
 }
 
+// Find the signed-in person and keep their user number for the queries below.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
@@ -46,22 +49,38 @@ $linkCountRow = dbSelectOne(
     'i',
     [$userUID]
 );
+// Count the links, or use 0 when the query found no row or failed.
 if (($linkCountRow !== null && $linkCountRow !== false)) {
     $totalLinks = (int) $linkCountRow['cnt'];
 } else {
     $totalLinks = 0;
 }
 
-// Total clicks across all user's links
-$clickCountRow = dbSelectOne(
-    "SELECT COALESCE(SUM(clickCount), 0) AS total FROM tblShortURLs WHERE createdByUserUID = ?",
-    'i',
-    [$userUID]
-);
-if (($clickCountRow !== null && $clickCountRow !== false)) {
-    $totalClicks = (int) $clickCountRow['total'];
-} else {
-    $totalClicks = 0;
+// Clicks across all the user's links. A plan with a statistics window (#259)
+// is shown the clicks inside it; the links' all-time counters are statistics
+// too, so they are used only when there is no limit.
+// Find the statistics window for this plan and the earliest moment it allows.
+$windowDays  = g2ml_analyticsWindowDays((string) $currentUser['orgHandle'], (int) $userUID);
+$windowSince = g2ml_analyticsEarliestAllowed($windowDays, time());
+
+// With a statistics window, count the clicks inside it; without one, add up the links' own counters.
+if ($windowSince !== null)
+{
+    $totalClicks = g2ml_analyticsUserClicksSince((int) $userUID, $windowSince);
+}
+else
+{
+    $clickCountRow = dbSelectOne(
+        "SELECT COALESCE(SUM(clickCount), 0) AS total FROM tblShortURLs WHERE createdByUserUID = ?",
+        'i',
+        [$userUID]
+    );
+    // Use the summed clicks, or 0 when the query found no row or failed.
+    if (($clickCountRow !== null && $clickCountRow !== false)) {
+        $totalClicks = (int) $clickCountRow['total'];
+    } else {
+        $totalClicks = 0;
+    }
 }
 
 // Active links
@@ -70,6 +89,7 @@ $activeCountRow = dbSelectOne(
     'i',
     [$userUID]
 );
+// Count the active links, or use 0 when the query found no row or failed.
 if (($activeCountRow !== null && $activeCountRow !== false)) {
     $activeLinks = (int) $activeCountRow['cnt'];
 } else {
@@ -78,7 +98,7 @@ if (($activeCountRow !== null && $activeCountRow !== false)) {
 
 // Recent links (last 5)
 $recentLinks = dbSelect(
-    "SELECT shortCode, destinationURL, clickCount, isActive, createdAt
+    "SELECT urlUID, shortCode, destinationURL, clickCount, isActive, createdAt
      FROM tblShortURLs
      WHERE createdByUserUID = ?
      ORDER BY createdAt DESC
@@ -87,9 +107,51 @@ $recentLinks = dbSelect(
     [$userUID]
 );
 
+// If the query failed, show an empty list.
 if ($recentLinks === false)
 {
     $recentLinks = [];
+}
+
+// With a statistics window, replace each recent link's click count with the clicks inside the window.
+if ($windowSince !== null)
+{
+    // Look up the clicks inside the window for all five links at once.
+    $recentClicks = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($recentLinks, 'urlUID')), $windowSince);
+
+    // Go through each recent link in turn.
+    foreach (array_keys($recentLinks) as $recentIndex)
+    {
+        // Work out the link number once, to look its clicks up.
+        $recentClickKey = (int) $recentLinks[$recentIndex]['urlUID'];
+
+        // Use the clicks found for this link, or 0 when none were found.
+        if (isset($recentClicks[$recentClickKey]))
+        {
+            $recentLinks[$recentIndex]['clickCount'] = $recentClicks[$recentClickKey];
+        }
+        else
+        {
+            $recentLinks[$recentIndex]['clickCount'] = 0;
+        }
+    }
+}
+
+// Choose the labels for the click figures: translated when possible, and longer when a window applies.
+if (function_exists('__')) {
+    $clicksStatLabel   = __('dashboard.stat_total_clicks');
+    $clicksColumnLabel = __('dashboard.col_clicks');
+    if ($windowDays !== null) {
+        $clicksStatLabel   = __('dashboard.stat_clicks_window', ['days' => $windowDays]);
+        $clicksColumnLabel = __('links.col_clicks_window', ['days' => $windowDays]);
+    }
+} else {
+    $clicksStatLabel   = 'Total Clicks';
+    $clicksColumnLabel = 'Clicks';
+    if ($windowDays !== null) {
+        $clicksStatLabel   = 'Clicks in the last ' . $windowDays . ' days';
+        $clicksColumnLabel = 'Clicks (last ' . $windowDays . ' days)';
+    }
 }
 
 // Get default short domain for building full URLs
@@ -109,7 +171,7 @@ if (function_exists('getDefaultShortDomain')) {
             <div>
                 <h1 id="dashboard-heading" class="h2 mb-1">
                     <i class="fas fa-tachometer-alt" aria-hidden="true"></i>
-                    <?php if (function_exists('__')) { echo __('dashboard.heading'); } else { echo 'Dashboard'; } ?>
+                    <?php if (function_exists('__')) { echo __('dashboard.heading'); } else { echo 'Dashboard'; } // The page heading, translated when possible. ?>
                 </h1>
                 <p class="text-body-secondary mb-0">
                     <?php if (function_exists('__')) { echo __('dashboard.welcome'); } else { echo 'Welcome back, ' . g2ml_sanitiseOutput($currentUser['firstName']) . '!'; } ?>
@@ -129,7 +191,7 @@ if (function_exists('getDefaultShortDomain')) {
                 <div class="card shadow-sm h-100">
                     <div class="card-body text-center">
                         <i class="fas fa-link fa-2x text-primary mb-2" aria-hidden="true"></i>
-                        <p class="display-6 fw-bold mb-0"><?php echo number_format($totalLinks); ?></p>
+                        <p class="display-6 fw-bold mb-0"><?php echo number_format($totalLinks); // How many links the person has made. ?></p>
                         <p class="text-body-secondary mb-0">
                             <?php if (function_exists('__')) { echo __('dashboard.stat_total_links'); } else { echo 'Total Links'; } ?>
                         </p>
@@ -142,7 +204,7 @@ if (function_exists('getDefaultShortDomain')) {
                         <i class="fas fa-mouse-pointer fa-2x text-success mb-2" aria-hidden="true"></i>
                         <p class="display-6 fw-bold mb-0"><?php echo number_format($totalClicks); ?></p>
                         <p class="text-body-secondary mb-0">
-                            <?php if (function_exists('__')) { echo __('dashboard.stat_total_clicks'); } else { echo 'Total Clicks'; } ?>
+                            <?php echo g2ml_sanitiseOutput($clicksStatLabel); ?>
                         </p>
                     </div>
                 </div>
@@ -190,7 +252,7 @@ if (function_exists('getDefaultShortDomain')) {
                             <tr>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_short_url'); } else { echo 'Short URL'; } ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_destination'); } else { echo 'Destination'; } ?></th>
-                                <th scope="col" class="text-center"><?php if (function_exists('__')) { echo __('dashboard.col_clicks'); } else { echo 'Clicks'; } ?></th>
+                                <th scope="col" class="text-center"><?php echo g2ml_sanitiseOutput($clicksColumnLabel); ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_status'); } else { echo 'Status'; } ?></th>
                                 <th scope="col"><?php if (function_exists('__')) { echo __('dashboard.col_created'); } else { echo 'Created'; } ?></th>
                             </tr>
@@ -201,7 +263,7 @@ if (function_exists('getDefaultShortDomain')) {
                                 <td>
                                     <a href="https://<?php echo g2ml_sanitiseOutput($shortDomain . '/' . $link['shortCode']); ?>"
                                        target="_blank" rel="noopener noreferrer" class="fw-bold text-decoration-none">
-                                        <?php echo g2ml_sanitiseOutput($shortDomain . '/' . $link['shortCode']); ?>
+                                        <?php echo g2ml_sanitiseOutput($shortDomain . '/' . $link['shortCode']); ?><?php echo newTabNotice(); ?>
                                     </a>
                                 </td>
                                 <td class="text-truncate" style="max-width:250px;" title="<?php echo g2ml_sanitiseOutput($link['destinationURL']); ?>">
@@ -218,8 +280,8 @@ if (function_exists('getDefaultShortDomain')) {
                                     <?php } ?>
                                 </td>
                                 <td>
-                                    <time datetime="<?php echo g2ml_sanitiseOutput($link['createdAt']); ?>">
-                                        <?php echo date('j M Y', strtotime($link['createdAt'])); ?>
+                                    <time datetime="<?php echo g2ml_sanitiseOutput(g2ml_userTimeAttribute($link['createdAt'])); // UTC, marked as UTC. ?>">
+                                        <?php echo g2ml_sanitiseOutput(g2ml_userDate($link['createdAt'])); // In the person's time zone (#353). ?>
                                     </time>
                                 </td>
                             </tr>

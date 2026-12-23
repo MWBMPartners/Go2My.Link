@@ -65,62 +65,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlCdvEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the local machine when no database host is given.
     if ($g2mlCdvEnvHost === false || $g2mlCdvEnvHost === '')
     {
         $g2mlCdvEnvHost = '127.0.0.1';
     }
 
+    // Tell the application the database host.
     define('DB_HOST', $g2mlCdvEnvHost);
 }
 
+// Take the database port from the environment when the application has none yet.
 if (!defined('DB_PORT'))
 {
     $g2mlCdvEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port when none is given.
     if ($g2mlCdvEnvPort === false || $g2mlCdvEnvPort === '')
     {
         $g2mlCdvEnvPort = '3306';
     }
 
+    // Tell the application the database port.
     define('DB_PORT', (int) $g2mlCdvEnvPort);
 }
 
+// Take the database user from the environment when the application has none yet.
 if (!defined('DB_USER'))
 {
     $g2mlCdvEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the administrator account when none is given.
     if ($g2mlCdvEnvUser === false || $g2mlCdvEnvUser === '')
     {
         $g2mlCdvEnvUser = 'root';
     }
 
+    // Tell the application the database user.
     define('DB_USER', $g2mlCdvEnvUser);
 }
 
+// Take the database password from the environment when the application has none yet.
 if (!defined('DB_PASS'))
 {
     $g2mlCdvEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An unset password means an empty password.
     if ($g2mlCdvEnvPass === false)
     {
         $g2mlCdvEnvPass = '';
     }
 
+    // Tell the application the database password.
     define('DB_PASS', $g2mlCdvEnvPass);
 }
 
+// Take the database name from the environment when the application has none yet.
 if (!defined('DB_NAME'))
 {
     $g2mlCdvEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual development database name when none is given.
     if ($g2mlCdvEnvName === false || $g2mlCdvEnvName === '')
     {
         $g2mlCdvEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application the database name.
     define('DB_NAME', $g2mlCdvEnvName);
 }
 
+// Use the four-byte Unicode character set when the application has none yet.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -158,6 +173,7 @@ function g2ml_cdv_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with the database's message when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -196,6 +212,7 @@ function g2ml_cdv_fetch_short_domain(mysqli $db, string $shortDomain): ?array
     mysqli_free_result($result);
     mysqli_stmt_close($statement);
 
+    // No row, or a database failure, gives back null.
     if ($row === null || $row === false)
     {
         return null;
@@ -230,16 +247,28 @@ function g2ml_cdv_delete_shorturl(mysqli $db, string $shortCode): void
  */
 function g2ml_cdv_seed_shorturl(mysqli $db, string $orgHandle, string $shortCode, string $destinationURL): void
 {
+    // #289: a default-organisation link opens on g2my.link only when it also
+    // holds its code in sharedShortCode, which createShortURL() writes.
+    $sharedShortCode = null;
+
+    // A link in the default organisation also keeps its code as the shared code.
+    if ($orgHandle === '[default]')
+    {
+        $sharedShortCode = $shortCode;
+    }
+
+    // Prepare the insert for the link row.
     $statement = mysqli_prepare(
         $db,
         'INSERT INTO `tblShortURLs` '
-        . '(`orgHandle`, `shortCode`, `destinationURL`, `destinationType`, `createdByUserUID`, `isActive`, `createdAt`, `updatedAt`) '
-        . "VALUES (?, ?, ?, 'url', NULL, 1, NOW(), NOW())"
+        . '(`orgHandle`, `shortCode`, `sharedShortCode`, `destinationURL`, `destinationType`, `createdByUserUID`, `isActive`, `createdAt`, `updatedAt`) '
+        . "VALUES (?, ?, ?, ?, 'url', NULL, 1, NOW(), NOW())"
     );
-    mysqli_stmt_bind_param($statement, 'sss', $orgHandle, $shortCode, $destinationURL);
+    mysqli_stmt_bind_param($statement, 'ssss', $orgHandle, $shortCode, $sharedShortCode, $destinationURL);
     $ok = mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    // Stop the test when the insert failed.
     if ($ok === false)
     {
         throw new RuntimeException('Seed shortURL INSERT failed: ' . mysqli_error($db));
@@ -259,17 +288,20 @@ function g2ml_cdv_insert_user(mysqli $db, string $orgHandle, string $username, s
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
+    // Fixed values for the columns that are not under test.
     $passwordHash = 'x';
     $role         = 'Admin';
     $isActive     = 1;
 
+    // Bind the values and run the statement.
     mysqli_stmt_bind_param($statement, 'sssssi', $orgHandle, $username, $email, $passwordHash, $role, $isActive);
     $ok = mysqli_stmt_execute($statement);
 
+    // Close the statement and stop when the insert failed.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -277,6 +309,7 @@ function g2ml_cdv_insert_user(mysqli $db, string $orgHandle, string $username, s
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Read the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -300,12 +333,14 @@ function g2ml_cdv_insert_session(mysqli $db, int $userUID, string $tokenHash): v
         . 'VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
 
+    // Fixed made-up details for the session row.
     $ipAddress  = '203.0.113.9';
     $userAgent  = 'IntegrationTest/1.0';
     $deviceInfo = 'Test on Test';
     $expiresAt  = date('Y-m-d H:i:s', time() + 3600);
     $isActive   = 1;
 
+    // Bind the session values to the insert.
     mysqli_stmt_bind_param(
         $statement,
         'isssssi',
@@ -318,9 +353,11 @@ function g2ml_cdv_insert_session(mysqli $db, int $userUID, string $tokenHash): v
         $isActive
     );
 
+    // Run the insert and close the statement.
     $ok = mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    // Stop the test when the insert failed.
     if ($ok === false)
     {
         throw new RuntimeException('Insert (session) failed: ' . mysqli_error($db));
@@ -344,16 +381,20 @@ function g2ml_cdv_login_as(mysqli $db, string $orgHandle): void
     static $counter = 0;
     $counter++;
 
+    // Make a name that is different for every call in this run.
     $marker   = 'cdv' . $counter . substr(hash('sha256', (string) microtime(true)), 0, 10);
     $username = $marker;
     $email    = $marker . '@cdv.test';
 
+    // Add the user.
     $userUID = g2ml_cdv_insert_user($db, $orgHandle, $username, $email);
 
+    // Make a made-up token and store only its hash as the session.
     $plainToken = 'plain_' . $marker;
     $tokenHash  = hash('sha256', $plainToken);
     g2ml_cdv_insert_session($db, $userUID, $tokenHash);
 
+    // Log the test in by filling the session variables.
     $_SESSION['session_token']   = $plainToken;
     $_SESSION['user_uid']        = $userUID;
     $_SESSION['user_role']       = 'Admin';
@@ -416,6 +457,7 @@ g2ml_cdv_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`), `sortOrder` = VALUES(`sortOrder`)"
 );
 
+// Add the free tier.
 g2ml_cdv_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -423,6 +465,7 @@ g2ml_cdv_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Add the default organisation.
 g2ml_cdv_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -451,8 +494,10 @@ test('addOrgShortDomain: a new domain starts pending and NOT routable, with a to
     g2ml_cdv_delete_short_domain($db, 'cdv-add-1.test');
     g2ml_cdv_login_as($db, 'cdvtestorg');
 
+    // Add a fresh domain.
     $result = addOrgShortDomain('cdvtestorg', 'cdv-add-1.test');
 
+    // Check the result of the add.
     assert_true($result['success'], 'Adding a fresh, unclaimed short domain should succeed');
     assert_true(
         is_string($result['verificationToken']) && strlen($result['verificationToken']) >= 32,
@@ -469,11 +514,13 @@ test('addOrgShortDomain: a new domain starts pending and NOT routable, with a to
         'The returned DNS record value matches the returned token'
     );
 
+    // Read the stored row back.
     $row = g2ml_cdv_fetch_short_domain($db, 'cdv-add-1.test');
     assert_true($row !== null, 'The domain row exists after adding');
     assert_same('pending', $row['verificationStatus'], 'A newly added domain starts pending');
     assert_same(0, (int) $row['isActive'], 'A newly added domain is NOT active/routable until verified');
 
+    // Remove the domain.
     g2ml_cdv_delete_short_domain($db, 'cdv-add-1.test');
 });
 
@@ -485,13 +532,16 @@ test('verifyOrgShortDomain: a matching TXT record verifies the domain and flips 
     g2ml_cdv_delete_short_domain($db, 'cdv-verify-ok.test');
     g2ml_cdv_login_as($db, 'cdvtestorg');
 
+    // Add the domain.
     $addResult = addOrgShortDomain('cdvtestorg', 'cdv-verify-ok.test');
     assert_true($addResult['success'], 'Precondition: domain added');
 
+    // Read the row to learn the stored token.
     $row           = g2ml_cdv_fetch_short_domain($db, 'cdv-verify-ok.test');
     $expectedToken = $row['verificationToken'];
     $expectedHost  = '_g2ml-verify.cdv-verify-ok.test';
 
+    // Replace the DNS lookup with one that returns the expected token.
     $GLOBALS['g2ml_dns_txt_lookup_override'] = function (string $host) use ($expectedHost, $expectedToken): array
     {
         if ($host === $expectedHost)
@@ -502,18 +552,23 @@ test('verifyOrgShortDomain: a matching TXT record verifies the domain and flips 
         return [];
     };
 
+    // Ask for the domain to be verified.
     $verifyResult = verifyOrgShortDomain((int) $row['shortDomainUID'], 'cdvtestorg');
 
+    // Put the real DNS lookup back.
     unset($GLOBALS['g2ml_dns_txt_lookup_override']);
 
+    // Check that the verification ran and passed.
     assert_true($verifyResult['success'], 'verifyOrgShortDomain itself succeeds (the injected lookup was reachable)');
     assert_true($verifyResult['verified'], 'A matching TXT record verifies the domain');
 
+    // Read the row again after verifying.
     $rowAfter = g2ml_cdv_fetch_short_domain($db, 'cdv-verify-ok.test');
     assert_same('verified', $rowAfter['verificationStatus'], 'Status flips to verified');
     assert_same(1, (int) $rowAfter['isActive'], 'The domain becomes routable (isActive=1) once verified');
     assert_true($rowAfter['verifiedAt'] !== null, 'verifiedAt is stamped');
 
+    // Remove the domain.
     g2ml_cdv_delete_short_domain($db, 'cdv-verify-ok.test');
 });
 
@@ -525,26 +580,34 @@ test('verifyOrgShortDomain: a mismatching TXT value marks the domain failed and 
     g2ml_cdv_delete_short_domain($db, 'cdv-verify-fail.test');
     g2ml_cdv_login_as($db, 'cdvtestorg');
 
+    // Add the domain.
     $addResult = addOrgShortDomain('cdvtestorg', 'cdv-verify-fail.test');
     assert_true($addResult['success'], 'Precondition: domain added');
 
+    // Read the stored row.
     $row = g2ml_cdv_fetch_short_domain($db, 'cdv-verify-fail.test');
 
+    // Replace the DNS lookup with one that returns a wrong value.
     $GLOBALS['g2ml_dns_txt_lookup_override'] = function (string $host): array
     {
         return [['host' => $host, 'class' => 'IN', 'ttl' => 60, 'type' => 'TXT', 'txt' => 'totally-the-wrong-value']];
     };
 
+    // Ask for the domain to be verified.
     $verifyResult = verifyOrgShortDomain((int) $row['shortDomainUID'], 'cdvtestorg');
 
+    // Put the real DNS lookup back.
     unset($GLOBALS['g2ml_dns_txt_lookup_override']);
 
+    // Check that the wrong value did not verify the domain.
     assert_false($verifyResult['verified'], 'A mismatching TXT value must not verify the domain');
 
+    // Read the row again after the failed check.
     $rowAfter = g2ml_cdv_fetch_short_domain($db, 'cdv-verify-fail.test');
     assert_same('failed', $rowAfter['verificationStatus'], 'Status is marked failed');
     assert_same(0, (int) $rowAfter['isActive'], 'The domain remains unroutable after a failed verification');
 
+    // Remove the domain.
     g2ml_cdv_delete_short_domain($db, 'cdv-verify-fail.test');
 });
 
@@ -557,6 +620,7 @@ test('resolver: an unverified custom short domain does NOT resolve into the defa
     g2ml_cdv_delete_short_domain($db, 'cdv-unverified-resolve.test');
     g2ml_cdv_login_as($db, 'cdvtestorg');
 
+    // Add the domain, which stays unverified.
     $addResult = addOrgShortDomain('cdvtestorg', 'cdv-unverified-resolve.test');
     assert_true($addResult['success'], 'Precondition: pending (unverified) domain exists');
 
@@ -567,12 +631,15 @@ test('resolver: an unverified custom short domain does NOT resolve into the defa
     g2ml_cdv_seed_shorturl($db, '[default]', 'cdvsharedcode', 'https://example.com/default-target');
     g2ml_cdv_seed_shorturl($db, 'cdvtestorg', 'cdvsharedcode', 'https://example.com/cdv-target');
 
+    // Look the code up on the unverified domain.
     $result = resolveShortCode('cdv-unverified-resolve.test', 'cdvsharedcode');
 
+    // Check that nothing from either organisation leaked out.
     assert_same('domain_not_configured', $result['status'], 'An unverified custom domain must return domain_not_configured, never resolve anything');
     assert_same(null, $result['orgHandle'], 'No org handle is ever returned for an unverified domain claim');
     assert_same(null, $result['destination'], 'No destination is ever returned for an unverified domain claim (not the default target, not the org target)');
 
+    // Remove the domain and the links.
     g2ml_cdv_delete_short_domain($db, 'cdv-unverified-resolve.test');
     g2ml_cdv_delete_shorturl($db, 'cdvsharedcode');
 });
@@ -585,12 +652,15 @@ test('resolver: g2my.link (the default host) still resolves normally after the v
     g2ml_cdv_delete_shorturl($db, 'cdvdefaultcode');
     g2ml_cdv_seed_shorturl($db, '[default]', 'cdvdefaultcode', 'https://example.com/default-ok-target');
 
+    // Look the code up on the default host.
     $result = resolveShortCode('g2my.link', 'cdvdefaultcode');
 
+    // Check the result is the default link.
     assert_same('success', $result['status'], 'The default host still resolves normally');
     assert_same('https://example.com/default-ok-target', $result['destination'], 'It resolves to the seeded destination');
     assert_same('[default]', $result['orgHandle'], 'It resolves under the [default] org');
 
+    // Remove the link.
     g2ml_cdv_delete_shorturl($db, 'cdvdefaultcode');
 });
 
@@ -605,12 +675,22 @@ test('addOrgShortDomain: adding beyond org.max_short_domains is rejected', funct
     g2ml_cdv_exec($db, "DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = 'cdvtestorg'");
     g2ml_cdv_set_setting($db, 'org.max_short_domains', '1');
 
+    // Add a first domain, which is within the limit.
     $first = addOrgShortDomain('cdvtestorg', 'cdv-quota-1.test');
     assert_true($first['success'], 'The first domain, within the quota of 1, is accepted');
 
     $second = addOrgShortDomain('cdvtestorg', 'cdv-quota-2.test');
     assert_false($second['success'], 'A second domain, over the quota of 1, is rejected');
-    assert_contains('maximum', $second['error'] ?? '', 'The rejection explains the plan limit');
+    // The error text is read once, as an empty string when the refusal gave no message.
+    if (isset($second['error'])) // The refusal carried an error message.
+    {
+        $secondError = $second['error']; // Use it.
+    }
+    else // No message came back.
+    {
+        $secondError = ''; // Compare against an empty string, which cannot contain the word.
+    }
+    assert_contains('maximum', $secondError, 'The rejection explains the plan limit'); // The refusal names the plan limit.
 
     // Restore.
     g2ml_cdv_delete_short_domain($db, 'cdv-quota-1.test');
@@ -636,6 +716,7 @@ test('migration 013 backfill: a pre-existing isActive=1 row is grandfathered to 
         . "VALUES ('cdvtestorg', 'cdv-grandfathered.test', 0, 1)"
     );
 
+    // Read the row before the backfill.
     $before = g2ml_cdv_fetch_short_domain($db, 'cdv-grandfathered.test');
     assert_same('pending', $before['verificationStatus'], 'Precondition: simulates a pre-migration row at the column default');
 
@@ -648,6 +729,7 @@ test('migration 013 backfill: a pre-existing isActive=1 row is grandfathered to 
         . "WHERE `isActive` = 1 AND `verificationStatus` <> 'verified'"
     );
 
+    // Read the row after the backfill.
     $after = g2ml_cdv_fetch_short_domain($db, 'cdv-grandfathered.test');
     assert_same('verified', $after['verificationStatus'], 'The backfill grandfathers the pre-existing active row to verified');
     assert_true($after['verifiedAt'] !== null, 'verifiedAt is backfilled too');
@@ -658,12 +740,15 @@ test('migration 013 backfill: a pre-existing isActive=1 row is grandfathered to 
     g2ml_cdv_delete_shorturl($db, 'cdvgrandfcode');
     g2ml_cdv_seed_shorturl($db, 'cdvtestorg', 'cdvgrandfcode', 'https://example.com/grandfathered-target');
 
+    // Look the code up on the grandfathered domain.
     $result = resolveShortCode('cdv-grandfathered.test', 'cdvgrandfcode');
 
+    // Check the result is the owning organisation's link.
     assert_same('success', $result['status'], 'A grandfathered domain resolves successfully post-migration');
     assert_same('https://example.com/grandfathered-target', $result['destination'], 'It resolves to the correct org-scoped destination');
     assert_same('cdvtestorg', $result['orgHandle'], 'It resolves under the owning org, not [default]');
 
+    // Remove the domain and the link.
     g2ml_cdv_delete_short_domain($db, 'cdv-grandfathered.test');
     g2ml_cdv_delete_shorturl($db, 'cdvgrandfcode');
 });
@@ -682,12 +767,22 @@ test('addOrgShortDomain (#146): a tighter TIER cap than the setting is enforced'
     g2ml_cdv_set_setting($db, 'org.max_short_domains', '5');
     g2ml_clearOrgTierCache('cdvtestorg');
 
+    // Add a first domain, which is within the plan limit.
     $first = addOrgShortDomain('cdvtestorg', 'cdv-reconcile-tier-1.test');
     assert_true($first['success'], 'The first domain, within the tier cap of 1, is accepted even though the setting allows 5');
 
     $second = addOrgShortDomain('cdvtestorg', 'cdv-reconcile-tier-2.test');
     assert_false($second['success'], 'A second domain is rejected by the TIGHTER tier cap, even though the setting alone would allow it');
-    assert_contains('maximum', $second['error'] ?? '', 'The rejection explains the plan limit');
+    // The error text is read once, as an empty string when the refusal gave no message.
+    if (isset($second['error'])) // The refusal carried an error message.
+    {
+        $secondError = $second['error']; // Use it.
+    }
+    else // No message came back.
+    {
+        $secondError = ''; // Compare against an empty string, which cannot contain the word.
+    }
+    assert_contains('maximum', $secondError, 'The rejection explains the plan limit'); // The refusal names the plan limit.
 
     // Restore.
     g2ml_cdv_delete_short_domain($db, 'cdv-reconcile-tier-1.test');
@@ -697,6 +792,34 @@ test('addOrgShortDomain (#146): a tighter TIER cap than the setting is enforced'
     g2ml_clearOrgTierCache('cdvtestorg');
 });
 
+// A plan limit of 0 means "no custom domains", never "no limit" (#364). The
+// setting's 0 is different: it means the setting adds no limit of its own.
+test('addOrgShortDomain (#364): a plan limit of 0 allows no domain at all', function () use ($db): void
+{
+    g2ml_cdv_exec($db, "DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = 'cdvtestorg'"); // Start with none.
+    g2ml_cdv_login_as($db, 'cdvtestorg'); // Act as the organisation's manager.
+    g2ml_cdv_exec($db, "UPDATE `tblSubscriptionTiers` SET `maxCustomDomains` = 0 WHERE `tierID` = 'cdvunlimited'"); // The plan allows none.
+    g2ml_cdv_set_setting($db, 'org.max_short_domains', '0'); // The setting adds nothing.
+    g2ml_clearOrgTierCache('cdvtestorg'); // Read the plan again.
+
+    $result = addOrgShortDomain('cdvtestorg', 'cdv-zero-limit.test'); // Try to add the first one.
+    assert_false($result['success'], 'A plan limit of 0 refuses even the first domain');
+    // The error text is read once, as an empty string when the refusal gave no message.
+    if (isset($result['error'])) // The refusal carried an error message.
+    {
+        $resultError = $result['error']; // Use it.
+    }
+    else // No message came back.
+    {
+        $resultError = ''; // Compare against an empty string, which cannot contain the word.
+    }
+    assert_contains('maximum', $resultError, 'The refusal explains the plan limit'); // The refusal names the plan limit.
+
+    g2ml_cdv_exec($db, "UPDATE `tblSubscriptionTiers` SET `maxCustomDomains` = NULL WHERE `tierID` = 'cdvunlimited'"); // Restore.
+    g2ml_clearOrgTierCache('cdvtestorg'); // Forget the cached plan.
+});
+
+// The setting limit tighter than the plan is enforced.
 test('addOrgShortDomain (#146): a tighter SETTING cap than the tier is enforced', function () use ($db): void
 {
     g2ml_cdv_exec($db, "DELETE FROM `tblOrgShortDomains` WHERE `orgHandle` = 'cdvtestorg'");
@@ -709,12 +832,22 @@ test('addOrgShortDomain (#146): a tighter SETTING cap than the tier is enforced'
     g2ml_cdv_set_setting($db, 'org.max_short_domains', '1');
     g2ml_clearOrgTierCache('cdvtestorg');
 
+    // Add a first domain, which is within the setting limit.
     $first = addOrgShortDomain('cdvtestorg', 'cdv-reconcile-setting-1.test');
     assert_true($first['success'], 'The first domain, within the setting cap of 1, is accepted with an unlimited tier');
 
     $second = addOrgShortDomain('cdvtestorg', 'cdv-reconcile-setting-2.test');
     assert_false($second['success'], 'A second domain is rejected by the setting cap, with the tier itself uncapped');
-    assert_contains('maximum', $second['error'] ?? '', 'The rejection explains the plan limit');
+    // The error text is read once, as an empty string when the refusal gave no message.
+    if (isset($second['error'])) // The refusal carried an error message.
+    {
+        $secondError = $second['error']; // Use it.
+    }
+    else // No message came back.
+    {
+        $secondError = ''; // Compare against an empty string, which cannot contain the word.
+    }
+    assert_contains('maximum', $secondError, 'The rejection explains the plan limit'); // The refusal names the plan limit.
 
     // Restore.
     g2ml_cdv_delete_short_domain($db, 'cdv-reconcile-setting-1.test');
@@ -741,6 +874,7 @@ test('addOrgShortDomain (#146): a simulated tier-lookup failure fails OPEN (does
     g2ml_cdv_set_setting($db, 'org.max_short_domains', '0');
     g2ml_clearOrgTierCache('cdvtestorg');
 
+    // Add one domain so the plan limit is reached.
     $seeded = addOrgShortDomain('cdvtestorg', 'cdv-failopen-seed.test');
     assert_true($seeded['success'], 'Precondition: the tier cap of 1 is reached with one domain seeded');
     g2ml_clearOrgTierCache('cdvtestorg');
@@ -751,11 +885,14 @@ test('addOrgShortDomain (#146): a simulated tier-lookup failure fails OPEN (does
         return false;
     };
 
+    // Try to add another while the plan lookup fails.
     $duringFailure = addOrgShortDomain('cdvtestorg', 'cdv-failopen-add.test');
 
+    // Put the real plan lookup back.
     unset($GLOBALS['g2ml_entitlements_tier_lookup_override']);
     g2ml_clearOrgTierCache('cdvtestorg');
 
+    // Check the add went ahead.
     assert_true($duringFailure['success'], 'A simulated entitlement-system lookup failure must fail OPEN — the add proceeds despite the (now-unknowable) tier cap');
 
     // Restore.

@@ -94,6 +94,37 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
     `requestReason`         TEXT                DEFAULT NULL
         COMMENT 'User-provided reason for the request',
 
+    `linkChoice`            ENUM('off', '30_days', '90_days', '1_year', 'forever')
+                            NOT NULL DEFAULT 'off'
+        COMMENT 'Deletion requests only (#246): what happens to the person''s short links when the account is erased',
+
+    `orgChoice`             ENUM('remove', 'keep') DEFAULT NULL
+        COMMENT 'Deletion requests only (#247, D-031, D-040): whether the details of an organisation the person was the only member of are removed or kept. NULL = not answered (yet)',
+
+    `orgChoiceOrgHandle`    VARCHAR(50)         DEFAULT NULL
+        COMMENT 'Deletion requests only (#379): the organisation the answer in orgChoice, or the waiting e-mailed question, is about. NULL = not recorded (saved before migration 059)',
+
+    `orgChoiceAskedAt`      DATETIME            DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-119): when the e-mailed question in orgChoiceTokenHash or orgChoiceDeadline was asked. NULL = no question, or asked before migration 059',
+
+    `orgChoiceAnsweredAt`   DATETIME            DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-115): when the answer in orgChoice was given. NULL = no answer, or saved before migration 059',
+
+    `orgChoiceLeftOrgs`     TEXT                DEFAULT NULL
+        COMMENT 'Deletion requests only (#379, D-113, D-115): JSON list of organisations the person has left whose details they asked to remove, each with when they answered. Each is carried out at erasure only if nobody else has been in it since; never applied to another organisation',
+
+    `orgChoiceTokenHash`    CHAR(64)            DEFAULT NULL
+        COMMENT 'D-040: SHA-256 of the one-off link e-mailed at erasure to ask about the organisation. Set only while the answer is awaited; the e-mail address is never stored',
+
+    `orgChoiceDeadline`     DATETIME            DEFAULT NULL
+        COMMENT 'D-040: UTC time after which an unanswered organisation question counts as remove (gdpr.org_choice_wait_days)',
+
+    `orgChoiceSendFailedAt` DATETIME            DEFAULT NULL
+        COMMENT 'D-047: when the organisation question e-mail first failed to send. After gdpr.org_choice_send_retry_days the account is erased anyway and the question counts as unanswered',
+
+    `lastAttemptAt`         DATETIME            DEFAULT NULL
+        COMMENT 'When the erasure (for a download request: removing its expired file) was last tried and did not complete. The clean-up takes requests never tried first, then the longest-waiting, so a request that keeps failing never blocks the others',
+
     `adminNotes`            TEXT                DEFAULT NULL
         COMMENT 'Internal notes from admin processing',
 
@@ -116,6 +147,7 @@ CREATE TABLE IF NOT EXISTS `tblDataDeletionRequests` (
     INDEX `IDX_deletion_user` (`userUID`),
     INDEX `IDX_deletion_status` (`status`),
     INDEX `IDX_deletion_created` (`createdAt`),
+    INDEX `IDX_deletion_org_choice_token` (`orgChoiceTokenHash`),
 
     CONSTRAINT `FK_deletion_user`
         FOREIGN KEY (`userUID`)

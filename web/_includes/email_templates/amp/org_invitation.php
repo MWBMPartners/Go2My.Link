@@ -36,19 +36,67 @@
  */
 
 // 🛡️ Ensure variables exist
-$orgName      = $orgName ?? 'an organisation';
-$inviterName  = $inviterName ?? 'Someone';
-$inviterEmail = $inviterEmail ?? '';
-$role         = $role ?? 'User';
-$acceptURL    = $acceptURL ?? '#';
-$expiryDays   = $expiryDays ?? 7;
-$siteName     = $siteName ?? 'Go2My.Link';
-$siteURL      = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $orgName, used when the caller gave none.
+if (!isset($orgName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $orgName = 'an organisation'; // Use the default.
 }
-$preheader    = $preheader ?? '';
+
+// Default for $inviterName, used when the caller gave none.
+if (!isset($inviterName)) // Not given, or given as null.
+{
+    $inviterName = 'Someone'; // Use the default.
+}
+
+// Default for $inviterEmail, used when the caller gave none.
+if (!isset($inviterEmail)) // Not given, or given as null.
+{
+    $inviterEmail = ''; // Use the default.
+}
+
+// Default for $role, used when the caller gave none.
+if (!isset($role)) // Not given, or given as null.
+{
+    $role = 'User'; // Use the default.
+}
+
+// Default for $acceptURL, used when the caller gave none.
+if (!isset($acceptURL)) // Not given, or given as null.
+{
+    $acceptURL = '#'; // Use the default.
+}
+
+// Default for $expiryDays, used when the caller gave none.
+if (!isset($expiryDays)) // Not given, or given as null.
+{
+    $expiryDays = 7; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -94,7 +142,7 @@ $preheader    = $preheader ?? '';
                 <h2>You've Been Invited!</h2>
 
                 <p>
-                    <strong><?php echo htmlspecialchars($inviterName, ENT_QUOTES, 'UTF-8'); ?></strong>
+                    <strong><?php echo htmlspecialchars($inviterName, ENT_QUOTES, 'UTF-8'); // Show $inviterName, made safe for HTML. ?></strong>
                     has invited you to join
                     <strong><?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); ?></strong>
                     on <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>.
@@ -103,7 +151,7 @@ $preheader    = $preheader ?? '';
                 <div class="details">
                     <p>
                         <strong>Organisation:</strong>
-                        <?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); ?>
+                        <?php echo htmlspecialchars($orgName, ENT_QUOTES, 'UTF-8'); // Show $orgName, made safe for HTML. ?>
                     </p>
                     <p>
                         <strong>Your Role:</strong>
@@ -119,7 +167,7 @@ $preheader    = $preheader ?? '';
                 </div>
 
                 <div class="cta">
-                    <a href="<?php echo htmlspecialchars($acceptURL, ENT_QUOTES, 'UTF-8'); ?>">
+                    <a href="<?php echo htmlspecialchars($acceptURL, ENT_QUOTES, 'UTF-8'); // Show $acceptURL, made safe for HTML. ?>">
                         Accept Invitation
                     </a>
                 </div>
@@ -128,12 +176,12 @@ $preheader    = $preheader ?? '';
                     If the button doesn't work, copy and paste this link into your browser:
                 </p>
                 <p class="fallback-link">
-                    <?php echo htmlspecialchars($acceptURL, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars($acceptURL, ENT_QUOTES, 'UTF-8'); // Show $acceptURL, made safe for HTML. ?>
                 </p>
 
                 <p class="text-secondary">
                     This invitation expires in <?php echo (int) $expiryDays; ?> days. If you don't have a
-                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account, you'll be asked
+                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account, you'll be asked
                     to create one first.
                 </p>
 
@@ -143,7 +191,7 @@ $preheader    = $preheader ?? '';
             </div>
             <div class="footer">
                 <p>
-                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                     <br>
                     <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

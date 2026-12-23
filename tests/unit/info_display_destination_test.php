@@ -41,30 +41,35 @@ require_once dirname(__DIR__, 2) . '/web/Go2My.Link/_functions/info_display.php'
 // 🔒 Anonymous viewer — the path is masked, only the domain is revealed
 // ============================================================================
 
+// A deep path is masked for an anonymous viewer, leaving only the domain.
 test('info destination: anonymous viewer sees the domain with a masked path', function (): void
 {
     $linkData = ['destinationURL' => 'https://example.com/very/long/secret/path'];
     assert_same('example.com/...', g2ml_infoDisplayDestination($linkData, false), 'A deep path must be masked to "/..." for an anonymous viewer');
 });
 
+// A leading www. is dropped for an anonymous viewer.
 test('info destination: anonymous viewer sees a leading www. stripped', function (): void
 {
     $linkData = ['destinationURL' => 'https://www.example.com/campaign'];
     assert_same('example.com/...', g2ml_infoDisplayDestination($linkData, false), 'A leading www. is dropped for a cleaner display');
 });
 
+// A destination with no path shows just the domain.
 test('info destination: anonymous viewer sees a bare domain when there is no path', function (): void
 {
     $linkData = ['destinationURL' => 'https://example.com'];
     assert_same('example.com', g2ml_infoDisplayDestination($linkData, false), 'A destination with no path shows just the domain');
 });
 
+// A destination whose path is only a slash also shows just the domain.
 test('info destination: anonymous viewer sees a bare domain for a root-only path', function (): void
 {
     $linkData = ['destinationURL' => 'https://example.com/'];
     assert_same('example.com', g2ml_infoDisplayDestination($linkData, false), 'A root "/" path is not treated as a maskable path');
 });
 
+// The query string is hidden along with the path.
 test('info destination: masking keeps a query string hidden behind the mask', function (): void
 {
     $linkData = ['destinationURL' => 'https://shop.example.com/item?ref=abc123&token=secret'];
@@ -75,12 +80,14 @@ test('info destination: masking keeps a query string hidden behind the mask', fu
 // 🔓 Authenticated viewer — the full destination is revealed unchanged
 // ============================================================================
 
+// A signed-in viewer sees the destination exactly as saved.
 test('info destination: authenticated viewer sees the full destination URL', function (): void
 {
     $linkData = ['destinationURL' => 'https://example.com/very/long/secret/path'];
     assert_same('https://example.com/very/long/secret/path', g2ml_infoDisplayDestination($linkData, true), 'A signed-in viewer sees the complete destination');
 });
 
+// A signed-in viewer also sees the query and fragment, and the www., unchanged.
 test('info destination: authenticated viewer sees the full URL including query and fragment', function (): void
 {
     $url      = 'https://www.example.com/item?ref=abc123&token=secret#section';
@@ -92,11 +99,13 @@ test('info destination: authenticated viewer sees the full URL including query a
 // 🕳️ No-destination case — an empty string for either viewer
 // ============================================================================
 
+// An empty destination gives an empty string for an anonymous viewer.
 test('info destination: an empty destination yields an empty string (anonymous)', function (): void
 {
     assert_same('', g2ml_infoDisplayDestination(['destinationURL' => ''], false), 'An empty destination produces nothing to display');
 });
 
+// A row with no destination at all gives an empty string for a signed-in viewer.
 test('info destination: a missing destination key yields an empty string (authenticated)', function (): void
 {
     assert_same('', g2ml_infoDisplayDestination([], true), 'A row without a destinationURL produces nothing to display');

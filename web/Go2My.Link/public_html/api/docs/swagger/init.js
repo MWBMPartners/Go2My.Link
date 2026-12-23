@@ -58,6 +58,75 @@ document.addEventListener('DOMContentLoaded', function ()
         return;
     }
 
+    /**
+     * Names the controls that Swagger UI leaves without a clear name, so that
+     * a screen reader says what each one does (#337, WCAG 4.1.2).
+     *
+     * @returns {void}
+     */
+    function nameControls() // Called after each change to the page.
+    {
+        var filter = containerNode.querySelector('.operation-filter-input:not([aria-label])'); // The search box.
+
+        if (filter !== null) // It is drawn and has no name yet.
+        {
+            filter.setAttribute('aria-label', 'Filter operations by tag'); // The name that is read out.
+        }
+
+        var buttons = containerNode.querySelectorAll('button.expand-operation:not([aria-label])'); // The arrow of each group.
+
+        buttons.forEach(function (button) // Each arrow in turn.
+        {
+            var heading = button.closest('[data-tag]'); // The group heading holding it.
+            var name    = 'Show or hide this group of operations'; // When the group has no title.
+
+            if (heading !== null) // The group says what it is called.
+            {
+                name = 'Show or hide the operations: ' + heading.getAttribute('data-tag'); // Names the group.
+            }
+
+            button.setAttribute('aria-label', name); // aria-expanded already says whether it is open.
+        });
+
+        // The boxes and lists drawn after "Try it out" is pressed.
+        var fields = containerNode.querySelectorAll('input:not([type="checkbox"]):not([aria-label]):not([id]), select:not([aria-label]):not([id]), textarea:not([aria-label]):not([id])'); // No name and no id a label could point at.
+
+        fields.forEach(function (field) // Each box or list in turn.
+        {
+            if (field.closest('label') !== null) // A surrounding label already names it.
+            {
+                return; // Leave it alone.
+            }
+
+            var row  = field.closest('[data-param-name]'); // The row of one request setting.
+            var name = 'Value to send'; // When nothing more exact is known.
+
+            if (field.classList.contains('examples-select-element')) // The list of examples.
+            {
+                name = 'Choose an example'; // What the list does.
+            }
+            else if (row !== null) // A named request setting.
+            {
+                name = 'Value for ' + row.getAttribute('data-param-name'); // Names the setting.
+            }
+            else if (field.tagName === 'TEXTAREA') // The large box holds the request body.
+            {
+                name = 'Request body'; // What the box holds.
+            }
+            else if (field.classList.contains('content-type')) // The format list.
+            {
+                name = 'Choose a content type'; // What the list does.
+            }
+
+            field.setAttribute('aria-label', name); // The name that is read out.
+        });
+    }
+
+    // Swagger UI draws and redraws its parts late, so watch for them.
+    // Reference: https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
+    var watcher = new MutationObserver(nameControls); // Runs the function after changes.
+    watcher.observe(containerNode, { childList: true, subtree: true }); // Watches everything inside the viewer.
+
     var swaggerOptions = {
         url:    specUrl,
         domNode: containerNode,

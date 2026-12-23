@@ -11,33 +11,70 @@
 # Monitors GitHub Actions for dependency updates.
 # No Composer/npm dependencies to monitor (Dreamhost has no CLI), so the only
 # ecosystem tracked is "github-actions" (the workflow action pins themselves).
+# The libraries copied into web/ are NOT seen by Dependabot; the weekly
+# security scan (.github/workflows/security-scan.yml) asks the OSV database
+# about them instead. Plain-English guide: docs/SECURITY_AUTOMATION.md.
 #
 # FOUR-TIER COVERAGE (alpha > beta > release-candidate > main)
 # -----------------------------------------------------------------------------
 # Dependabot reads this file ONLY from the default branch (main), but each
 # `updates` entry can point at a different branch via `target-branch`. We
 # therefore declare one entry per tier so scheduled VERSION-update PRs are
-# opened against ALL FOUR branches, not just main. This closes the drift gap
+# opened against ALL FOUR branches, not just main. The main entry has no
+# `target-branch` at all (it means the default branch, main): see the note on
+# that entry for why. This closes the drift gap
 # where alpha / beta / release-candidate (which may be deployed for testing)
 # would otherwise fall behind main on action pins.
 #
-# GROUPING: each entry groups every github-actions bump into ONE pull request
-# per branch (a "grouped update"), so a week's action bumps arrive as a single
-# mergeable PR per tier instead of several racing PRs (see #168/#169/#171).
+# ONE PULL REQUEST PER BRANCH (owner rule, D-146): each entry puts every
+# github-actions version update into ONE pull request per branch (a "grouped
+# update"), and the main entry also puts every security update into one, so
+# pull requests do not race each other to merge (see #168/#169/#171).
+# What GitHub cannot combine, so the most there can be at once is:
+#   - version updates and security updates never share a pull request: on
+#     main there can be one of each;
+#   - security updates only ever go to main (copies to the other branches
+#     are added to one backport pull request per branch);
+#   - if a second ecosystem (npm, composer...) is ever added, put it in the
+#     same group per branch with `multi-ecosystem-groups`. GitHub documents
+#     that for version updates; whether it also joins security updates of
+#     different ecosystems was not checked, so expect one security pull
+#     request per ecosystem unless GitHub's documentation says otherwise.
+# dependabot-auto-merge.yml merges one pull request per branch at a time, and
+# only one that already contains the branch's newest commit.
+# The group's name, "weekly-action-updates", appears in the branch name of
+# every routine pull request, after a slash: for example
+# "dependabot/github_actions/weekly-action-updates-<hash>" on main and
+# "dependabot/github_actions/alpha/weekly-action-updates-<hash>" on the other
+# branches. backport-dependencies.yml relies on that to tell
+# a routine update (already sent to every branch by this file) from a
+# security update, and scripts/ci-dependabot-merge-lib.php names it too: change
+# all three together. Security updates have their own group,
+# "security-action-fixes", whose name must never contain the routine one.
 #
-# SECURITY UPDATES (the important part — see .github/workflows/backport-dependencies.yml)
+# COOLDOWN (supply-chain safety): Dependabot waits until a new release of an
+# action has existed for 7 days before offering it. A release that turns out
+# to be malicious is usually found and pulled within days, so it never reaches
+# a pull request that merges itself. Security updates are NOT delayed by this.
+#
+# MERGING THEMSELVES (owner decision D-143): every pull request these entries
+# open, on any of the four branches, merges itself once all its checks have
+# run and passed (.github/workflows/dependabot-auto-merge.yml).
+#
+# SECURITY UPDATES (see .github/workflows/backport-dependencies.yml)
 #   Dependabot *security* updates (the automatic CVE-patch PRs) and GitHub's
 #   security fixes ALWAYS target the default branch (main) — `target-branch`
-#   CANNOT retarget them. So a CVE patch merged on main would leave alpha /
+#   CANNOT retarget them, and an entry that sets `target-branch` stops
+#   applying its options (such as a security group) to security updates. So a CVE patch merged on main would leave alpha /
 #   beta / release-candidate exposed. The `backport-dependencies.yml` workflow
-#   closes this: when a dependency/security PR merges into main it automatically
-#   opens cherry-pick PRs onto every other tier. Together, these two mechanisms
+#   closes this: when a Dependabot security PR merges into main it opens
+#   cherry-pick PRs onto every other tier. Together, these two mechanisms
 #   keep all four tiers patched — the scheduled version updates below, plus the
 #   backport of security updates.
 #
-# NOTE: `release-candidate` may not exist yet. Dependabot simply skips an entry
-# whose target-branch is absent; the entry activates the moment the branch is
-# created. (The backport workflow likewise skips a missing target branch.)
+# NOTE: Dependabot simply skips an entry whose target-branch is absent; the
+# entry activates the moment the branch is created. (The backport workflow
+# likewise skips a missing target branch.)
 #
 # @package    Go2My.Link
 # @author     MWBM Partners Ltd (MWservices)
@@ -50,9 +87,15 @@ updates:
   # ---------------------------------------------------------------------------
   # main — production tier (default branch)
   # ---------------------------------------------------------------------------
+  # This entry deliberately has NO `target-branch`. Without one, Dependabot
+  # uses the default branch (main) for version updates, and this entry's
+  # options (labels, commit prefix and the security-action-fixes group) also
+  # apply to security updates. GitHub's documentation says that once an entry
+  # sets `target-branch`, its options no longer apply to security updates, so
+  # writing `target-branch: "main"` here would silently switch the security
+  # group off. tests/unit/ci_dependabot_merge_test.php checks this.
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "main"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -61,8 +104,19 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      # Every security update for main in ONE pull request (security
+      # updates only ever go to main, so the other entries have no such group).
+      security-action-fixes:
+        applies-to: security-updates
         patterns:
           - "*"
 
@@ -80,8 +134,13 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"
 
@@ -99,13 +158,18 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"
 
   # ---------------------------------------------------------------------------
-  # release-candidate — pre-production tier (activates once the branch exists)
+  # release-candidate — pre-production tier
   # ---------------------------------------------------------------------------
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -118,7 +182,12 @@ updates:
     commit-message:
       prefix: "ci"
     open-pull-requests-limit: 10
+    # Offer a new release only once it is 7 days old (security updates are
+    # not delayed).
+    cooldown:
+      default-days: 7
     groups:
-      github-actions:
+      weekly-action-updates:
+        applies-to: version-updates
         patterns:
           - "*"

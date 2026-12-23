@@ -48,10 +48,34 @@
 -- both run before the settings block (unrelated tables, but kept in the same
 -- relative order as the fresh-install file-sort sequence for clarity).
 --
--- ZERO BEHAVIOUR CHANGE. Every billing.* setting below seeds to '0' (except
--- the two currency/region display defaults). Until an operator flips
--- billing.pricing_engine_enabled to '1', web/_functions/entitlements.php
--- resolves tiers exactly as it did before this migration ran.
+-- ZERO BEHAVIOUR CHANGE FOR THE LEGACY FEATURES. Every billing.* setting
+-- below seeds to '0' (except the two currency/region display defaults).
+-- Until an operator switches billing.pricing_engine_enabled on,
+-- web/_functions/entitlements.php resolves the has*/max* features exactly as
+-- it did before this migration ran.
+--
+-- ⚠️ BUT THREE OF THESE TABLES ARE LIVE WHATEVER THE SWITCH SAYS (LP-01,
+-- #216). tblFeatures, tblTierFeatures and tblOrgFeatureOverrides are read on
+-- every install by entitlements.php's g2ml_featureAllowed() and
+-- g2ml_featureLimit(), the gate for new features with no has*/max* column
+-- (the LinksPage extras, whose rows come from migration 021). Editing those
+-- rows changes what customers get straight away. The stored description of
+-- the master switch below used to say the new tables were "completely
+-- inert" with the switch off; it was corrected to match seed 019 word for
+-- word, and re-running this file rewrites only that description, never the
+-- switch's value. That re-run is the ONLY way the corrected text reaches a
+-- database that already had this migration: migration 021 does not touch
+-- tblSettings (it must stay statement-for-statement identical to seed 023).
+-- So docs/DEPLOYMENT.md and PRE_LAUNCH_CHECKLIST.md (A10) say to run this
+-- file again even when tblTierFeatures already exists.
+--
+-- ⚠️ A RE-RUN NEEDS MIGRATION 019 IN PLACE FIRST. The settings INSERT below
+-- relies on 019's unique key (built on settingScopeRefKey) to recognise an
+-- existing System row. Without it, MySQL treats the NULL settingScopeRef as
+-- different every time, so a re-run adds a SECOND copy of each billing.*
+-- setting instead of refreshing the first. Measured on MySQL 8.4 on
+-- 2026-09-21: with 019 in place a re-run kept every row count the same;
+-- with 019's old key restored it added a duplicate master-switch row.
 --
 -- @package    Go2My.Link
 -- @subpackage Migrations
@@ -246,10 +270,33 @@ CREATE TABLE IF NOT EXISTS `tblTierFeatures` (
         COMMENT 'When this entitlement value starts applying (NULL = since forever)',
     `effectiveUntil`        DATETIME            DEFAULT NULL
         COMMENT 'When this entitlement value stops applying (NULL = open-ended)',
-    -- #183: explicit CAST(... AS DATETIME) for MariaDB compatibility (see the
-    -- matching note in web/_sql/schema/036_pricing_engine.sql).
+    -- #183: the CAST(... AS DATETIME) fix from #186 did NOT actually make this
+    -- portable — MariaDB still refuses it inside a STORED generated column
+    -- with ERROR 1901 ("Function or expression … cannot be used in the
+    -- GENERATED ALWAYS AS clause"), because MariaDB treats a CAST of a string
+    -- literal here as non-deterministic even though the value never changes.
+    -- The MariaDB CI leg meant to catch that had to be reverted (#187 — the
+    -- runner could not initialise the service container), so the CAST went
+    -- unchecked against a real MariaDB until #183 was re-verified by hand on
+    -- 2026-09-21. The fix that actually works on both engines is the
+    -- SQL-standard typed literal TIMESTAMP'1000-01-01 00:00:00': both engines
+    -- read it as a genuine constant, not an expression, so it is accepted as
+    -- deterministic on both. Confirmed on 2026-09-21 by importing this file
+    -- into a throwaway mariadb:11.4 AND a throwaway mysql:8.4 container — 0
+    -- import errors on either. See the full explanation and the matching fix
+    -- in web/_sql/schema/036_pricing_engine.sql (the fresh-install form of
+    -- this same table). .github/workflows/mariadb-import.yml now imports
+    -- web/_sql/schema, web/_sql/procedures and web/_sql/seeds — the
+    -- fresh-install files — into MariaDB 11.4 on every change under
+    -- web/_sql/, so a MariaDB-only fault in THOSE files would show up there.
+    -- It does NOT import web/_sql/migrations (this file included), so a
+    -- MariaDB-only fault that only shows up in a migration still has to be
+    -- checked by hand, and the workflow is a warning check, not a required
+    -- one — a red result does not block a pull request from merging. Do not
+    -- read either of those as "this class of drift cannot happen again";
+    -- they only cover what they actually run.
     `effectiveFromKey`      DATETIME
-                            GENERATED ALWAYS AS (COALESCE(`effectiveFrom`, CAST('1000-01-01 00:00:00' AS DATETIME))) STORED
+                            GENERATED ALWAYS AS (COALESCE(`effectiveFrom`, TIMESTAMP'1000-01-01 00:00:00')) STORED
         COMMENT 'NULL-collapsed mirror of effectiveFrom so undated rows dedupe in UQ_tierfeature (settings #150 idiom)',
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`             DATETIME            DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -805,7 +852,7 @@ INSERT INTO `tblSettings` (
     `settingDataType`, `isSensitive`, `isEditable`
 ) VALUES
 ('billing.pricing_engine_enabled', 'System', NULL,
- '0', '0', 'MASTER SWITCH for the flexible pricing/entitlement engine. OFF (0) = entitlements.php resolves tiers from the legacy tblSubscriptionTiers has*/max* columns exactly as before — the new tables are completely inert. ON (1) = web/_functions/pricing.php resolves entitlements from tblFeatures + tblTierFeatures + tblOrgFeatureOverrides (fail-open contract preserved).',
+ '0', '0', 'MASTER SWITCH for the flexible pricing/entitlement engine. It controls the LEGACY has*/max* features only. OFF (0) = entitlements.php resolves those from the tblSubscriptionTiers has*/max* columns exactly as before. ON (1) = web/_functions/pricing.php resolves them from tblFeatures + tblTierFeatures + tblOrgFeatureOverrides (fail-open contract preserved). WARNING: whatever this switch says, those three tables are ALWAYS live for registry-gated features such as the LinksPage extras (LP-01, #216) — entitlements.php g2ml_featureAllowed() and g2ml_featureLimit() read them with the switch off or on, so editing their rows changes what customers get straight away.',
  'boolean', 0, 1),
 ('billing.payg_enabled', 'System', NULL,
  '0', '0', 'Enables pay-as-you-go and PAYG-capped price plans (planType payg / payg_capped). OFF by default — requires usage metering proven in production first.',

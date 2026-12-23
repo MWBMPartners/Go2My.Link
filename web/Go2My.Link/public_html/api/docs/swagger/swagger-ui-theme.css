@@ -69,6 +69,11 @@
     --g2ml-docs-focus-ring:    #0d6efd;
     --g2ml-docs-code-bg:       #f1f3f5;
     --g2ml-docs-code-text:     #1c2733;
+    --g2ml-docs-control-border: #6c757d; /* Edges of boxes and lists, 3 to 1 or more (#337). */
+    --g2ml-docs-ok-ink:        #1b6b2f; /* Green words on the page. */
+    --g2ml-docs-inline-code:   #6a1b9a; /* Computer text inside sentences. */
+    --g2ml-docs-attribute:     #3a3a8c; /* Type names in the schema list. */
+    --g2ml-docs-danger-ink:    #a30000; /* Red words on the page. */
 }
 
 /* ==========================================================================
@@ -205,6 +210,259 @@ body
     }
 }
 
+/* Display choices (#354, section 5) that weigh less than rules below, so they
+   come first. */
+
+:root[data-g2ml-palette="cvd"] a
+{
+    text-decoration: underline !important; /* Links are not shown by colour alone. */
+}
+
+/* "Reduce movement" chosen on the Display settings page. */
+:root[data-g2ml-motion="reduce"] *,
+:root[data-g2ml-motion="reduce"] *::before,
+:root[data-g2ml-motion="reduce"] *::after
+{
+    animation-duration: 0.001ms !important; /* Effectively no animation. */
+    animation-iteration-count: 1 !important; /* Once only. */
+    transition-duration: 0.001ms !important; /* No sliding. */
+    scroll-behavior: auto !important; /* No smooth scrolling. */
+}
+
+/* ==========================================================================
+   Accessibility overrides (#337, WCAG 2.2 AA). They apply in light and dark.
+   The high-contrast rules in section 5 are stronger and still win.
+   "html" in front gives these more weight than Swagger UI's own rules.
+   ========================================================================== */
+
+/* A keyboard focus ring on every control, including "Schemas" (2.4.7). */
+html .swagger-ui *:focus-visible
+{
+    outline: 3px solid var(--g2ml-docs-focus-ring) !important; /* A solid ring. */
+    outline-offset: -1px; /* Drawn at the edge, so a box cannot cut it off. */
+}
+
+/* Version labels: white words on darker patches (1.4.3). */
+html .swagger-ui .info .title small pre.version
+{
+    color: #ffffff; /* White words. */
+}
+
+html .swagger-ui .info .title small
+{
+    background: #4a5568; /* Dark grey, 7.5 to 1. */
+}
+
+html .swagger-ui .info .title small.version-stamp
+{
+    background: #3d6b00; /* Dark green, 6.4 to 1. */
+}
+
+/* The address of the specification file. */
+html .swagger-ui .info a span.url,
+html .swagger-ui .info a .url
+{
+    color: var(--g2ml-docs-link); /* The page's link colour. */
+}
+
+/* The "Authorize" button. */
+html .swagger-ui .scheme-container .auth-wrapper .btn.authorize
+{
+    color: var(--g2ml-docs-ok-ink); /* Readable green words. */
+    border-color: var(--g2ml-docs-ok-ink); /* A matching edge. */
+}
+
+/* Method labels: white words on fills of 4.5 to 1 or better. */
+html .swagger-ui .opblock.opblock-get .opblock-summary-method
+{
+    background: #0b5ed7; /* Blue. */
+}
+
+html .swagger-ui .opblock.opblock-post .opblock-summary-method
+{
+    background: #157347; /* Green. */
+}
+
+html .swagger-ui .opblock.opblock-put .opblock-summary-method
+{
+    background: #8a5300; /* Dark amber. */
+}
+
+html .swagger-ui .opblock.opblock-delete .opblock-summary-method
+{
+    background: #b02a37; /* Red. */
+}
+
+html .swagger-ui .opblock.opblock-patch .opblock-summary-method
+{
+    background: #00627a; /* Blue-green. */
+}
+
+/* Computer text inside sentences, headings in descriptions, and "Schemas". */
+html .swagger-ui .markdown code,
+html .swagger-ui .renderedMarkdown code
+{
+    color: var(--g2ml-docs-inline-code); /* Readable on both pages. */
+}
+
+/* Schema list: "Expand all" buttons and type names. */
+html .swagger-ui .json-schema-2020-12-expand-deep-button
+{
+    color: var(--g2ml-docs-text); /* The ordinary text colour. */
+    background: var(--g2ml-docs-surface-2); /* A quiet patch behind it. */
+}
+
+html .swagger-ui .json-schema-2020-12-accordion
+{
+    background: transparent; /* No pale patch behind the name on the dark page. */
+}
+
+html .swagger-ui .responses-table td.header-col,
+html .swagger-ui .headers-wrapper td
+{
+    color: var(--g2ml-docs-text); /* The ordinary text colour. */
+}
+
+html .swagger-ui .json-schema-2020-12__attribute--primary
+{
+    color: var(--g2ml-docs-attribute); /* Readable type names. */
+}
+
+/* Contact links and descriptions. */
+html .swagger-ui .info a
+{
+    color: var(--g2ml-docs-link); /* The page's link colour. */
+}
+
+html .swagger-ui .markdown p,
+html .swagger-ui .renderedMarkdown p,
+html .swagger-ui .opblock-section-header h4,
+html .swagger-ui .opblock-section-header h4 span,
+html .swagger-ui .examples-select__section-label,
+html .swagger-ui strong.json-schema-2020-12__title
+{
+    color: var(--g2ml-docs-text) !important; /* The ordinary text colour. */
+}
+
+html .swagger-ui .markdown :is(h1, h2, h3, h4, h5, h6),
+html .swagger-ui .renderedMarkdown :is(h1, h2, h3, h4, h5, h6),
+html .swagger-ui section.models h4,
+html .swagger-ui section.models h4 span
+{
+    color: var(--g2ml-docs-text); /* The ordinary text colour. */
+}
+
+/* Where a setting goes, the required marks and the "Accept header" note. */
+html .swagger-ui .parameter__in
+{
+    color: var(--g2ml-docs-text-muted); /* Quiet but readable. */
+}
+
+html .swagger-ui .parameter__name.required span,
+html .swagger-ui .parameter__name.required::after
+{
+    color: var(--g2ml-docs-danger-ink); /* Readable red. */
+}
+
+html .swagger-ui .response-control-media-type__accept-message
+{
+    color: var(--g2ml-docs-ok-ink); /* Readable green. */
+}
+
+/* The "Execute" and "Cancel" buttons. */
+html .swagger-ui .btn.execute.opblock-control__btn
+{
+    background-color: #0b5ed7; /* White words pass on it. */
+    border-color: #0b5ed7; /* A matching edge. */
+    color: #ffffff; /* White words. */
+}
+
+html .swagger-ui .opblock .btn.try-out__btn.cancel
+{
+    color: var(--g2ml-docs-danger-ink); /* Readable red words. */
+    border-color: var(--g2ml-docs-danger-ink); /* A matching edge. */
+}
+
+/* Format labels such as "date-time". */
+html .swagger-ui .json-schema-2020-12__constraint--string
+{
+    background-color: #8a5300; /* White words pass on it. */
+}
+
+/* One faint colour in the dark example boxes. */
+html .swagger-ui .microlight span[style*="color: rgb(211, 99, 99)"]
+{
+    color: #ff9d9d !important; /* Lighter, to beat the colour set on the element. */
+}
+
+/* The open and close arrows and the padlocks follow the text colour, so they
+   do not vanish on the dark page (1.4.11). */
+html .swagger-ui .expand-operation,
+html .swagger-ui .models-control,
+html .swagger-ui .opblock-control-arrow,
+html .swagger-ui .authorization__btn,
+html .swagger-ui .json-schema-2020-12-accordion
+{
+    color: var(--g2ml-docs-text); /* Drawings using "currentColor" follow this. */
+}
+
+html .swagger-ui .expand-operation svg,
+html .swagger-ui .models-control svg,
+html .swagger-ui .opblock-control-arrow svg,
+html .swagger-ui .authorization__btn svg,
+html .swagger-ui .json-schema-2020-12-accordion svg
+{
+    fill: var(--g2ml-docs-text); /* Drawings filled directly. */
+}
+
+/* Display choice (section 5): high contrast drawings. */
+:root[data-g2ml-contrast="more"] .swagger-ui svg
+{
+    fill: var(--g2ml-docs-text); /* Arrows and padlocks in the text colour. */
+}
+
+html .swagger-ui .scheme-container .auth-wrapper .btn.authorize svg
+{
+    fill: var(--g2ml-docs-ok-ink); /* The padlock in the same colour. */
+}
+
+/* Text boxes and lists need an edge that can be seen (1.4.11). */
+html .swagger-ui .filter .operation-filter-input,
+html .swagger-ui select,
+html .swagger-ui .scheme-container select,
+html .swagger-ui input[type="text"],
+html .swagger-ui input[type="password"],
+html .swagger-ui textarea
+{
+    border: 1px solid var(--g2ml-docs-control-border) !important; /* At least 3 to 1. */
+}
+
+/* The contact links are 24 pixels high, so they are easy to hit (2.5.8). */
+html .swagger-ui .info .info__contact a.link,
+html .swagger-ui .info .info__license a.link
+{
+    display: inline-block; /* So that a height applies. */
+    min-height: 24px; /* The smallest height allowed. */
+    line-height: 24px; /* The words sit in the middle. */
+}
+
+/* Display choices (#354, section 5) that weigh less than rules below, so they
+   come first. */
+
+:root[data-g2ml-contrast="more"] .swagger-ui .opblock .opblock-summary-method
+{
+    background: var(--g2ml-docs-text) !important; /* A solid patch. */
+    color: var(--g2ml-docs-bg) !important; /* Opposite text on it. */
+    text-shadow: none !important; /* No faint shading. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui a,
+:root[data-g2ml-contrast="more"] .swagger-ui a span
+{
+    color: var(--g2ml-docs-link) !important; /* Strong link colour. */
+    text-decoration: underline; /* Not colour alone. */
+}
+
 /* ==========================================================================
    3. Dark mode.
 
@@ -234,6 +492,11 @@ body
         --g2ml-docs-focus-ring:  #8ab4f8;
         --g2ml-docs-code-bg:     #11151a;
         --g2ml-docs-code-text:   #e6e9ed;
+        --g2ml-docs-control-border: #868e96; /* Edges on the dark page. */
+        --g2ml-docs-ok-ink:      #8ce99a; /* Green words on the dark page. */
+        --g2ml-docs-inline-code: #e0b0ff; /* Computer text on the dark page. */
+        --g2ml-docs-attribute:   #b8b8ff; /* Type names on the dark page. */
+        --g2ml-docs-danger-ink:  #ff9d9d; /* Red words on the dark page. */
     }
 
     /* Swagger UI's own surfaces. */
@@ -310,9 +573,9 @@ body
         color: var(--g2ml-docs-code-text);
     }
 
+    :root:not([data-bs-theme="light"]) .swagger-ui a,
     :root:not([data-bs-theme="light"]) .swagger-ui .info a,
-    :root:not([data-bs-theme="light"]) .swagger-ui a.nostyle,
-    :root:not([data-bs-theme="light"]) .swagger-ui a
+    :root:not([data-bs-theme="light"]) .swagger-ui a.nostyle
     {
         color: var(--g2ml-docs-link);
     }
@@ -351,6 +614,11 @@ body
     --g2ml-docs-focus-ring:  #8ab4f8;
     --g2ml-docs-code-bg:     #11151a;
     --g2ml-docs-code-text:   #e6e9ed;
+    --g2ml-docs-control-border: #868e96; /* Edges on the dark page. */
+    --g2ml-docs-ok-ink:      #8ce99a; /* Green words on the dark page. */
+    --g2ml-docs-inline-code: #e0b0ff; /* Computer text on the dark page. */
+    --g2ml-docs-attribute:   #b8b8ff; /* Type names on the dark page. */
+    --g2ml-docs-danger-ink:  #ff9d9d; /* Red words on the dark page. */
 }
 
 :root[data-bs-theme="dark"] .swagger-ui,
@@ -425,9 +693,9 @@ body
     color: var(--g2ml-docs-code-text);
 }
 
+:root[data-bs-theme="dark"] .swagger-ui a,
 :root[data-bs-theme="dark"] .swagger-ui .info a,
-:root[data-bs-theme="dark"] .swagger-ui a.nostyle,
-:root[data-bs-theme="dark"] .swagger-ui a
+:root[data-bs-theme="dark"] .swagger-ui a.nostyle
 {
     color: var(--g2ml-docs-link);
 }
@@ -465,5 +733,236 @@ body
     .g2ml-skip-link:focus
     {
         outline: 3px solid CanvasText;
+    }
+}
+
+/* ==========================================================================
+   5. The visitor's other display choices (#354, D-078): colour-blind friendly
+      colours, high contrast and reduced movement. index.php prints the
+      attributes. The second high-contrast copy serves "same as my device".
+   ========================================================================== */
+
+/* Okabe-Ito style colours for the two methods most easily confused. Each block
+   also carries its method's name in words. */
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-post
+{
+    border-color: #00627a; /* A blue-green outline. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-post .opblock-summary-method
+{
+    background: #00627a; /* White words pass on it. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-delete
+{
+    border-color: #a34100; /* An orange-red outline. */
+}
+
+:root[data-g2ml-palette="cvd"] .swagger-ui .opblock.opblock-delete .opblock-summary-method
+{
+    background: #a34100; /* White words pass on it. */
+}
+
+:root[data-g2ml-contrast="more"]
+{
+    --g2ml-docs-bg: #ffffff; /* High contrast bg. */
+    --g2ml-docs-surface: #ffffff; /* High contrast surface. */
+    --g2ml-docs-surface-2: #ffffff; /* High contrast surface-2. */
+    --g2ml-docs-border: #000000; /* High contrast border. */
+    --g2ml-docs-text: #000000; /* High contrast text. */
+    --g2ml-docs-text-muted: #000000; /* High contrast text-muted. */
+    --g2ml-docs-link: #0a3d7a; /* High contrast link. */
+    --g2ml-docs-link-hover: #000000; /* High contrast link-hover. */
+    --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+    --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+    --g2ml-docs-focus-ring: #5b0099; /* High contrast focus-ring. */
+    --g2ml-docs-code-bg: #ffffff; /* High contrast code-bg. */
+    --g2ml-docs-code-text: #000000; /* High contrast code-text. */
+}
+
+@media (prefers-color-scheme: dark)
+{
+    :root[data-g2ml-contrast="more"]:not([data-bs-theme="light"])
+    {
+        --g2ml-docs-bg: #000000; /* High contrast bg. */
+        --g2ml-docs-surface: #000000; /* High contrast surface. */
+        --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+        --g2ml-docs-border: #ffffff; /* High contrast border. */
+        --g2ml-docs-text: #ffffff; /* High contrast text. */
+        --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+        --g2ml-docs-link: #9ecbff; /* High contrast link. */
+        --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+    }
+}
+
+:root[data-g2ml-contrast="more"][data-bs-theme="dark"]
+{
+    --g2ml-docs-bg: #000000; /* High contrast bg. */
+    --g2ml-docs-surface: #000000; /* High contrast surface. */
+    --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+    --g2ml-docs-border: #ffffff; /* High contrast border. */
+    --g2ml-docs-text: #ffffff; /* High contrast text. */
+    --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+    --g2ml-docs-link: #9ecbff; /* High contrast link. */
+    --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+    --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+    --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+    --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+    --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+    --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui,
+:root[data-g2ml-contrast="more"] .swagger-ui :is(h1, h2, h3, h4, h5, p, li, td, th, label, div, span, small, strong)
+{
+    color: var(--g2ml-docs-text) !important; /* Strongest text. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui :is(.scheme-container, section.models, .model-box, .opblock, .opblock-section-header, .opblock-summary, .modal-ux, .microlight, .version-stamp, small, pre)
+{
+    background: var(--g2ml-docs-bg) !important; /* The page colour behind the words. */
+    border-color: var(--g2ml-docs-border) !important; /* A visible line. */
+    box-shadow: none !important; /* No faint shading. */
+    text-shadow: none !important; /* No faint shading. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui :is(.opblock, .microlight)
+{
+    border: 2px solid var(--g2ml-docs-border); /* Each block has an outline. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui .microlight span
+{
+    color: var(--g2ml-docs-code-text) !important; /* Code in one strong colour. */
+}
+
+:root[data-g2ml-contrast="more"] .swagger-ui :is(.btn, select, input, textarea)
+{
+    background-color: var(--g2ml-docs-bg) !important; /* The page colour. */
+    color: var(--g2ml-docs-text) !important; /* Strongest text. */
+    border: 2px solid var(--g2ml-docs-border) !important; /* A visible edge. */
+}
+
+:root[data-g2ml-contrast="more"] *:focus-visible
+{
+    outline: 5px solid var(--g2ml-docs-focus-ring) !important; /* A thick keyboard focus ring. */
+}
+
+@media (prefers-contrast: more)
+{
+    :root[data-g2ml-contrast="auto"]
+    {
+        --g2ml-docs-bg: #ffffff; /* High contrast bg. */
+        --g2ml-docs-surface: #ffffff; /* High contrast surface. */
+        --g2ml-docs-surface-2: #ffffff; /* High contrast surface-2. */
+        --g2ml-docs-border: #000000; /* High contrast border. */
+        --g2ml-docs-text: #000000; /* High contrast text. */
+        --g2ml-docs-text-muted: #000000; /* High contrast text-muted. */
+        --g2ml-docs-link: #0a3d7a; /* High contrast link. */
+        --g2ml-docs-link-hover: #000000; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #5b0099; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #ffffff; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #000000; /* High contrast code-text. */
+    }
+
+    @media (prefers-color-scheme: dark)
+    {
+        :root[data-g2ml-contrast="auto"]:not([data-bs-theme="light"])
+        {
+            --g2ml-docs-bg: #000000; /* High contrast bg. */
+            --g2ml-docs-surface: #000000; /* High contrast surface. */
+            --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+            --g2ml-docs-border: #ffffff; /* High contrast border. */
+            --g2ml-docs-text: #ffffff; /* High contrast text. */
+            --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+            --g2ml-docs-link: #9ecbff; /* High contrast link. */
+            --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+            --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+            --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+            --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+            --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+            --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+        }
+    }
+
+    :root[data-g2ml-contrast="auto"][data-bs-theme="dark"]
+    {
+        --g2ml-docs-bg: #000000; /* High contrast bg. */
+        --g2ml-docs-surface: #000000; /* High contrast surface. */
+        --g2ml-docs-surface-2: #000000; /* High contrast surface-2. */
+        --g2ml-docs-border: #ffffff; /* High contrast border. */
+        --g2ml-docs-text: #ffffff; /* High contrast text. */
+        --g2ml-docs-text-muted: #ffffff; /* High contrast text-muted. */
+        --g2ml-docs-link: #9ecbff; /* High contrast link. */
+        --g2ml-docs-link-hover: #ffffff; /* High contrast link-hover. */
+        --g2ml-docs-header-bg: #000000; /* High contrast header-bg. */
+        --g2ml-docs-header-text: #ffffff; /* High contrast header-text. */
+        --g2ml-docs-focus-ring: #ffd54f; /* High contrast focus-ring. */
+        --g2ml-docs-code-bg: #000000; /* High contrast code-bg. */
+        --g2ml-docs-code-text: #ffffff; /* High contrast code-text. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui,
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(h1, h2, h3, h4, h5, p, li, td, th, label, div, span, small, strong)
+    {
+        color: var(--g2ml-docs-text) !important; /* Strongest text. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(.scheme-container, section.models, .model-box, .opblock, .opblock-section-header, .opblock-summary, .modal-ux, .microlight, .version-stamp, small, pre)
+    {
+        background: var(--g2ml-docs-bg) !important; /* The page colour behind the words. */
+        border-color: var(--g2ml-docs-border) !important; /* A visible line. */
+        box-shadow: none !important; /* No faint shading. */
+        text-shadow: none !important; /* No faint shading. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .opblock,
+    :root[data-g2ml-contrast="auto"] .swagger-ui .microlight
+    {
+        border: 2px solid var(--g2ml-docs-border); /* Each block has an outline. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui a,
+    :root[data-g2ml-contrast="auto"] .swagger-ui a span
+    {
+        color: var(--g2ml-docs-link) !important; /* Strong link colour. */
+        text-decoration: underline; /* Not colour alone. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .microlight span
+    {
+        color: var(--g2ml-docs-code-text) !important; /* Code in one strong colour. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui :is(.btn, select, input, textarea)
+    {
+        background-color: var(--g2ml-docs-bg) !important; /* The page colour. */
+        color: var(--g2ml-docs-text) !important; /* Strongest text. */
+        border: 2px solid var(--g2ml-docs-border) !important; /* A visible edge. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui .opblock .opblock-summary-method
+    {
+        background: var(--g2ml-docs-text) !important; /* A solid patch. */
+        color: var(--g2ml-docs-bg) !important; /* Opposite text on it. */
+        text-shadow: none !important; /* No faint shading. */
+    }
+
+    :root[data-g2ml-contrast="auto"] .swagger-ui svg
+    {
+        fill: var(--g2ml-docs-text); /* Arrows and padlocks in the text colour. */
+    }
+
+    :root[data-g2ml-contrast="auto"] *:focus-visible
+    {
+        outline: 5px solid var(--g2ml-docs-focus-ring) !important; /* A thick keyboard focus ring. */
     }
 }

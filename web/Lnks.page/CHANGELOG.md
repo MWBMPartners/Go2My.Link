@@ -1,4 +1,4 @@
-# Lnks.page (Links Page) — Changelog
+# Lnks.Page (Links Page) — Changelog
 
 All notable changes to this component will be documented in this file.
 

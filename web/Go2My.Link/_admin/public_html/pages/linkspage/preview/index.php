@@ -71,12 +71,13 @@
 // requirement directly on this specific, ownership-sensitive route.
 // ============================================================================
 
+// Turn away anyone who is not signed in; requireAuth redirects or stops the request.
 requireAuth('User');
 
 // ============================================================================
 // 🎨 Load the Component C LinksPage resolver + renderer (#45) so this page
 // can build/render the SAME model the public site uses — REUSED, never
-// reimplemented. Component A Admin and Component C (Lnks.page) are
+// reimplemented. Component A Admin and Component C (Lnks.Page) are
 // channel-split only for their public_html/ web roots; everything else
 // (including Lnks.page/_functions) deploys to the SAME remote root (see
 // .github/workflows/sftp-deploy.yml), so this relative require is
@@ -84,26 +85,31 @@ requireAuth('User');
 // rather than a fatal error.
 // ============================================================================
 
+// Work out where the resolver file is (six folders up, in the Lnks.Page site's folder).
 $linkspageResolverPath = dirname(__DIR__, 6)
     . DIRECTORY_SEPARATOR . 'Lnks.page'
     . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'linkspage_resolver.php';
 
+// Work out where the renderer file is (six folders up, in the Lnks.Page site's folder).
 $linkspageRendererPath = dirname(__DIR__, 6)
     . DIRECTORY_SEPARATOR . 'Lnks.page'
     . DIRECTORY_SEPARATOR . '_functions'
     . DIRECTORY_SEPARATOR . 'linkspage_renderer.php';
 
+// Load the resolver only when its file exists and its function is not already loaded.
 if (file_exists($linkspageResolverPath) && !function_exists('g2ml_linkspageBuildOwnerPreviewModel'))
 {
     require_once $linkspageResolverPath;
 }
 
+// Load the renderer only when its file exists and its function is not already loaded.
 if (file_exists($linkspageRendererPath) && !function_exists('g2ml_renderLinksPage'))
 {
     require_once $linkspageRendererPath;
 }
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('linkspage.preview_title');
 } else {
@@ -115,10 +121,16 @@ if (function_exists('__')) {
     $pageDesc = 'Preview your LinksPage before publishing it.';
 }
 
+// Find the signed-in person and their user number.
 $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
-$pageUID       = (int) ($_GET['id'] ?? 0);
+// The page number asked for in the address (0 when none was given), and nothing loaded yet.
+$pageUID       = 0;
+if (isset($_GET['id']))
+{
+    $pageUID = (int) $_GET['id']; // Made a whole number.
+}
 $loadError     = '';
 $pageData      = null;
 $pageItems     = [];
@@ -136,20 +148,24 @@ else
     // this route and an IDOR — there is no separate, bypassable check.
     $pageData = g2ml_linkspageManageGetPageForOwner($pageUID, $userUID);
 
+    // If no page came back (it does not exist, it is not this person's, or the database failed), say so.
     if ($pageData === null)
     {
         $loadError = 'LinksPage not found, or you do not have permission to preview it.';
     }
 }
 
+// When a page was found, load its links and build the preview.
 if ($pageData !== null)
 {
     $pageItems = g2ml_linkspageManageListItemsForPage($pageUID, $userUID);
 
+    // Build the preview only when both the resolver and the renderer are loaded.
     if (function_exists('g2ml_linkspageBuildOwnerPreviewModel') && function_exists('g2ml_renderLinksPage'))
     {
         $previewModel = g2ml_linkspageBuildOwnerPreviewModel($pageData, $pageItems);
 
+        // If no template can be used, say so; otherwise render the preview.
         if ($previewModel === null)
         {
             $loadError = 'This LinksPage cannot be previewed right now — no active template is available. Please contact support.';
@@ -182,6 +198,7 @@ if ($pageData !== null)
     }
 }
 
+// Record that the preview was viewed, when the activity log is available.
 if (function_exists('logActivity'))
 {
     if ($pageData === null)
@@ -193,6 +210,7 @@ if (function_exists('logActivity'))
         $previewLogStatus = 'success';
     }
 
+    // Write the log line with the page number.
     logActivity('view_linkspage_preview', $previewLogStatus, 200, [
         'userUID' => $userUID,
         'logData' => ['pageUID' => $pageUID],
@@ -207,7 +225,7 @@ if (function_exists('logActivity'))
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <h1 id="linkspage-preview-heading" class="h2 mb-0">
                 <i class="fas fa-eye" aria-hidden="true"></i>
-                <?php if (function_exists('__')) { echo __('linkspage.preview_heading'); } else { echo 'Preview LinksPage'; } ?>
+                <?php if (function_exists('__')) { echo __('linkspage.preview_heading'); } else { echo 'Preview LinksPage'; } // The page heading, translated when possible. ?>
             </h1>
             <div class="d-flex gap-2">
                 <?php if ($pageData !== null) { ?>
@@ -223,15 +241,15 @@ if (function_exists('logActivity'))
             </div>
         </div>
 
-        <?php if ($loadError !== '') { ?>
+        <?php if ($loadError !== '') { // Show the error when the page could not be loaded. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($loadError); ?>
         </div>
 
-        <?php } else { ?>
+        <?php } else { // Otherwise show the preview. ?>
 
-        <?php if ((int) $pageData['isPublished'] === 1) { ?>
+        <?php if ((int) $pageData['isPublished'] === 1) { // A published page says so; a draft warns that nobody else can see it. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-globe" aria-hidden="true"></i>
             <?php if (function_exists('__')) { echo __('linkspage.preview_banner_published'); } else { echo 'This LinksPage is already published and publicly visible.'; } ?>
@@ -247,7 +265,7 @@ if (function_exists('logActivity'))
         <div class="lp-preview-frame-wrapper">
             <iframe
                 class="lp-preview-frame"
-                srcdoc="<?php echo $previewSrcDoc; ?>"
+                srcdoc="<?php echo $previewSrcDoc; // The preview document, already escaped for this attribute. ?>"
                 title="<?php if (function_exists('__')) { echo __('linkspage.preview_iframe_title'); } else { echo 'Live preview of your LinksPage'; } ?>"
                 sandbox="">
             </iframe>

@@ -39,6 +39,7 @@
  * ============================================================================
  */
 
+// Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
     $pageTitle = __('org.short_domains_title');
 } else {
@@ -50,22 +51,55 @@ if (function_exists('__')) {
     $pageDesc = 'Manage your organisation\'s short URL domains.';
 }
 
+// Find the signed-in person and their organisation.
 $currentUser = getCurrentUser();
 $orgHandle   = $currentUser['orgHandle'];
 
+// Refuse anyone outside an organisation or without the right to manage it.
 if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
 {
-    echo '<div class="container py-5"><div class="alert alert-danger">';
-    echo '<i class="fas fa-lock" aria-hidden="true"></i> ';
-    echo 'You do not have permission to manage short domains.';
-    echo '</div></div>';
+    if (function_exists('__')) {
+        $deniedMessage = __('org.short_domains_error_forbidden');
+    } else {
+        $deniedMessage = 'You do not have permission to manage short domains.';
+    }
+    g2ml_renderOrgAccessDenied($orgHandle, $deniedMessage);
     return;
 }
 
 $actionSuccess  = '';
+if (isset($GLOBALS['_g2ml_saved']['message']))
+{
+    $actionSuccess = (string) $GLOBALS['_g2ml_saved']['message']; // The message saved before the redirect.
+}
 $actionError    = '';
+// The domain typed in a refused add, so it need not be typed again (#337, WCAG 3.3.7).
+$keptShortDomain = ''; // Empty until an add is refused.
 $newDnsRecords  = null;
 $newDomainName  = '';
+
+if (isset($GLOBALS['_g2ml_saved']['dnsRecords']))
+{
+    $newDnsRecords = $GLOBALS['_g2ml_saved']['dnsRecords'];
+    // The domain name saved with the records, or an empty one when none was saved.
+    if (isset($GLOBALS['_g2ml_saved']['domainName']))
+    {
+        $newDomainName = (string) $GLOBALS['_g2ml_saved']['domainName']; // The domain just added.
+    }
+}
+
+// A visit after signing in again: the domain typed into the add form when the
+// sign-in ran out is put back, once, for the same account (D-094).
+if ($_SERVER['REQUEST_METHOD'] === 'GET')
+{
+    $typedBack = g2ml_formTypedBack(['short_domain', 'action_type'], ['action_type' => 'add_short_domain']);
+
+    if ($typedBack !== null) // Put back: say so.
+    {
+        $keptShortDomain = g2ml_formRefillText($typedBack, 'short_domain'); // As typed.
+        $actionError     = g2ml_formRefillNotice(); // Says what happened.
+    }
+}
 
 // ============================================================================
 // Handle POST actions
@@ -73,13 +107,28 @@ $newDomainName  = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST')
 {
-    $csrfToken     = $_POST['_csrf_token'] ?? '';
-    $actionType    = $_POST['action_type'] ?? '';
-    $postDomainUID = (int) ($_POST['domain_uid'] ?? 0);
+    // The security token, the action and the domain number, each empty or 0 when not sent.
+    $csrfToken     = '';
+    if (isset($_POST['_csrf_token']))
+    {
+        $csrfToken = $_POST['_csrf_token']; // Checked below.
+    }
+    $actionType    = '';
+    if (isset($_POST['action_type']))
+    {
+        $actionType = $_POST['action_type']; // Compared with the known actions below.
+    }
+    $postedDomainUIDRaw = 0;
+    if (isset($_POST['domain_uid']))
+    {
+        $postedDomainUIDRaw = $_POST['domain_uid']; // Made a whole number wherever it is used.
+    }
+    $postDomainUID = (int) $postedDomainUIDRaw;
 
     // Per-row actions use a CSRF form name namespaced by the domain UID so that
-    // a page rendering many rows does not overwrite a single shared token slot
-    // (see #147). The add form keeps its own stable name.
+    // a page rendering many rows does not push earlier rows' tokens out of the
+    // few kept for one shared name (see #147 and #291). The add form keeps its
+    // own stable name.
     if ($actionType === 'add_short_domain')
     {
         $csrfFormName = 'org_short_domains_add';
@@ -108,14 +157,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
 
     if (!g2ml_validateCSRFToken($csrfToken, $csrfFormName))
     {
-        $actionError = 'Session expired. Please try again.';
+        // Only the add form has typing to put back (form_refill.php, D-094).
+        $typedBack = g2ml_formTypedBack(['short_domain'], ['action_type' => 'add_short_domain']);
+
+        if ($typedBack !== null) // Put back: say so.
+        {
+            $keptShortDomain = g2ml_formRefillText($typedBack, 'short_domain'); // As typed.
+            $actionError     = g2ml_formRefillNotice(); // Says what happened.
+        }
+        else // Not put back: the usual words.
+        {
+            $actionError = g2ml_words('form.error_session', 'Your session has expired. Please reload the page and try again.');
+        }
     }
     else
     {
         switch ($actionType)
         {
             case 'add_short_domain':
-                $domain = strtolower(trim(g2ml_sanitiseInput($_POST['short_domain'] ?? '')));
+                // The domain as typed, or an empty one when it was not sent.
+                $postedShortDomain = '';
+                if (isset($_POST['short_domain']))
+                {
+                    $postedShortDomain = $_POST['short_domain']; // Cleaned and lower-cased just below.
+                }
+                $domain = strtolower(trim(g2ml_sanitiseInput($postedShortDomain)));
                 $result = addOrgShortDomain($orgHandle, $domain);
                 if ($result['success'])
                 {
@@ -126,11 +192,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 else
                 {
                     $actionError = $result['error'];
+                    $keptShortDomain = g2ml_postedText('short_domain'); // Shown again (#337).
                 }
                 break;
 
             case 'verify_short_domain':
-                $domainUID = (int) ($_POST['domain_uid'] ?? 0);
+                $domainUID = (int) $postedDomainUIDRaw;
                 $result    = verifyOrgShortDomain($domainUID, $orgHandle);
                 if ($result['verified'])
                 {
@@ -138,26 +205,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 else
                 {
-                    $actionError = $result['error'] ?? 'Verification failed.';
+                    // Show the reason given, or the usual words when none was given.
+                    if (isset($result['error']))
+                    {
+                        $actionError = $result['error']; // The reason given.
+                    }
+                    else
+                    {
+                        $actionError = 'Verification failed.';
+                    }
                 }
                 break;
 
+            // Make the chosen domain the default.
             case 'set_default':
-                $domainUID = (int) ($_POST['domain_uid'] ?? 0);
+                $domainUID = (int) $postedDomainUIDRaw;
                 $result    = setDefaultShortDomain($domainUID, $orgHandle);
                 if ($result['success']) { $actionSuccess = 'Default short domain updated.'; }
                 else { $actionError = $result['error']; }
                 break;
 
+            // Remove the chosen domain.
             case 'remove_short_domain':
-                $domainUID = (int) ($_POST['domain_uid'] ?? 0);
+                $domainUID = (int) $postedDomainUIDRaw;
                 $result    = removeOrgShortDomain($domainUID, $orgHandle);
                 if ($result['success']) { $actionSuccess = 'Short domain removed.'; }
                 else { $actionError = $result['error']; }
                 break;
 
+            // Set which LinksPage the chosen domain shows as its fallback.
             case 'set_domain_linkspage':
-                $domainUID = (int) ($_POST['domain_uid'] ?? 0);
+                $domainUID = (int) $postedDomainUIDRaw;
 
                 // Type-check BEFORE any string coercion — a crafted array
                 // value (links_page_uid[]=x) is treated as absent rather than
@@ -184,8 +262,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                     $selectedLinksPageUID = (int) $linksPageRaw;
                 }
 
+                // Save the designation; setShortDomainLinksPage() checks again that the page is a published one of this organisation.
                 $result = setShortDomainLinksPage($domainUID, $orgHandle, $selectedLinksPageUID);
 
+                // Show a success message, or the reason the save was refused.
                 if ($result['success'])
                 {
                     $actionSuccess = 'LinksPage designation updated.';
@@ -197,6 +277,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 break;
         }
     }
+}
+
+// The change worked: redirect, so a reload does not send the form again (#293).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $actionSuccess !== '' && $actionError === '')
+{
+    $GLOBALS['_g2ml_after_save'] = [
+        'message'    => $actionSuccess,
+        'dnsRecords' => $newDnsRecords,
+        'domainName' => $newDomainName,
+    ];
 }
 
 // Load data
@@ -220,14 +310,14 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
             <i class="fas fa-bolt" aria-hidden="true"></i> Short Domains
         </h1>
 
-        <?php if ($actionSuccess !== '') { ?>
+        <?php if ($actionSuccess !== '') { // Show the success message when there is one. ?>
         <div class="alert alert-success" role="status">
             <i class="fas fa-check-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionSuccess); ?>
         </div>
         <?php } ?>
 
-        <?php if ($actionError !== '') { ?>
+        <?php if ($actionError !== '') { // Show the error message when there is one. ?>
         <div class="alert alert-danger" role="alert">
             <i class="fas fa-exclamation-circle" aria-hidden="true"></i>
             <?php echo g2ml_sanitiseOutput($actionError); ?>
@@ -235,15 +325,15 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
         <?php } ?>
 
         <!-- Info -->
-        <div class="alert alert-info mb-4">
+        <div class="alert alert-info mb-4" role="status">
             <i class="fas fa-info-circle" aria-hidden="true"></i>
             Short domains are used in your shortened URLs (e.g., <code>yourdomain.link/abc123</code>).
             A domain only starts routing traffic once its ownership is <strong>verified</strong> below —
             see the full step-by-step guide at
-            <a href="https://go2my.link/help/custom-domains">Help &rarr; Using your own short domain</a>.
+            <a href="<?php echo g2ml_mainSiteURL('/help/custom-domains'); // The help page's address on the main site. ?>">Help &rarr; Using your own short domain</a>.
         </div>
 
-        <?php if ($newDnsRecords !== null) { ?>
+        <?php if ($newDnsRecords !== null) { // Show the records to set only straight after a domain was added. ?>
         <!-- ================================================================ -->
         <!-- Just-added domain — DNS records to set right now                  -->
         <!-- ================================================================ -->
@@ -292,10 +382,10 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
         <!-- ================================================================ -->
         <div class="card shadow-sm mb-4">
             <div class="card-header">
-                <h2 class="h5 mb-0">Your Short Domains (<?php echo count($shortDomains); ?>)</h2>
+                <h2 class="h5 mb-0">Your Short Domains (<?php echo count($shortDomains); // How many short domains the organisation has. ?>)</h2>
             </div>
 
-            <?php if (empty($shortDomains)) { ?>
+            <?php if (empty($shortDomains)) { // Show the empty-state card when there are no short domains. ?>
             <div class="card-body text-center text-body-secondary py-4">
                 <i class="fas fa-bolt fa-2x mb-2" aria-hidden="true"></i>
                 <p class="mb-0">No short domains configured yet.</p>
@@ -351,7 +441,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                     </form>
                                     <?php } ?>
 
-                                    <?php if (!(int) $sd['isDefault'] && $sd['verificationStatus'] === 'verified') { ?>
+                                    <?php if (!(int) $sd['isDefault'] && $sd['verificationStatus'] === 'verified') { // Offer "Set Default" only for a verified domain that is not already the default. ?>
                                     <form action="/org/short-domains" method="POST" class="d-inline">
                                         <?php echo g2ml_csrfField('set_default_short_domain_' . (int) $sd['shortDomainUID']); ?>
                                         <input type="hidden" name="action_type" value="set_default">
@@ -362,7 +452,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                     </form>
                                     <?php } ?>
 
-                                    <?php if (!(int) $sd['isDefault']) { ?>
+                                    <?php if (!(int) $sd['isDefault']) { // Offer "Remove" only for a domain that is not the default. ?>
                                     <form action="/org/short-domains" method="POST" class="d-inline"
                                           onsubmit="return confirm('Remove this short domain?');">
                                         <?php echo g2ml_csrfField('remove_short_domain_' . (int) $sd['shortDomainUID']); ?>
@@ -376,7 +466,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                     <?php } ?>
                                 </div>
 
-                                <?php if ($sd['verificationStatus'] === 'verified') { ?>
+                                <?php if ($sd['verificationStatus'] === 'verified') { // Offer the LinksPage fallback only for a verified domain. ?>
                                 <!-- ============================================================ -->
                                 <!-- Custom-domain LinksPage fallback designation (Component C.4, #46) -->
                                 <!-- Only offered for a VERIFIED domain — an unverified domain routes -->
@@ -412,7 +502,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                 <?php } ?>
                                 <?php } ?>
 
-                                <?php if ($sd['verificationStatus'] !== 'verified' && $sd['verificationToken'] !== null) { ?>
+                                <?php if ($sd['verificationStatus'] !== 'verified' && $sd['verificationToken'] !== null) { // Show the DNS records while the domain is unverified and has a token. ?>
                                 <details class="mt-2">
                                     <summary class="small text-body-secondary" style="cursor: pointer;">Show DNS records</summary>
                                     <div class="table-responsive mt-1">
@@ -455,7 +545,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
             </div>
             <div class="card-body">
                 <form action="/org/short-domains" method="POST" novalidate>
-                    <?php echo g2ml_csrfField('org_short_domains_add'); ?>
+                    <?php echo g2ml_csrfField('org_short_domains_add'); // The hidden security token for the add form. ?>
                     <input type="hidden" name="action_type" value="add_short_domain">
 
                     <div class="row g-3">
@@ -467,7 +557,7 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                                 'label'    => 'Short Domain',
                                 'type'     => 'text',
                                 'required' => true,
-                                'value'    => '',
+                                'value'    => $keptShortDomain, // What was typed, after a refused add (#337).
                                 'helpText' => 'e.g., mylinks.co — you will be shown DNS records to verify ownership after adding.',
                             ]);
                             ?>
@@ -490,12 +580,12 @@ $orgPublishedLinksPages = getOrgPublishedLinksPages($orgHandle);
                 <h2 class="h5 mb-0"><i class="fas fa-book" aria-hidden="true"></i> DNS Provider Reference</h2>
             </div>
             <div class="card-body">
-                <?php echo g2ml_dnsProviderHintsHTML(); ?>
+                <?php echo g2ml_dnsProviderHintsHTML(); // Hints for the common DNS providers. ?>
                 <p class="text-body-secondary small mb-0">
                     HTTPS (the padlock in the address bar) is currently set up by hand for each
                     domain — see
-                    <a href="https://go2my.link/help/custom-domains#cd-s9">Help &rarr; Using your own short domain</a>,
-                    or <a href="https://go2my.link/contact">get in touch</a> and we will arrange it
+                    <a href="<?php echo g2ml_mainSiteURL('/help/custom-domains#cd-s9'); ?>">Help &rarr; Using your own short domain</a>,
+                    or <a href="<?php echo g2ml_mainSiteURL('/contact'); ?>">get in touch</a> and we will arrange it
                     with you.
                 </p>
             </div>

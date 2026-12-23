@@ -33,16 +33,59 @@
  */
 
 // 🛡️ Ensure variables exist
-$displayName = $displayName ?? 'User';
-$downloadURL = $downloadURL ?? '#';
-$expiryHours = $expiryHours ?? 48;
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $displayName, used when the caller gave none.
+if (!isset($displayName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $displayName = 'User'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $downloadURL, used when the caller gave none.
+if (!isset($downloadURL)) // Not given, or given as null.
+{
+    $downloadURL = '#'; // Use the default.
+}
+
+// Default for $expiryHours, used when the caller gave none.
+if (!isset($expiryHours)) // Not given, or given as null.
+{
+    $expiryHours = 48; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
+
+// What the file holds, in plain words; it must not promise "all" (#366, D-096).
+$contentsText = 'Your data export has been generated and is ready for download. It is a JSON file holding your account data, links and other records. It does not hold everything: the export page lists what is left out.';
+
+// The translated sentence, when the word lookup is loaded (it is on every site page).
+if (function_exists('g2ml_words'))
+{
+    // Look it up, with the English above as the fallback.
+    $contentsText = g2ml_words('email.export_ready_contents', $contentsText);
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -84,15 +127,14 @@ $preheader   = $preheader ?? '';
             <div class="content">
                 <h2>Your Data Export is Ready</h2>
 
-                <p>Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); ?>,</p>
+                <p>Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); // Show $displayName, made safe for HTML. ?>,</p>
 
                 <p>
-                    Your data export has been generated and is ready for download. This file
-                    contains all personal data we hold about your account in JSON format.
+                    <?php echo htmlspecialchars($contentsText, ENT_QUOTES, 'UTF-8'); // What the file holds (#366). ?>
                 </p>
 
                 <div class="cta">
-                    <a href="<?php echo htmlspecialchars($downloadURL, ENT_QUOTES, 'UTF-8'); ?>">
+                    <a href="<?php echo htmlspecialchars($downloadURL, ENT_QUOTES, 'UTF-8'); // Show $downloadURL, made safe for HTML. ?>">
                         Download Your Data
                     </a>
                 </div>
@@ -100,7 +142,7 @@ $preheader   = $preheader ?? '';
                 <div class="alert-warning">
                     <p>
                         <strong>Important:</strong> This download link expires in
-                        <?php echo (int) $expiryHours; ?> hours. After that, you'll need
+                        <?php echo (int) $expiryHours; // The hours the link works for. ?> hours. After that, you'll need
                         to request a new export.
                     </p>
                 </div>
@@ -112,7 +154,7 @@ $preheader   = $preheader ?? '';
             </div>
             <div class="footer">
                 <p>
-                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                     <br>
                     <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

@@ -66,62 +66,77 @@ if (!defined('DB_HOST'))
 {
     $g2mlEntEnvHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the address from the test settings when one is given, and the local machine when it is not.
     if ($g2mlEntEnvHost === false || $g2mlEntEnvHost === '')
     {
         $g2mlEntEnvHost = '127.0.0.1';
     }
 
+    // Tell the application's database layer the host to use.
     define('DB_HOST', $g2mlEntEnvHost);
 }
 
+// Do the same for the database port.
 if (!defined('DB_PORT'))
 {
     $g2mlEntEnvPort = getenv('G2ML_TEST_DB_PORT');
 
+    // Use port 3306 when the test settings give none.
     if ($g2mlEntEnvPort === false || $g2mlEntEnvPort === '')
     {
         $g2mlEntEnvPort = '3306';
     }
 
+    // Tell the application's database layer the port, as a number.
     define('DB_PORT', (int) $g2mlEntEnvPort);
 }
 
+// Do the same for the database user.
 if (!defined('DB_USER'))
 {
     $g2mlEntEnvUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the root user when the test settings give none.
     if ($g2mlEntEnvUser === false || $g2mlEntEnvUser === '')
     {
         $g2mlEntEnvUser = 'root';
     }
 
+    // Tell the application's database layer the user.
     define('DB_USER', $g2mlEntEnvUser);
 }
 
+// Do the same for the database password.
 if (!defined('DB_PASS'))
 {
     $g2mlEntEnvPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when the test settings give none.
     if ($g2mlEntEnvPass === false)
     {
         $g2mlEntEnvPass = '';
     }
 
+    // Tell the application's database layer the password.
     define('DB_PASS', $g2mlEntEnvPass);
 }
 
+// Do the same for the database name.
 if (!defined('DB_NAME'))
 {
     $g2mlEntEnvName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the standard test database name when the test settings give none.
     if ($g2mlEntEnvName === false || $g2mlEntEnvName === '')
     {
         $g2mlEntEnvName = 'mwtools_Go2MyLink';
     }
 
+    // Tell the application's database layer the name.
     define('DB_NAME', $g2mlEntEnvName);
 }
 
+// Set the character set, unless another test file already did.
 if (!defined('DB_CHARSET'))
 {
     define('DB_CHARSET', 'utf8mb4');
@@ -158,6 +173,7 @@ function g2ml_ent_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop the whole test run if a set-up query fails.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -213,18 +229,21 @@ function g2ml_ent_insert_user(mysqli $db, string $orgHandle, string $role, strin
 {
     $statement = mysqli_prepare(
         $db,
-        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())'
     );
 
+    // The values for the new user row: the marker as name, a made-up e-mail address, a dummy password hash and an active flag.
     $username     = $marker;
     $email        = $marker . '@ent146.test';
     $passwordHash = 'x';
     $isActive     = 1;
 
+    // Bind the values and run the insert.
     mysqli_stmt_bind_param($statement, 'sssssi', $orgHandle, $username, $email, $passwordHash, $role, $isActive);
     $ok = mysqli_stmt_execute($statement);
 
+    // Stop the run if the insert failed, after closing the statement.
     if ($ok === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -232,6 +251,7 @@ function g2ml_ent_insert_user(mysqli $db, string $orgHandle, string $role, strin
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Read the new user's number and close the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -255,12 +275,14 @@ function g2ml_ent_insert_session(mysqli $db, int $userUID, string $tokenHash): v
         . 'VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
 
+    // The values for the new session row: a documentation-range address, a test agent name, an expiry in one hour and an active flag.
     $ipAddress  = '203.0.113.146';
     $userAgent  = 'IntegrationTest/1.0';
     $deviceInfo = 'Test on Test';
     $expiresAt  = date('Y-m-d H:i:s', time() + 3600);
     $isActive   = 1;
 
+    // Bind the values to the insert.
     mysqli_stmt_bind_param(
         $statement,
         'isssssi',
@@ -273,9 +295,11 @@ function g2ml_ent_insert_session(mysqli $db, int $userUID, string $tokenHash): v
         $isActive
     );
 
+    // Run the insert and close the statement.
     $ok = mysqli_stmt_execute($statement);
     mysqli_stmt_close($statement);
 
+    // Stop the run if the insert failed.
     if ($ok === false)
     {
         throw new RuntimeException('Insert (session) failed: ' . mysqli_error($db));
@@ -298,14 +322,18 @@ function g2ml_ent_login_as(mysqli $db, string $orgHandle, string $role): void
     static $counter = 0;
     $counter++;
 
+    // A unique marker for this user, made from a counter and a hash of the time.
     $marker = 'ent' . $counter . substr(hash('sha256', (string) microtime(true)), 0, 10);
 
+    // Make the user in the database.
     $userUID = g2ml_ent_insert_user($db, $orgHandle, $role, $marker);
 
+    // Make a session token and store its hash for that user.
     $plainToken = 'plain_' . $marker;
     $tokenHash  = hash('sha256', $plainToken);
     g2ml_ent_insert_session($db, $userUID, $tokenHash);
 
+    // Put the same values in the session, so the code under test sees this user as signed in.
     $_SESSION['session_token']   = $plainToken;
     $_SESSION['user_uid']        = $userUID;
     $_SESSION['user_role']       = $role;
@@ -351,6 +379,7 @@ g2ml_ent_exec(
     . "ON DUPLICATE KEY UPDATE `maxLinks` = VALUES(`maxLinks`), `sortOrder` = VALUES(`sortOrder`)"
 );
 
+// Make sure the default organisation exists.
 g2ml_ent_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -358,6 +387,7 @@ g2ml_ent_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Make the test organisation, on the tight tier.
 g2ml_ent_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -373,14 +403,17 @@ test('g2ml_getOrgTier: resolves the real org->tier JOIN and normalises the row c
     g2ml_ent_logout();
     g2ml_clearOrgTierCache('ent146org');
 
+    // Look up the organisation's tier the real way.
     $tier = g2ml_getOrgTier('ent146org');
 
+    // The tier must be the tight tier, with its real values normalised to the right types.
     assert_same('ent146tight', $tier['tierID'], 'The org\'s own assigned tierID is resolved');
     assert_same(2, $tier['maxLinks'], 'maxLinks reflects the real seeded value for this tier');
     assert_same(null, $tier['maxCustomDomains'], 'A NULL tier column normalises to null (unlimited)');
     assert_false($tier['unlimited'], 'A real, active tier is never the unlimited sentinel');
     assert_false($tier['hasAnalytics'], 'A TINYINT(0) column normalises to strict false');
 
+    // Clear the cached tier so later tests start fresh.
     g2ml_clearOrgTierCache('ent146org');
 });
 
@@ -393,12 +426,15 @@ test('g2ml_getOrgTier: an org with no tblOrganisations row falls back to the rea
     g2ml_ent_logout();
     g2ml_clearOrgTierCache('ent146-nonexistent-org');
 
+    // Look up the tier of an organisation that does not exist.
     $tier = g2ml_getOrgTier('ent146-nonexistent-org');
 
+    // It must be the Free tier, which is finite and not the unlimited one.
     assert_same('free', $tier['tierID'], 'An org with no row resolves to the lowest-sortOrder ACTIVE tier (Free)');
     assert_false($tier['unlimited'], 'The Free fallback is a real, finite tier — never the unlimited sentinel');
     assert_true($tier['maxLinks'] !== null, 'The real Free tier has a finite maxLinks (per seed 001)');
 
+    // Clear the cached tier so later tests start fresh.
     g2ml_clearOrgTierCache('ent146-nonexistent-org');
 });
 
@@ -412,21 +448,47 @@ test('createShortURL (#146): a tight maxLinks tier blocks a new create once the 
     g2ml_clearOrgTierCache('ent146org');
     g2ml_ent_logout();
 
+    // The first link is within the limit.
     $first = createShortURL('https://example.com/ent146-first', ['orgHandle' => 'ent146org', 'userUID' => null]);
     assert_true($first['success'], 'The first link, within the tier limit of 2, is accepted');
 
+    // The second link is exactly at the limit.
     $second = createShortURL('https://example.com/ent146-second', ['orgHandle' => 'ent146org', 'userUID' => null]);
     assert_true($second['success'], 'The second link, AT the tier limit of 2, is accepted');
 
+    // There must be exactly two links in the database.
     assert_same(2, g2ml_ent_count_active_links($db, 'ent146org'), 'Precondition: exactly 2 active links exist');
 
+    // A third link is over the limit and must be refused.
     $third = createShortURL('https://example.com/ent146-third', ['orgHandle' => 'ent146org', 'userUID' => null]);
     assert_false($third['success'], 'A third link, OVER the tier limit of 2, is rejected');
-    assert_true(($third['limitReached'] ?? false) === true, 'The rejection is flagged limitReached => true');
-    assert_contains('limit', $third['error'] ?? '', 'The rejection error mentions the limit');
 
+    if (isset($third['limitReached'])) // The rejection says whether the limit was the reason.
+    {
+        $thirdLimitReached = $third['limitReached']; // Use that answer.
+    }
+    else // The rejection does not say.
+    {
+        $thirdLimitReached = false; // Treat it as not flagged.
+    }
+
+    if (isset($third['error'])) // The rejection carries an error message.
+    {
+        $thirdError = $third['error']; // Use that message.
+    }
+    else // There is no error message.
+    {
+        $thirdError = ''; // Empty text, so the check below fails clearly.
+    }
+
+    // The refusal must be flagged as a limit and the message must mention the limit.
+    assert_true($thirdLimitReached === true, 'The rejection is flagged limitReached => true');
+    assert_contains('limit', $thirdError, 'The rejection error mentions the limit');
+
+    // No third link must have been written.
     assert_same(2, g2ml_ent_count_active_links($db, 'ent146org'), 'The rejected create wrote NO new row — the existing 2 links are untouched');
 
+    // Remove the test links and clear the cached tier.
     g2ml_ent_delete_links($db, 'ent146org');
     g2ml_clearOrgTierCache('ent146org');
 });
@@ -450,16 +512,20 @@ test('createShortURL (#146): a GlobalAdmin acting context is never blocked, even
     g2ml_ent_login_as($db, '[default]', 'GlobalAdmin');
     g2ml_clearOrgTierCache('ent146org');
 
+    // Create one more link, as a global administrator, for the full organisation.
     $result = createShortURL('https://example.com/ent146-ga-over', ['orgHandle' => 'ent146org', 'userUID' => null]);
 
+    // It must succeed, and be written as the third link.
     assert_true($result['success'], 'GlobalAdmin creating for an org already OVER its tier limit must still succeed');
     assert_same(3, g2ml_ent_count_active_links($db, 'ent146org'), 'The GlobalAdmin create was NOT blocked and wrote a 3rd row');
 
+    // Sign out, remove the test links and clear the cached tier.
     g2ml_ent_logout();
     g2ml_ent_delete_links($db, 'ent146org');
     g2ml_clearOrgTierCache('ent146org');
 });
 
+// The default organisation must never be blocked by any tier limit.
 test('createShortURL (#146): the [default] org is never blocked by any tier limit', function () use ($db): void
 {
     g2ml_ent_logout();
@@ -470,8 +536,10 @@ test('createShortURL (#146): the [default] org is never blocked by any tier limi
     // suite run may have created many).
     $result = createShortURL('https://example.com/ent146-default-org', ['orgHandle' => '[default]', 'userUID' => null]);
 
+    // The create must have succeeded.
     assert_true($result['success'], 'A create for the [default] org is never blocked by maxLinks');
 
+    // If a short code was made, remove that test link again.
     if (is_string($result['shortCode']))
     {
         $statement = mysqli_prepare($db, 'DELETE FROM `tblShortURLs` WHERE `shortCode` = ? AND `orgHandle` = ?');
@@ -481,6 +549,7 @@ test('createShortURL (#146): the [default] org is never blocked by any tier limi
         mysqli_stmt_close($statement);
     }
 
+    // Clear the cached tier so later tests start fresh.
     g2ml_clearOrgTierCache('[default]');
 });
 
@@ -512,16 +581,21 @@ test('createShortURL (#146): a simulated tier-lookup failure fails OPEN — the 
         return false;
     };
 
+    // Clear the cached tier, so the pretend failure is used.
     g2ml_clearOrgTierCache('ent146org');
 
+    // Try to create a third link while the tier lookup is failing.
     $duringFailure = createShortURL('https://example.com/ent146-fo-during', ['orgHandle' => 'ent146org', 'userUID' => null]);
 
+    // Take away the pretend failure and clear the cached tier.
     unset($GLOBALS['g2ml_entitlements_tier_lookup_override']);
     g2ml_clearOrgTierCache('ent146org');
 
+    // The create must have been allowed, and written as the third link.
     assert_true($duringFailure['success'], 'A simulated entitlement-system lookup failure must fail OPEN — the create proceeds');
     assert_same(3, g2ml_ent_count_active_links($db, 'ent146org'), 'The fail-open create actually wrote its row');
 
+    // Remove the test links and clear the cached tier.
     g2ml_ent_delete_links($db, 'ent146org');
     g2ml_clearOrgTierCache('ent146org');
 });

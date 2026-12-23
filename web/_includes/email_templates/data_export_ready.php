@@ -30,16 +30,59 @@
  * ============================================================================
  */
 
-$displayName = $displayName ?? 'User';
-$downloadURL = $downloadURL ?? '#';
-$expiryHours = $expiryHours ?? 48;
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $displayName, used when the caller gave none.
+if (!isset($displayName)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $displayName = 'User'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $downloadURL, used when the caller gave none.
+if (!isset($downloadURL)) // Not given, or given as null.
+{
+    $downloadURL = '#'; // Use the default.
+}
+
+// Default for $expiryHours, used when the caller gave none.
+if (!isset($expiryHours)) // Not given, or given as null.
+{
+    $expiryHours = 48; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
+
+// What the file holds, in plain words; it must not promise "all" (#366, D-096).
+$contentsText = 'Your data export has been generated and is ready for download. It is a JSON file holding your account data, links and other records. It does not hold everything: the export page lists what is left out.';
+
+// The translated sentence, when the word lookup is loaded (it is on every site page).
+if (function_exists('g2ml_words'))
+{
+    // Look it up, with the English above as the fallback.
+    $contentsText = g2ml_words('email.export_ready_contents', $contentsText);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -85,7 +128,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-header" style="background-color:#0d6efd; padding:30px 40px; text-align:center;">
                             <h1 style="margin:0; color:#ffffff; font-size:24px; font-weight:700;">
-                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>
                             </h1>
                         </td>
                     </tr>
@@ -98,19 +141,18 @@ $preheader   = $preheader ?? '';
                             </h2>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); ?>,
+                                Hi <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); // Show $displayName, made safe for HTML. ?>,
                             </p>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
-                                Your data export has been generated and is ready for download. This file contains
-                                all personal data we hold about your account in JSON format.
+                                <?php echo htmlspecialchars($contentsText, ENT_QUOTES, 'UTF-8'); // What the file holds (#366). ?>
                             </p>
 
                             <!-- CTA Button -->
                             <table role="presentation" cellpadding="0" cellspacing="0" style="margin:30px 0;">
                                 <tr>
                                     <td style="background-color:#0d6efd; border-radius:6px;">
-                                        <a href="<?php echo htmlspecialchars($downloadURL, ENT_QUOTES, 'UTF-8'); ?>"
+                                        <a href="<?php echo htmlspecialchars($downloadURL, ENT_QUOTES, 'UTF-8'); // Show $downloadURL, made safe for HTML. ?>"
                                            style="display:inline-block; padding:14px 32px; color:#ffffff; text-decoration:none; font-size:16px; font-weight:600;">
                                             Download Your Data
                                         </a>
@@ -123,7 +165,7 @@ $preheader   = $preheader ?? '';
                                     <td style="padding:16px 20px;">
                                         <p style="margin:0; color:#856404; font-size:14px;">
                                             <strong>Important:</strong> This download link expires in
-                                            <?php echo (int) $expiryHours; ?> hours. After that, you'll need
+                                            <?php echo (int) $expiryHours; // The hours the link works for. ?> hours. After that, you'll need
                                             to request a new export.
                                         </p>
                                     </td>
@@ -141,7 +183,7 @@ $preheader   = $preheader ?? '';
                     <tr>
                         <td class="g2ml-footer" style="background-color:#f8f9fa; padding:20px 40px; text-align:center; border-top:1px solid #dee2e6;">
                             <p class="g2ml-footer-text" style="margin:0; color:#5a6268; font-size:12px;">
-                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                                &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                                 <br>
                                 <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>" style="color:#5a6268;">
                                     <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

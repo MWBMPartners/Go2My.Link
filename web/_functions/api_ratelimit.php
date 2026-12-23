@@ -13,11 +13,10 @@
  * ============================================================================
  *
  * No background daemon is available on Dreamhost shared hosting, so the rate
- * limiter counts recent rows in tblAPIRequestLog directly (the same pattern
- * already used by checkAnonymousRateLimit() against tblActivityLog — see
- * web/Go2My.Link/_functions/shorturl_create.php). Every API request writes
- * exactly one tblAPIRequestLog row, which doubles as the rate-limit source
- * and the audit trail.
+ * limiter counts recent rows in tblAPIRequestLog directly. Every API request
+ * writes exactly one tblAPIRequestLog row, whatever the visitor's tracking
+ * preference or the activity logging setting, and that row doubles as the
+ * rate-limit source and the audit trail.
  *
  * NEVER stored here: the Authorization header, the presented API key, or any
  * password/token-shaped field in a request body — g2ml_apiRedactRequestBody()
@@ -40,15 +39,96 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// How retention settings are limited, shared with the Privacy Policy (#253).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'retention_numbers.php';
+
+// Removes secrets in web addresses from everything logged here (#323)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's stricter limits (D-086).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+
+// Makes values fit their database columns, so a row is never refused (#331)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'text_fit.php';
 
 // ============================================================================
 // 🚦 Rate limit check
 // ============================================================================
+
+/**
+ * The daily limit for a key with no limit of its own: the plan's, or the
+ * default setting when the plan has none.
+ *
+ * @param  string $orgHandle  The key's organisation.
+ * @return int
+ */
+function _g2ml_apiDailyLimitForOrg(string $orgHandle): int
+{
+    if (function_exists('g2ml_getOrgTier')) // Plans are loaded.
+    {
+        $tier = g2ml_getOrgTier($orgHandle); // The plan.
+
+        if (isset($tier['maxAPIRequestsPerDay'])) // It has a daily limit.
+        {
+            return (int) $tier['maxAPIRequestsPerDay']; // Use it.
+        }
+    }
+
+    return (int) getSetting('api.default_daily_limit', 5000); // The default.
+}
+
+/**
+ * The requests each minute one key has been given of its own (#359), or null
+ * when it has none or the database has no column for it yet (migration 062 not
+ * run). The whole row is read so that a missing column is not an error.
+ *
+ * @param  int $apiKeyUID
+ * @return int|null
+ */
+function g2ml_apiKeyMinuteLimit(int $apiKeyUID): ?int
+{
+    $row = dbSelectOne('SELECT * FROM `tblAPIKeys` WHERE `apiKeyUID` = ? LIMIT 1', 'i', [$apiKeyUID]); // The key's row.
+
+    if (!is_array($row)) // Unreadable or gone.
+    {
+        return null; // The shared limit.
+    }
+
+    if (!isset($row['perMinuteLimitOverride'])) // No column, or no number.
+    {
+        return null; // The shared limit.
+    }
+
+    $limit = (int) $row['perMinuteLimitOverride']; // The number.
+
+    if ($limit < 1) // Nothing usable (zero would stop the key altogether).
+    {
+        return null; // The shared limit.
+    }
+
+    return $limit; // The key's own.
+}
 
 /**
  * Check a verified key against its daily and per-minute (burst) rate limits.
@@ -77,7 +157,8 @@ if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
  * org pool would mean one heavily-used override key could exhaust every
  * OTHER regular key's shared budget.
  *
- * The burst limit is always `api.default_per_minute`, counted PER-KEY
+ * The burst limit is `api.default_per_minute`, or the key's own
+ * `perMinuteLimitOverride` when staff set one (#359), counted PER-KEY
  * (unaffected by #146/#149.1 — tiers do not model a burst rate, and the
  * burst window exists specifically to stop one key from hogging the
  * connection in a short window, which a per-org count would defeat).
@@ -98,13 +179,16 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 {
     $apiKeyUID = (int) $keyRow['apiKeyUID'];
 
+    // Without a usable organisation on the key, use the default organisation.
     $keyOrgHandle = '[default]';
 
+    // Use the key's own organisation when it holds a non-empty text value.
     if (isset($keyRow['orgHandle']) && is_string($keyRow['orgHandle']) && $keyRow['orgHandle'] !== '')
     {
         $keyOrgHandle = $keyRow['orgHandle'];
     }
 
+    // Assume the daily limit is shared across the organisation until the key proves it has its own.
     $dailyLimitIsPerKeyOverride = false;
 
     // isset() already excludes null, so a separate !== null check is redundant.
@@ -119,25 +203,28 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         // missing/blank orgHandle on the key row falls back to '[default]',
         // which g2ml_getOrgTier() always resolves as unlimited, exactly
         // preserving the pre-#146 "use the setting" behaviour for such rows.
-        $tierDailyLimit = null;
-
-        if (function_exists('g2ml_getOrgTier'))
+        if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
         {
-            $tier           = g2ml_getOrgTier($keyOrgHandle);
-            $tierDailyLimit = $tier['maxAPIRequestsPerDay'] ?? null;
+            $read = function () use ($keyOrgHandle): int // The whole daily limit, plan or setting.
+            {
+                return _g2ml_apiDailyLimitForOrg($keyOrgHandle); // Inside one view.
+            };
+            $ownDailyLimit = g2ml_testCopyInView('own', $read); // This copy's.
+            $dailyLimit    = min($ownDailyLimit, g2ml_testCopyInView('live', $read)); // The tighter of the two.
         }
-
-        if ($tierDailyLimit !== null)
+        else // Live, unmarked, or nothing changed.
         {
-            $dailyLimit = (int) $tierDailyLimit;
-        }
-        else
-        {
-            $dailyLimit = (int) getSetting('api.default_daily_limit', 5000);
+            $dailyLimit = _g2ml_apiDailyLimitForOrg($keyOrgHandle); // Once.
         }
     }
 
-    $burstLimit = (int) getSetting('api.default_per_minute', 60);
+    $burstLimit    = (int) getSetting('api.default_per_minute', 60); // The limit every key shares.
+    $ownBurstLimit = g2ml_apiKeyMinuteLimit($apiKeyUID); // This key's own number, if staff set one (#359).
+
+    if ($ownBurstLimit !== null) // It has one.
+    {
+        $burstLimit = $ownBurstLimit; // It replaces the shared limit, for this key only.
+    }
 
     if ($dailyLimitIsPerKeyOverride)
     {
@@ -145,7 +232,7 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         // requests, via IDX_apireq_key_created (apiKeyUID, createdAt).
         $dailyRow = dbSelectOne(
             'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-            . 'WHERE apiKeyUID = ? AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)',
+            . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
             'i',
             [$apiKeyUID]
         );
@@ -167,12 +254,13 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
             'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog rl '
             . 'INNER JOIN tblAPIKeys k ON k.apiKeyUID = rl.apiKeyUID '
             . 'WHERE k.orgHandle = ? AND k.rateLimitOverride IS NULL '
-            . 'AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)',
+            . 'AND rl.`responseCode` <> 401 AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)', // Refused keys use no allowance (#351).
             's',
             [$keyOrgHandle]
         );
     }
 
+    // Take the number of requests in the last day, or zero when no row came back or the database failed.
     if ($dailyRow !== null && $dailyRow !== false)
     {
         $dailyCount = (int) $dailyRow['cnt'];
@@ -184,11 +272,12 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
 
     $burstRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-        . 'WHERE apiKeyUID = ? AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)',
+        . 'WHERE apiKeyUID = ? AND `responseCode` <> 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys use no allowance (#351).
         'i',
         [$apiKeyUID]
     );
 
+    // Take the number of requests in the last 60 seconds, or zero when no row came back or the database failed.
     if ($burstRow !== null && $burstRow !== false)
     {
         $burstCount = (int) $burstRow['cnt'];
@@ -198,33 +287,48 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $burstCount = 0;
     }
 
+    // Compare the counts with the limits.
     $dailyExceeded = $dailyCount >= $dailyLimit;
     $burstExceeded = $burstCount >= $burstLimit;
 
     if ($dailyExceeded)
     {
+        if (isset($ownDailyLimit) && $dailyCount < $ownDailyLimit) // Only live's limit refused.
+        {
+            g2ml_testCopyNoteLiveRefusal('api_daily'); // Say so (D-086).
+        }
+
         return [
             'allowed'    => false,
             'limit'      => $dailyLimit,
             'remaining'  => 0,
             'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 86400),
             'retryAfter' => 86400,
+            'window'     => 'daily', // Which limit refused (#360).
         ];
     }
 
     if ($burstExceeded)
     {
+        if ($ownBurstLimit === null) // The shared setting refused, not the key's own number.
+        {
+            g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
+        }
+
         return [
             'allowed'    => false,
             'limit'      => $burstLimit,
             'remaining'  => 0,
             'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
             'retryAfter' => 60,
+            'window'     => 'minute', // Which limit refused (#360).
         ];
     }
 
+    // How many requests are left under the tighter of the two limits.
     $remaining = min($dailyLimit - $dailyCount, $burstLimit - $burstCount);
 
+    // Never report a negative number.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -278,6 +382,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
 {
     $failLimit = (int) getSetting('api.preauth_fail_per_minute', 20);
 
+    // A limit of zero or less switches the check off, so the request is allowed.
     if ($failLimit <= 0)
     {
         return [
@@ -286,6 +391,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
         ];
     }
 
+    // Count this address's failed sign-ins (401 answers) in the last 60 seconds.
     $failRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
         . 'WHERE ipAddress = ? AND responseCode = 401 AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)',
@@ -293,6 +399,7 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
         [$ipAddress]
     );
 
+    // Use the count, or zero when no row came back or the database failed.
     if ($failRow !== null && $failRow !== false)
     {
         $failCount = (int) $failRow['cnt'];
@@ -304,6 +411,9 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
 
     if ($failCount >= $failLimit)
     {
+        g2ml_testCopyNoteSettingRefusal('api.preauth_fail_per_minute', $failCount); // A test copy says when live refused (D-086).
+
+        // Refuse for the next 60 seconds.
         return [
             'allowed'    => false,
             'retryAfter' => 60,
@@ -338,19 +448,24 @@ function g2ml_apiRedactRequestBody(array $body): array
         'csrf', 'sessiontoken', 'session_token',
     ];
 
+    // The copy of the body that will be returned.
     $redacted = [];
 
+    // Go through every field of the body.
     foreach ($body as $key => $value)
     {
         $lowerKey = '';
 
+        // Only text keys can be matched against the list; any other key is not sensitive.
         if (is_string($key))
         {
             $lowerKey = strtolower($key);
         }
 
+        // Assume the field is harmless until its name matches a credential-shaped word.
         $isSensitive = false;
 
+        // Check the field name against each word in turn.
         foreach ($sensitiveNeedles as $needle)
         {
             if ($lowerKey !== '' && str_contains($lowerKey, $needle))
@@ -368,6 +483,11 @@ function g2ml_apiRedactRequestBody(array $body): array
         {
             $redacted[$key] = g2ml_apiRedactRequestBody($value);
         }
+        elseif (is_string($value))
+        {
+            // An address sent in the body can carry a token (#323)
+            $redacted[$key] = g2ml_redactLogSecrets($value); // The API request log (not part of #347).
+        }
         else
         {
             $redacted[$key] = $value;
@@ -384,7 +504,8 @@ function g2ml_apiRedactRequestBody(array $body): array
 
 /**
  * Bound an untrusted string to a destination column's width, stripping any
- * control characters (including CR/LF) first.
+ * control characters (including CR/LF) first. Bytes that are not valid UTF-8
+ * are replaced, and the cut never splits a multi-byte character (#331).
  *
  * Pure and DB-free so it is directly unit-testable.
  *
@@ -405,7 +526,7 @@ function g2ml_apiRedactRequestBody(array $body): array
  * server error log at any caller that also error_log()s the value.
  *
  * @param  string|null $value      The untrusted value, or null.
- * @param  int         $maxLength  The destination column width (bytes).
+ * @param  int         $maxLength  The destination column width (characters).
  * @return string|null             The stripped, length-capped value, or null.
  */
 function g2ml_apiBoundLogValue(?string $value, int $maxLength): ?string
@@ -415,19 +536,16 @@ function g2ml_apiBoundLogValue(?string $value, int $maxLength): ?string
         return null;
     }
 
+    // Remove control characters, including line breaks.
     $stripped = preg_replace('/[\x00-\x1F\x7F]/', '', $value);
 
+    // If the removal itself failed (preg_replace gave null), use an empty string.
     if ($stripped === null)
     {
         $stripped = '';
     }
 
-    if (strlen($stripped) > $maxLength)
-    {
-        $stripped = substr($stripped, 0, $maxLength);
-    }
-
-    return $stripped;
+    return g2ml_fitCharacters($stripped, $maxLength);
 }
 
 // ============================================================================
@@ -456,43 +574,32 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
 {
     $encodedBody = null;
 
+    // Only a request that has a body has anything to redact and encode.
     if ($requestBody !== null)
     {
         $redactedBody = g2ml_apiRedactRequestBody($requestBody);
-        $encodedCandidate = json_encode($redactedBody);
 
-        if ($encodedCandidate !== false)
-        {
-            // The requestBody column is JSON, so it must stay VALID JSON — an
-            // over-length body is replaced with a small valid-JSON marker
-            // rather than truncated mid-structure (which would fail the JSON
-            // column's validation and drop the whole audit row).
-            if (strlen($encodedCandidate) > 60000)
-            {
-                $encodedBody = '{"_note":"request body omitted from audit log (too large)"}';
-            }
-            else
-            {
-                $encodedBody = $encodedCandidate;
-            }
-        }
+        // A caller can send any body at all. One nested too deeply for the
+        // JSON column (#330), or too large, is replaced by a short note, and
+        // the row is still written. A refused INSERT would drop the audit row,
+        // and with it the count the rate limiter and the failed-sign-in
+        // backoff rely on.
+        $encodedBody = g2ml_encodeJSONColumn($redactedBody, 'request body', 'audit log');
     }
 
-    $truncatedUserAgent = null;
-
-    if ($userAgent !== null)
-    {
-        $truncatedUserAgent = substr($userAgent, 0, 500);
-    }
+    // The User-Agent comes straight from the request: it can be long, and it
+    // can hold bytes that are not valid UTF-8 (#331)
+    $truncatedUserAgent = g2ml_fitCharacters($userAgent, 500);
 
     // Bound every request-derived string to its column width (stripping control
     // characters) so an oversized/hostile value can never fail the INSERT and
     // silently drop the audit row — see g2ml_apiBoundLogValue() for why that
     // would also let a failed-auth flood evade the pre-auth backoff.
-    $boundedEndpoint   = g2ml_apiBoundLogValue($endpoint, 255);
+    $boundedEndpoint   = g2ml_apiBoundLogValue(g2ml_redactLogURL($endpoint), 255);
     $boundedHttpMethod = g2ml_apiBoundLogValue($httpMethod, 10);
     $boundedIpAddress  = g2ml_apiBoundLogValue($ipAddress, 45);
 
+    // Write the audit row.
     dbInsert(
         'INSERT INTO tblAPIRequestLog '
         . '(apiKeyUID, endpoint, httpMethod, responseCode, responseTimeMs, ipAddress, userAgent, requestBody) '
@@ -504,10 +611,13 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
     // Probabilistic prune — Dreamhost cron is limited, so old rows are swept
     // opportunistically (mirrors the same 1-in-100 pattern used for session
     // cleanup in _includes/page_init.php) rather than via a scheduled job.
-    if (mt_rand(1, 100) === 1)
+    // Only the live copy prunes: test copies share its database (#158).
+    if (g2ml_cleanupAllowed() && mt_rand(1, 100) === 1)
     {
-        $retentionDays = (int) getSetting('api.request_log_retention_days', 30);
+        // The same limits as the Privacy Policy (#253).
+        $retentionDays = g2ml_retentionApiLogDays(getSetting('api.request_log_retention_days', 30));
 
+        // Only delete anything when the retention period is a positive number of days.
         if ($retentionDays > 0)
         {
             dbDelete(

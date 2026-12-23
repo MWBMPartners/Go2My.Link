@@ -1,6 +1,6 @@
 <!--
 File: /BrandKit/docs/EDITING_GUIDE.md
-Purpose: How to edit/recolour the Go2My.link logo assets in Photoshop / Affinity using the provided vectors
+Purpose: How to edit/recolour the Go2My.Link logo assets in Photoshop / Affinity using the provided vectors
 (C) 2025–present MWBM Partners Ltd (d/b/a MW Services)
 Version: 1.0
 -->

@@ -77,39 +77,49 @@ if (!defined('DB_HOST'))
 {
     $g2mlUtmRedirectTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use a local address when no database host is given.
     if ($g2mlUtmRedirectTestHost === false || $g2mlUtmRedirectTestHost === '')
     {
         $g2mlUtmRedirectTestHost = '127.0.0.1';
     }
 
+    // Read the database port from the environment.
     $g2mlUtmRedirectTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use 3306 when the port is not given.
     if ($g2mlUtmRedirectTestPortRaw === false || $g2mlUtmRedirectTestPortRaw === '')
     {
         $g2mlUtmRedirectTestPortRaw = '3306';
     }
 
+    // Read the database name from the environment.
     $g2mlUtmRedirectTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the default test name when none is given.
     if ($g2mlUtmRedirectTestName === false || $g2mlUtmRedirectTestName === '')
     {
         $g2mlUtmRedirectTestName = 'mwtools_Go2MyLink';
     }
 
+    // Read the database user from the environment.
     $g2mlUtmRedirectTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use root when no user is given.
     if ($g2mlUtmRedirectTestUser === false || $g2mlUtmRedirectTestUser === '')
     {
         $g2mlUtmRedirectTestUser = 'root';
     }
 
+    // Read the database password from the environment.
     $g2mlUtmRedirectTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // Use an empty password when none is given.
     if ($g2mlUtmRedirectTestPass === false)
     {
         $g2mlUtmRedirectTestPass = '';
     }
 
+    // Define the database settings the application code reads.
     define('DB_HOST', $g2mlUtmRedirectTestHost);
     define('DB_PORT', (int) $g2mlUtmRedirectTestPortRaw);
     define('DB_NAME', $g2mlUtmRedirectTestName);
@@ -147,6 +157,7 @@ function g2ml_utmredirect_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // Stop with an error, showing the SQL, when the query failed.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -175,19 +186,24 @@ function g2ml_utmredirect_seed_link(mysqli $db, string $shortCode, string $desti
     mysqli_stmt_execute($deleteStatement);
     mysqli_stmt_close($deleteStatement);
 
+    // #289: a default-organisation link opens on g2my.link only when it also
+    // holds its code in sharedShortCode, which createShortURL() writes.
     $sql = 'INSERT INTO `tblShortURLs` '
-        . '(`orgHandle`, `shortCode`, `destinationURL`, `destinationType`, `isActive`, '
+        . '(`orgHandle`, `shortCode`, `sharedShortCode`, `destinationURL`, `destinationType`, `isActive`, '
         . '`utmSource`, `utmMedium`, `utmCampaign`, `utmTerm`, `utmContent`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
+    // Prepare the insert for a test link.
     $statement       = mysqli_prepare($db, $sql);
     $destinationType = 'url';
     $isActive        = 1;
 
+    // Attach the values to the statement.
     mysqli_stmt_bind_param(
         $statement,
-        'ssssisssss',
+        'sssssisssss',
         $orgHandle,
+        $shortCode,
         $shortCode,
         $destinationURL,
         $destinationType,
@@ -199,8 +215,10 @@ function g2ml_utmredirect_seed_link(mysqli $db, string $shortCode, string $desti
         $utmContent
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // Stop with an error when the insert failed, after closing the statement.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -208,6 +226,7 @@ function g2ml_utmredirect_seed_link(mysqli $db, string $shortCode, string $desti
         throw new RuntimeException('Insert failed: ' . $error);
     }
 
+    // Close the statement.
     mysqli_stmt_close($statement);
 }
 
@@ -226,14 +245,17 @@ function g2ml_utmredirect_fetch_log(mysqli $db, string $shortCode): array
         . 'FROM `tblActivityLog` WHERE `shortCode` = ? ORDER BY `logUID` DESC LIMIT 1'
     );
 
+    // Look up the newest log row for this short code.
     mysqli_stmt_bind_param($statement, 's', $shortCode);
     mysqli_stmt_execute($statement);
 
+    // Read the row and close the statement.
     $result = mysqli_stmt_get_result($statement);
     $row    = mysqli_fetch_assoc($result);
     mysqli_free_result($result);
     mysqli_stmt_close($statement);
 
+    // Stop with an error when there is no log row.
     if ($row === null)
     {
         throw new RuntimeException('Expected an activity-log row for shortCode ' . $shortCode . ' but found none');
@@ -257,6 +279,7 @@ g2ml_utmredirect_exec(
     . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
 );
 
+// Make sure the default organisation exists.
 g2ml_utmredirect_exec(
     $db,
     "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -264,9 +287,11 @@ g2ml_utmredirect_exec(
     . "ON DUPLICATE KEY UPDATE `orgFallbackURL` = VALUES(`orgFallbackURL`)"
 );
 
+// Name the test link and its destination.
 $g2mlUtmRedirectShortCode    = 'itutmwire';
 $g2mlUtmRedirectDestination  = 'https://example.com/utm-wire-destination';
 
+// Add the test link with its own tracking values.
 g2ml_utmredirect_seed_link(
     $db,
     $g2mlUtmRedirectShortCode,
@@ -293,8 +318,10 @@ test('UTM redirect (#92): both settings off — destination and logData are byte
     setSetting('redirect.forward_utm_params', false, 'System');
     setSetting('analytics.capture_tracking_params', false, 'System');
 
+    // Pretend a visitor arrived with their own tracking values.
     $incomingGet = ['utm_source' => 'visitor-value', 'utm_campaign' => 'visitor-campaign'];
 
+    // Check the link resolves and gives the stored destination.
     $resolved = resolveShortCode('g2my.link', $g2mlUtmRedirectShortCode);
     assert_same('success', $resolved['status'], 'The seeded link resolves successfully');
     assert_same($g2mlUtmRedirectDestination, $resolved['destination'], 'sp_lookupShortURL returns the raw stored destination');
@@ -302,21 +329,25 @@ test('UTM redirect (#92): both settings off — destination and logData are byte
     // Mirrors index.php's forward-gating block exactly.
     $destinationForRedirect = $resolved['destination'];
 
+    // With forwarding off, the destination must not be changed.
     if (getSetting('redirect.forward_utm_params', false))
     {
         $destinationForRedirect = 'THIS BRANCH MUST NOT RUN WHEN THE SETTING IS OFF';
     }
 
+    // Check the destination is untouched when forwarding is off.
     assert_same($g2mlUtmRedirectDestination, $destinationForRedirect, 'With forwarding off, the destination is untouched — byte-identical');
 
     // Mirrors index.php's capture-gating block exactly.
     $logDataForRedirect = null;
 
+    // When capture is on, note the visitor's tracking values in the log data.
     if (getSetting('analytics.capture_tracking_params', false))
     {
         $logDataForRedirect = ['trackingParams' => g2ml_extractTrackingParams($incomingGet)];
     }
 
+    // Log the redirect.
     logActivity('redirect', 'success', 302, [
         'orgHandle'      => '[default]',
         'shortCode'      => $g2mlUtmRedirectShortCode,
@@ -324,6 +355,7 @@ test('UTM redirect (#92): both settings off — destination and logData are byte
         'logData'        => $logDataForRedirect,
     ]);
 
+    // Check the log holds the raw destination and no log data.
     $row = g2ml_utmredirect_fetch_log($db, $g2mlUtmRedirectShortCode);
     assert_same($g2mlUtmRedirectDestination, $row['destinationURL'], 'The logged destinationURL is the raw stored value');
     assert_same(null, $row['logData'], 'logData must be NULL when capture is off — byte-identical to a pre-#92 redirect, even with tracking params on the incoming request');
@@ -338,11 +370,14 @@ test('UTM redirect (#92): forwarding on — the configured UTM values are append
     setSetting('redirect.forward_utm_params', true, 'System');
     setSetting('analytics.capture_tracking_params', false, 'System');
 
+    // Check the link still resolves.
     $resolved = resolveShortCode('g2my.link', $g2mlUtmRedirectShortCode);
     assert_same('success', $resolved['status'], 'The seeded link still resolves successfully');
 
+    // Start with the stored destination.
     $destinationForRedirect = $resolved['destination'];
 
+    // When forwarding is on, take the link's own tracking values.
     if (getSetting('redirect.forward_utm_params', false))
     {
         $linkUtm = [
@@ -353,8 +388,10 @@ test('UTM redirect (#92): forwarding on — the configured UTM values are append
             'utmContent'  => $resolved['utmContent'],
         ];
 
+        // Start by assuming the link has no tracking value.
         $linkHasAnyUtmValue = false;
 
+        // Note when the link has at least one tracking value.
         foreach ($linkUtm as $linkUtmValue)
         {
             if ($linkUtmValue !== null && $linkUtmValue !== '')
@@ -364,18 +401,21 @@ test('UTM redirect (#92): forwarding on — the configured UTM values are append
             }
         }
 
+        // Add the link's tracking values to the destination only when it has some.
         if ($linkHasAnyUtmValue)
         {
             $destinationForRedirect = g2ml_appendUtmToDestination($resolved['destination'], $linkUtm);
         }
     }
 
+    // Check the link's own values are added to the destination.
     assert_same(
         $g2mlUtmRedirectDestination . '?utm_source=twitter&utm_medium=social&utm_campaign=launch',
         $destinationForRedirect,
         'The link own configured UTM values (twitter/social/launch) are appended to the destination'
     );
 
+    // Log the redirect with no log data.
     logActivity('redirect', 'success', 302, [
         'orgHandle'      => '[default]',
         'shortCode'      => $g2mlUtmRedirectShortCode,
@@ -383,6 +423,7 @@ test('UTM redirect (#92): forwarding on — the configured UTM values are append
         'logData'        => null,
     ]);
 
+    // Check the log holds the raw destination and no log data.
     $row = g2ml_utmredirect_fetch_log($db, $g2mlUtmRedirectShortCode);
     assert_same($g2mlUtmRedirectDestination, $row['destinationURL'], 'The LOGGED destinationURL stays the raw stored value — only the emitted Location header is decorated');
     assert_same(null, $row['logData'], 'logData is unaffected by the forward setting — it is governed only by the capture setting');
@@ -397,32 +438,41 @@ test('UTM redirect (#92): capture on — whitelisted tracking params from the re
     setSetting('redirect.forward_utm_params', false, 'System');
     setSetting('analytics.capture_tracking_params', true, 'System');
 
+    // Pretend a visitor arrived with tracking values and an unwanted one.
     $incomingGet = ['utm_source' => 'newsletter', 'gclid' => 'g-abc123', 'ignored_param' => 'x'];
 
+    // Check the link resolves.
     $resolved = resolveShortCode('g2my.link', $g2mlUtmRedirectShortCode);
     assert_same('success', $resolved['status'], 'The seeded link still resolves successfully');
 
+    // Start with the stored destination.
     $destinationForRedirect = $resolved['destination'];
 
+    // With forwarding off, the destination must not be changed.
     if (getSetting('redirect.forward_utm_params', false))
     {
         $destinationForRedirect = 'THIS BRANCH MUST NOT RUN — forwarding is off in this scenario';
     }
 
+    // Check the destination is untouched when forwarding is off.
     assert_same($g2mlUtmRedirectDestination, $destinationForRedirect, 'Forwarding is off in this scenario — the destination is untouched');
 
+    // Start with no log data.
     $logDataForRedirect = null;
 
+    // When capture is on, take the visitor's tracking values.
     if (getSetting('analytics.capture_tracking_params', false))
     {
         $capturedTrackingParams = g2ml_extractTrackingParams($incomingGet);
 
+        // Keep them as log data only when there are some.
         if (count($capturedTrackingParams) > 0)
         {
             $logDataForRedirect = ['trackingParams' => $capturedTrackingParams];
         }
     }
 
+    // Log the redirect.
     logActivity('redirect', 'success', 302, [
         'orgHandle'      => '[default]',
         'shortCode'      => $g2mlUtmRedirectShortCode,
@@ -431,13 +481,14 @@ test('UTM redirect (#92): capture on — whitelisted tracking params from the re
     ]);
 
     $row = g2ml_utmredirect_fetch_log($db, $g2mlUtmRedirectShortCode);
-    // NOTE: tblActivityLog.logData is a native MySQL JSON column — MySQL
-    // canonicalises stored JSON on read-back (a space after each ':', and
-    // object keys sorted alphabetically within each object), so the expected
-    // string below is MySQL's normalised form, not raw PHP json_encode()
-    // output ({"utm_source":...,"gclid":...} insertion order).
-    assert_same(
-        '{"trackingParams": {"gclid": "g-abc123", "utm_source": "newsletter"}}',
+    // NOTE: tblActivityLog.logData is a JSON column. MySQL rewrites stored
+    // JSON into its own form on read-back (a space after each ':', and object
+    // keys put in its own order); MariaDB, which the live host runs, gives
+    // back exactly what PHP's json_encode() wrote. So the stored value is
+    // compared as data — every key and value, nothing extra — not as text
+    // (#330; see assert_json_same() in tests/bootstrap.php).
+    assert_json_same(
+        ['trackingParams' => ['gclid' => 'g-abc123', 'utm_source' => 'newsletter']],
         $row['logData'],
         'logData stores exactly the whitelisted captured params — ignored_param never appears'
     );
@@ -452,12 +503,16 @@ test('UTM redirect (#92): both settings on — forwarding and capture both apply
     setSetting('redirect.forward_utm_params', true, 'System');
     setSetting('analytics.capture_tracking_params', true, 'System');
 
+    // Pretend a visitor tries to override the campaign.
     $incomingGet = ['utm_campaign' => 'visitor-campaign-override-attempt'];
 
+    // Resolve the link.
     $resolved = resolveShortCode('g2my.link', $g2mlUtmRedirectShortCode);
 
+    // Start with the stored destination.
     $destinationForRedirect = $resolved['destination'];
 
+    // When forwarding is on, add the link's own tracking values.
     if (getSetting('redirect.forward_utm_params', false))
     {
         $linkUtm = [
@@ -470,24 +525,29 @@ test('UTM redirect (#92): both settings on — forwarding and capture both apply
         $destinationForRedirect = g2ml_appendUtmToDestination($resolved['destination'], $linkUtm);
     }
 
+    // Check the link's own values are used, not the visitor's.
     assert_same(
         $g2mlUtmRedirectDestination . '?utm_source=twitter&utm_medium=social&utm_campaign=launch',
         $destinationForRedirect,
         'Forwarding still uses the LINK configured value, never the visitor query-string value (they are two entirely separate data paths)'
     );
 
+    // Start with no log data.
     $logDataForRedirect = null;
 
+    // When capture is on, take the visitor's tracking values.
     if (getSetting('analytics.capture_tracking_params', false))
     {
         $capturedTrackingParams = g2ml_extractTrackingParams($incomingGet);
 
+        // Keep them as log data only when there are some.
         if (count($capturedTrackingParams) > 0)
         {
             $logDataForRedirect = ['trackingParams' => $capturedTrackingParams];
         }
     }
 
+    // Log the redirect.
     logActivity('redirect', 'success', 302, [
         'orgHandle'      => '[default]',
         'shortCode'      => $g2mlUtmRedirectShortCode,
@@ -496,9 +556,10 @@ test('UTM redirect (#92): both settings on — forwarding and capture both apply
     ]);
 
     $row = g2ml_utmredirect_fetch_log($db, $g2mlUtmRedirectShortCode);
-    // See the NOTE above about MySQL's JSON canonicalisation on read-back.
-    assert_same(
-        '{"trackingParams": {"utm_campaign": "visitor-campaign-override-attempt"}}',
+    // See the NOTE above: compared as data, because the two engines give the
+    // JSON text back differently.
+    assert_json_same(
+        ['trackingParams' => ['utm_campaign' => 'visitor-campaign-override-attempt']],
         $row['logData'],
         'Capture reflects the VISITOR own query string, independent of the link own configured forwarding values'
     );
@@ -514,6 +575,7 @@ test('UTM redirect (#92): cleanup — settings are restored to off', function ()
     setSetting('redirect.forward_utm_params', false, 'System');
     setSetting('analytics.capture_tracking_params', false, 'System');
 
+    // Check both settings are back to off.
     assert_same(false, getSetting('redirect.forward_utm_params', false), 'redirect.forward_utm_params is restored to off');
     assert_same(false, getSetting('analytics.capture_tracking_params', false), 'analytics.capture_tracking_params is restored to off');
 });

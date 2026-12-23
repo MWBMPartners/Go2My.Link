@@ -1,0 +1,414 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — Dependabot pull requests merge themselves once every check passed
+# =============================================================================
+#
+# Owner decision D-143: a Dependabot update pull request into main, alpha, beta
+# or release-candidate merges itself, but only once all its checks have run and
+# passed. Everything else waits for a person. Plain-English guide:
+# docs/SECURITY_AUTOMATION.md.
+#
+# HOW IT DECIDES
+#   It starts each time a workflow that can run on a Dependabot commit
+#   finishes (the list under "workflows:" below; a unit test checks it covers
+#   every workflow with a pull request trigger). The "Decide" job asks GitHub
+#   about the pull request and runs scripts/ci-dependabot-merge.php, which
+#   refuses unless ALL of these hold:
+#     - opened by Dependabot, from a dependabot/github_actions/... branch of
+#       this repository, into one of the four branches, not a draft;
+#     - every commit written by Dependabot and signed by GitHub (a commit a
+#       person added stops it);
+#     - only workflow files changed, and only pinned "uses:" lines in them;
+#     - it already contains the newest commit of its branch, so its checks
+#       ran on what the branch will really hold. "Merge" checks this AGAIN
+#       just before merging, because another pull request may have merged
+#       into the branch in between, and no branch protection here requires
+#       pull requests to be up to date;
+#     - CI, Standards, Quality and Lint Workflows ran on the newest commit as
+#       a pull request and passed, the named blocking checks each passed, and
+#       EVERY other run and check on that commit (push runs, CodeQL while it
+#       is switched on, any other app) has finished and passed. No checks is
+#       NOT a pass, so on a branch that does not have these workflows yet
+#       nothing merges.
+#   When the only obstacle is something still running (for example CodeQL,
+#   which is not in the list because GitHub runs it itself), it asks again
+#   every minute for up to 20 minutes, then gives up without merging; the next
+#   finishing workflow starts a fresh decision.
+#   When the ONLY obstacle is that the branch has moved on (the pull request
+#   lacks its newest commit), Dependabot does not always bring the pull
+#   request up to date by itself, so the "Ask for a rebase" job comments
+#   "@dependabot rebase" on it ONCE for that commit, using AUTOMERGE_TOKEN
+#   (Dependabot may ignore commands written by a workflow's own token). The
+#   rebased pull request gets fresh checks and a fresh decision. If it cannot
+#   ask (no AUTOMERGE_TOKEN, or GitHub refused the comment), it opens or adds
+#   to the issue "Dependabot update pull request needs bringing up to date",
+#   so a person sees it.
+#
+# WHY "workflow_run" AND NOT "pull_request_target"
+#   pull_request_target is blocked here (and banned by a unit test). A
+#   workflow_run run uses this file as it is on main, runs with the
+#   permissions written below, and never checks out or runs the pull
+#   request's own code: "Decide" checks out main only, and "Merge" checks out
+#   nothing. Runs that Dependabot itself starts get a read-only token and no
+#   secrets; workflow_run is not one of those, so the merge can work.
+#
+# TOKENS
+#   "Decide" only reads. "Merge" and "Ask for a rebase" use the secret
+#   AUTOMERGE_TOKEN (a
+#   fine-grained token with Contents, Pull requests and Workflows read/write;
+#   see docs/SECURITY_AUTOMATION.md). IN PRACTICE IT IS REQUIRED: every
+#   Dependabot pull request here changes workflow files, and GitHub normally
+#   refuses to let a workflow's own token change those. Without it the merge
+#   is still tried with the workflow's own token; if GitHub refuses, the run
+#   fails with a plain message and nothing is merged. (Should that ever work,
+#   such a merge starts no other workflow, so for a merge into main this asks
+#   backport-dependencies.yml to run by name.)
+#
+# NOT NEEDED: GitHub's "Allow auto-merge" setting (this merges directly), or
+# new branch protection (the checks are verified here).
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      D-143
+# =============================================================================
+
+name: Dependabot auto-merge
+
+on:
+  workflow_run:
+    # Every workflow that can run on a Dependabot commit. "CodeQL" is
+    # GitHub's own code scanning while it is switched on; if GitHub does not
+    # start this file for it, the wait in "Decide" covers it.
+    workflows:
+      - CI
+      - Standards
+      - Quality
+      - Lint Workflows
+      - MariaDB Import Check
+      - AI Context Mirror
+      - CodeQL
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    name: Decide
+    runs-on: ubuntu-latest
+    # Up to 20 one-minute waits, plus the set-up.
+    timeout-minutes: 30
+    # A quick first filter only. The real rules are in the script below.
+    # Push runs on Dependabot's branch count too, so any event is accepted.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # One decision at a time for each commit. Set on this job, not the whole
+    # workflow, so starts that skip this job cannot push a real one out.
+    concurrency:
+      group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+      statuses: read
+    outputs:
+      merge: ${{ steps.rules.outputs.merge }}
+      rebase: ${{ steps.rules.outputs.rebase }}
+      number: ${{ steps.rules.outputs.number }}
+      base: ${{ steps.rules.outputs.base }}
+    steps:
+      # The default branch (main), never the pull request's code.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # v2.40.0
+        with:
+          php-version: '8.4'
+
+      # Values from the event reach the script as environment variables, never
+      # pasted into the command text.
+      - name: Check every rule
+        id: rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER: ${{ github.event.workflow_run.name }}
+        run: |
+          set -euo pipefail
+          # Nothing is merged unless this step reaches the end and says so.
+          echo "merge=false" >> "${GITHUB_OUTPUT}"
+          echo "rebase=false" >> "${GITHUB_OUTPUT}"
+          echo "Started because the \"${TRIGGER}\" workflow finished on ${HEAD_SHA}."
+          facts="${RUNNER_TEMP}/facts"
+          mkdir -p "${facts}"
+
+          # Which pull request has this commit as its newest commit.
+          gh api "repos/${REPOSITORY}/commits/${HEAD_SHA}/pulls" > "${facts}/pulls.json"
+          set +e
+          number="$(php scripts/ci-dependabot-merge.php pick "${facts}/pulls.json" "${REPOSITORY}" "${HEAD_SHA}")"
+          picked="$?"
+          set -e
+          if [ "${picked}" -ne 0 ]
+          then
+              echo "${number}"
+              echo "Nothing to merge."
+              exit 0
+          fi
+
+          # Everything the rules need, saved as files, then the rules. Exit 3
+          # means "not yet": something is still running and nothing failed.
+          # Exit 4 means "only behind its branch": waiting will not help, so
+          # stop asking and let the next job ask Dependabot for a rebase.
+          attempt=1
+          while true
+          do
+              gh api "repos/${REPOSITORY}/pulls/${number}" > "${facts}/pull.json"
+              gh api "repos/${REPOSITORY}/pulls/${number}/commits?per_page=100" > "${facts}/commits.json"
+              gh api "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" > "${facts}/files.json"
+              gh api "repos/${REPOSITORY}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" > "${facts}/runs.json"
+              gh api "repos/${REPOSITORY}/commits/${HEAD_SHA}/check-runs?per_page=100&filter=latest" > "${facts}/checks.json"
+              gh api "repos/${REPOSITORY}/commits/${HEAD_SHA}/status" > "${facts}/status.json"
+              base="$(jq -r '.base.ref' "${facts}/pull.json")"
+              gh api "repos/${REPOSITORY}/compare/${base}...${HEAD_SHA}" --jq '{behind_by: .behind_by}' > "${facts}/compare.json"
+
+              set +e
+              php scripts/ci-dependabot-merge.php decide "${facts}" "${REPOSITORY}" "${HEAD_SHA}" > "${facts}/answer.txt"
+              decided="$?"
+              set -e
+
+              if [ "${decided}" -ne 3 ] || [ "${attempt}" -ge 20 ]
+              then
+                  break
+              fi
+              echo "Attempt ${attempt}: something is still running; asking again in a minute."
+              attempt=$((attempt + 1))
+              sleep 60
+          done
+
+          cat "${facts}/answer.txt"
+          {
+              echo "### Dependabot pull request #${number}"
+              cat "${facts}/answer.txt"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ "${decided}" -eq 4 ]
+          then
+              {
+                  echo "rebase=true"
+                  echo "number=${number}"
+                  echo "base=${base}"
+              } >> "${GITHUB_OUTPUT}"
+              exit 0
+          fi
+
+          if [ "${decided}" -ne 0 ]
+          then
+              exit 0
+          fi
+
+          {
+              echo "merge=true"
+              echo "number=${number}"
+              echo "base=${base}"
+          } >> "${GITHUB_OUTPUT}"
+
+  merge:
+    name: Merge
+    needs: decide
+    if: needs.decide.outputs.merge == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One merge at a time into each branch (owner rule: one update pull
+    # request per branch, never several racing). Each merge checks again,
+    # inside this one-at-a-time queue and just before merging, that the pull
+    # request still contains the newest commit of its branch; a pull request
+    # that has fallen behind is not merged, and "Ask for a rebase" below asks
+    # Dependabot to bring it up to date (nothing else would start a fresh
+    # decision). Nothing else enforces this: no branch protection here
+    # requires pull requests to be up to date.
+    concurrency:
+      group: dependabot-merge-${{ needs.decide.outputs.base }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    outputs:
+      behind: ${{ steps.merge.outputs.behind }}
+    steps:
+      # --match-head-commit makes GitHub refuse the merge if any new commit
+      # arrived after the decision.
+      - name: Merge the pull request
+        id: merge
+        env:
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          OWN_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ needs.decide.outputs.number }}
+          BASE: ${{ needs.decide.outputs.base }}
+        run: |
+          set -euo pipefail
+          used="own"
+          if [ -n "${AUTOMERGE_TOKEN}" ]
+          then
+              export GH_TOKEN="${AUTOMERGE_TOKEN}"
+              used="AUTOMERGE_TOKEN"
+          else
+              export GH_TOKEN="${OWN_TOKEN}"
+          fi
+
+          # Another decision may have merged it a moment ago.
+          state="$(gh pr view "${PR_NUMBER}" --repo "${REPOSITORY}" --json state --jq .state)"
+          if [ "${state}" != "OPEN" ]
+          then
+              echo "Pull request #${PR_NUMBER} is ${state} already; nothing to do."
+              exit 0
+          fi
+
+          # Rule 6 again, now that this is the only merge running for the
+          # branch: another pull request may have merged into it since
+          # "Decide" looked. Anything but 0 (or an unreadable answer) stops.
+          behind="$(gh api "repos/${REPOSITORY}/compare/${BASE}...${HEAD_SHA}" --jq .behind_by)"
+          if [ "${behind}" != "0" ]
+          then
+              echo "::warning::Pull request #${PR_NUMBER} no longer contains the newest commit of ${BASE} (behind by: ${behind}), so it was not merged. The next job asks Dependabot to bring it up to date; its checks then run again and a fresh decision follows."
+              echo "behind=true" >> "${GITHUB_OUTPUT}"
+              exit 0
+          fi
+
+          set +e
+          gh pr merge "${PR_NUMBER}" --repo "${REPOSITORY}" --squash --match-head-commit "${HEAD_SHA}"
+          merged="$?"
+          set -e
+          if [ "${merged}" -ne 0 ]
+          then
+              echo "::error::GitHub refused to merge pull request #${PR_NUMBER} into ${BASE} (token used: ${used}). Nothing was merged. If the message above mentions workflows or permissions, add the AUTOMERGE_TOKEN secret (docs/SECURITY_AUTOMATION.md); otherwise merge it by hand."
+              exit 1
+          fi
+          echo "Merged pull request #${PR_NUMBER} into ${BASE}."
+
+          # A merge made with the workflow's own token starts no workflow, so
+          # ask the backport workflow to look at it. It copies only security
+          # fixes to the other branches and skips routine weekly updates.
+          if [ "${BASE}" = "main" ] && [ "${used}" = "own" ]
+          then
+              GH_TOKEN="${OWN_TOKEN}" gh workflow run backport-dependencies.yml --repo "${REPOSITORY}" --ref main -f pr_number="${PR_NUMBER}"
+          fi
+
+  # The pull request passed every rule except that its branch has moved on,
+  # either when "Decide" looked or when "Merge" checked again. Ask Dependabot,
+  # once for this commit, to bring it up to date; if that is not possible,
+  # make it visible in an issue. Nothing is merged here.
+  rebase:
+    name: Ask for a rebase
+    needs:
+      - decide
+      - merge
+    # !cancelled() lets it run when "Merge" was skipped (the usual case).
+    if: >-
+      !cancelled() &&
+      (needs.decide.outputs.rebase == 'true' || needs.merge.outputs.behind == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time per pull request, so the several workflows that finish on
+    # one commit cannot each post the same request.
+    concurrency:
+      group: dependabot-rebase-${{ needs.decide.outputs.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read        # To read the date of the commit (the repository is private).
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Ask Dependabot to bring the pull request up to date
+        env:
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          OWN_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ needs.decide.outputs.number }}
+          BASE: ${{ needs.decide.outputs.base }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          export GH_TOKEN="${OWN_TOKEN}"
+
+          # Still open, and still at the commit that was checked?
+          now="$(gh pr view "${PR_NUMBER}" --repo "${REPOSITORY}" --json state,headRefOid --jq '.state + " " + .headRefOid')"
+          if [ "${now}" != "OPEN ${HEAD_SHA}" ]
+          then
+              echo "Pull request #${PR_NUMBER} has changed or closed since the decision; nothing to do."
+              exit 0
+          fi
+
+          # Asked already? A rebase makes a new commit, so a request made
+          # after this commit was written means one is already on its way.
+          # Asking only once per commit stops this from looping.
+          written="$(gh api "repos/${REPOSITORY}/commits/${HEAD_SHA}" --jq .commit.committer.date)"
+          asked="$(gh api "repos/${REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" --paginate --jq ".[] | select(((.body // \"\") | ltrimstr(\" \") | startswith(\"@dependabot rebase\")) and .created_at >= \"${written}\") | .id")"
+          if [ -n "${asked}" ]
+          then
+              echo "A rebase was already asked for on pull request #${PR_NUMBER} after its newest commit; not asking again."
+              exit 0
+          fi
+
+          why=""
+          if [ -n "${AUTOMERGE_TOKEN}" ]
+          then
+              set +e
+              GH_TOKEN="${AUTOMERGE_TOKEN}" gh pr comment "${PR_NUMBER}" --repo "${REPOSITORY}" --body "@dependabot rebase"
+              commented="$?"
+              set -e
+              if [ "${commented}" -eq 0 ]
+              then
+                  echo "Asked Dependabot to bring pull request #${PR_NUMBER} up to date with ${BASE}."
+                  exit 0
+              fi
+              why="GitHub refused the comment made with AUTOMERGE_TOKEN (it may have expired, or lack the Pull requests permission)."
+          else
+              why="The AUTOMERGE_TOKEN secret is not set, and Dependabot may ignore a request written by the workflow's own token."
+          fi
+
+          # Could not ask: make it visible instead.
+          TITLE="Dependabot update pull request needs bringing up to date"
+          {
+              echo "Dependabot pull request #${PR_NUMBER} into \`${BASE}\` passed every check, but it does not contain the newest commit of \`${BASE}\`, so it was not merged."
+              echo ""
+              echo "${why}"
+              echo ""
+              echo "**What to do:** comment \`@dependabot rebase\` on #${PR_NUMBER} yourself. Once it is up to date its checks run again and it merges itself if they pass. To stop this happening again, set up \`AUTOMERGE_TOKEN\` (docs/SECURITY_AUTOMATION.md)."
+              echo ""
+              echo "Commit: ${HEAD_SHA}"
+              echo "Run: ${RUN_URL}"
+          } > "${RUNNER_TEMP}/body.md"
+          OPEN_ISSUE="$(gh issue list --repo "${REPOSITORY}" --state open --search "\"${TITLE}\" in:title" --json number,title --jq "[.[] | select(.title == \"${TITLE}\")] | first | .number // empty")"
+          if [ -n "${OPEN_ISSUE}" ]
+          then
+              # Several workflows finish on one commit; say it once per commit.
+              said="$(gh issue view "${OPEN_ISSUE}" --repo "${REPOSITORY}" --json body,comments --jq "[.body, .comments[].body] | map(select((. // \"\") | contains(\"Commit: ${HEAD_SHA}\"))) | length")"
+              if [ "${said}" != "0" ]
+              then
+                  echo "Issue #${OPEN_ISSUE} already mentions commit ${HEAD_SHA}; not repeating it."
+                  exit 0
+              fi
+              gh issue comment "${OPEN_ISSUE}" --repo "${REPOSITORY}" --body-file "${RUNNER_TEMP}/body.md"
+          else
+              gh issue create --repo "${REPOSITORY}" --title "${TITLE}" --label infrastructure --body-file "${RUNNER_TEMP}/body.md" \
+                  || gh issue create --repo "${REPOSITORY}" --title "${TITLE}" --body-file "${RUNNER_TEMP}/body.md"
+          fi
+          echo "::warning::Could not ask Dependabot to bring pull request #${PR_NUMBER} up to date: ${why} An issue says what to do."

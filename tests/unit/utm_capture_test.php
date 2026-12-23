@@ -43,12 +43,14 @@ require_once dirname(__DIR__, 2) . '/web/G2My.Link/_functions/redirect_resolver.
 // No-op / empty-input cases.
 // ----------------------------------------------------------------------------
 
+// Test: extractTrackingParams: an empty query array returns an empty array (a normal redirect)
 test('extractTrackingParams: an empty query array returns an empty array (a normal redirect)', function (): void
 {
     $result = g2ml_extractTrackingParams([]);
     assert_same([], $result, 'No query params at all must produce an empty capture');
 });
 
+// Test: extractTrackingParams: a query array with only non-whitelisted params returns an empty array
 test('extractTrackingParams: a query array with only non-whitelisted params returns an empty array', function (): void
 {
     $result = g2ml_extractTrackingParams(['foo' => 'bar', 'page' => '2']);
@@ -59,6 +61,7 @@ test('extractTrackingParams: a query array with only non-whitelisted params retu
 // Whitelist enforcement — every documented key is captured, nothing else.
 // ----------------------------------------------------------------------------
 
+// Test: extractTrackingParams: all five standard UTM keys are captured
 test('extractTrackingParams: all five standard UTM keys are captured', function (): void
 {
     $query = [
@@ -72,6 +75,7 @@ test('extractTrackingParams: all five standard UTM keys are captured', function 
     assert_same($query, $result, 'All five UTM keys pass through verbatim when within limits');
 });
 
+// Test: extractTrackingParams: the three click-id keys (gclid, fbclid, msclkid) are captured
 test('extractTrackingParams: the three click-id keys (gclid, fbclid, msclkid) are captured', function (): void
 {
     $query = [
@@ -83,12 +87,14 @@ test('extractTrackingParams: the three click-id keys (gclid, fbclid, msclkid) ar
     assert_same($query, $result, 'All three click-id keys are whitelisted');
 });
 
+// Test: extractTrackingParams: a non-whitelisted click-id (e.g. ttclid) is ignored
 test('extractTrackingParams: a non-whitelisted click-id (e.g. ttclid) is ignored', function (): void
 {
     $result = g2ml_extractTrackingParams(['ttclid' => 'tt-123']);
     assert_same([], $result, 'Only the exact documented whitelist is inspected — ttclid is deliberately NOT included');
 });
 
+// Test: extractTrackingParams: an unrelated param with a UTM-like name is not captured (exact key match only)
 test('extractTrackingParams: an unrelated param with a UTM-like name is not captured (exact key match only)', function (): void
 {
     $result = g2ml_extractTrackingParams(['UTM_SOURCE' => 'twitter']);
@@ -99,18 +105,21 @@ test('extractTrackingParams: an unrelated param with a UTM-like name is not capt
 // Non-scalar / empty value handling.
 // ----------------------------------------------------------------------------
 
+// Test: extractTrackingParams: an array-style value (utm_source[]=x) is ignored, not coerced
 test('extractTrackingParams: an array-style value (utm_source[]=x) is ignored, not coerced', function (): void
 {
     $result = g2ml_extractTrackingParams(['utm_source' => ['twitter', 'evil']]);
     assert_same([], $result, 'A non-scalar value must never be captured or coerced to a string');
 });
 
+// Test: extractTrackingParams: an empty-string value is not captured
 test('extractTrackingParams: an empty-string value is not captured', function (): void
 {
     $result = g2ml_extractTrackingParams(['utm_source' => '']);
     assert_same([], $result, 'An empty value carries no information and is dropped');
 });
 
+// Test: extractTrackingParams: an integer value is cast to a string
 test('extractTrackingParams: an integer value is cast to a string', function (): void
 {
     $result = g2ml_extractTrackingParams(['gclid' => 12345]);
@@ -121,15 +130,18 @@ test('extractTrackingParams: an integer value is cast to a string', function ():
 // Length caps.
 // ----------------------------------------------------------------------------
 
+// Test: extractTrackingParams: an over-length value is capped to 255 characters
 test('extractTrackingParams: an over-length value is capped to 255 characters', function (): void
 {
     $longValue = str_repeat('a', 400);
     $result    = g2ml_extractTrackingParams(['utm_campaign' => $longValue]);
 
+    // Check the value was cut to exactly 255 characters with nothing else changed.
     assert_same(255, strlen($result['utm_campaign']), 'A value longer than 255 chars must be capped to 255');
     assert_same(str_repeat('a', 255), $result['utm_campaign'], 'The capped value must be a straight truncation, not corrupted');
 });
 
+// Test: extractTrackingParams: a value at exactly the 255-char cap is captured whole, unmodified
 test('extractTrackingParams: a value at exactly the 255-char cap is captured whole, unmodified', function (): void
 {
     $exactValue = str_repeat('b', 255);
@@ -154,22 +166,27 @@ test('extractTrackingParams: once the combined captured size would exceed the to
     ];
     $result = g2ml_extractTrackingParams($query);
 
+    // Start a running total of the captured lengths.
     $totalCapturedLength = 0;
 
+    // Add up the length of every captured value.
     foreach ($result as $capturedValue)
     {
         $totalCapturedLength = $totalCapturedLength + strlen($capturedValue);
     }
 
+    // Check the total stays within the cap and that at least one key was dropped once the cap was reached.
     assert_true($totalCapturedLength <= 2000, 'The combined captured size never exceeds the total cap');
     assert_true(count($result) < count($query), 'At least one whitelisted key must have been dropped once the cap was reached');
 
+    // Check every key that was captured is whole (255 characters), not cut short by the total cap.
     foreach ($result as $capturedKey => $capturedValue)
     {
         assert_same(255, strlen($capturedValue), 'Every key that WAS captured must be whole (255 chars), never partially truncated by the total cap: ' . $capturedKey);
     }
 });
 
+// Test: extractTrackingParams: a normal small set of values is comfortably under both caps and fully preserved
 test('extractTrackingParams: a normal small set of values is comfortably under both caps and fully preserved', function (): void
 {
     $query  = ['utm_source' => 'newsletter', 'utm_campaign' => 'spring-sale'];

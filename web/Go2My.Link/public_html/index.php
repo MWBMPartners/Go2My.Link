@@ -24,6 +24,20 @@
  * ============================================================================
  */
 
+// Show no PHP errors on screen, even if this file stops before the application
+// has started. A signed-in global administrator gets them back later (#319).
+if (function_exists('ini_set'))
+{
+    ini_set('display_errors', '0');
+    ini_set('display_startup_errors', '0');
+}
+
+// Do not name the PHP version in the response headers either.
+if (function_exists('header_remove'))
+{
+    header_remove('X-Powered-By');
+}
+
 // ============================================================================
 // 📦 Step 1: Load Component Auth Credentials
 // ============================================================================
@@ -33,6 +47,7 @@
 // 📖 Reference: https://www.php.net/manual/en/function.require-once.php
 // ============================================================================
 
+// The path of this component's own credentials file, in the .auth folder beside public_html.
 $componentAuthPath = dirname(__DIR__)
     . DIRECTORY_SEPARATOR . '.auth'
     . DIRECTORY_SEPARATOR . 'auth_creds.php';
@@ -43,6 +58,7 @@ if (file_exists($componentAuthPath))
 }
 else
 {
+    // Plain error_log(): the application is not loaded yet, and the line holds no personal data (#347).
     error_log('[Go2My.Link] CRITICAL: Component A auth_creds.php not found at: ' . $componentAuthPath);
 }
 
@@ -52,12 +68,25 @@ else
 // These constants identify the current component throughout the application.
 // ============================================================================
 
+// Name this component for the rest of the application: its letter, its name and its domain.
 define('G2ML_COMPONENT',        'A');
 define('G2ML_COMPONENT_NAME',   'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
 
+// This file is the page router (pages are chosen by ?route=). Saying so here
+// lets the Terms check (terms.php, #365) know which page is asked for without
+// trusting the web server's SCRIPT_NAME, which differs between hosts.
+define('G2ML_PAGE_ROUTER', true);
+
 // Define G2ML_ROOT before page_init.php (web/ directory)
 define('G2ML_ROOT', dirname(__DIR__, 2));
+
+// 🩹 If the update button's swap of the site's folders was cut off part-way,
+// it is put right before anything from the shared folders is loaded (#384, U7).
+if (is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'switch.json') && is_file(G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php')) // Rare: a swap's journal is there.
+{
+    require_once G2ML_ROOT . DIRECTORY_SEPARATOR . '_upgrade' . DIRECTORY_SEPARATOR . 'escape' . DIRECTORY_SEPARATOR . 'guard.php'; // Kept outside the release folders by the switch; stops this request if the shared folders are not in place.
+}
 
 // ============================================================================
 // 🚀 Step 3: Bootstrap the Application
@@ -79,14 +108,17 @@ require_once G2ML_INCLUDES
 // Component-specific functions for URL creation, etc.
 // ============================================================================
 
+// The folder of this component's own function files, beside public_html.
 $componentFunctionsDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . '_functions';
 
+// Load this component's own function files, when that folder exists.
 if (is_dir($componentFunctionsDir))
 {
     $componentFunctionFiles = glob(
         $componentFunctionsDir . DIRECTORY_SEPARATOR . '*.php'
     );
 
+    // glob() gives false when it fails; otherwise load each file once.
     if ($componentFunctionFiles !== false)
     {
         foreach ($componentFunctionFiles as $funcFile)
@@ -103,7 +135,14 @@ if (is_dir($componentFunctionsDir))
 // The router maps route segments to files in the pages/ directory.
 // ============================================================================
 
-$route    = $_GET['route'] ?? '';
+if (isset($_GET['route'])) // The web server passed a route.
+{
+    $route = $_GET['route']; // Use it.
+}
+else // No route was passed.
+{
+    $route = ''; // Treat it as empty, which is the home page.
+}
 $pagesDir = __DIR__ . DIRECTORY_SEPARATOR . 'pages';
 $resolved = resolveRoute($route, $pagesDir);
 
@@ -113,10 +152,18 @@ $resolved = resolveRoute($route, $pagesDir);
 
 if ($resolved['file'] !== null)
 {
-    // Page found — render with header/nav/footer
+    // Page found. The page runs FIRST, into a buffer, and the header is
+    // printed after it. A page sets its own title, description and status
+    // code, or redirects, and none of that works once the header's HTML has
+    // been sent: every page used to show the site name as its title, and
+    // /logout left a blank page instead of redirecting (#278).
+    ob_start();
+    require $resolved['file'];
+    $pageHtml = ob_get_clean();
+
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
-    require $resolved['file'];
+    echo $pageHtml;
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'footer.php';
 }
 else
@@ -129,6 +176,7 @@ else
         'logData' => ['route' => $route],
     ]);
 
+    // The 404 page's title: translated, or built-in English when translation is not loaded.
     if (function_exists('__'))
     {
         $pageTitle = __('error.404_title');
@@ -138,13 +186,14 @@ else
         $pageTitle = '404 — Page Not Found';
     }
 
-    require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
-    require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
-
     // Check for the branded 404 page (pages/errors/404/index.php — same
     // directory + index.php convention as the 400/403/500 siblings, and the
     // same file the ErrorDocument 404 directive resolves to via the router).
+    // Buffered before the header, like a normal page (#278).
     $custom404 = $pagesDir . DIRECTORY_SEPARATOR . 'errors' . DIRECTORY_SEPARATOR . '404' . DIRECTORY_SEPARATOR . 'index.php';
+
+    // Run the 404 page into a buffer, like a normal page, so the header can be printed first.
+    ob_start();
 
     if (file_exists($custom404))
     {
@@ -160,5 +209,19 @@ else
         echo '</div>';
     }
 
+    // Take what the page printed, so it can follow the header.
+    $pageHtml = ob_get_clean();
+
+    // Print the header and navigation, then the page, then the footer.
+    require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'header.php';
+    require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
+    echo $pageHtml;
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'footer.php';
+}
+
+// Work a page kept until its answer was sent (#350).
+if (function_exists('g2ml_runAfterResponse'))
+{
+    // Send the answer, then do that work.
+    g2ml_runAfterResponse();
 }

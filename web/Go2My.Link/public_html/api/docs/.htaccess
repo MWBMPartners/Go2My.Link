@@ -9,26 +9,41 @@
 # =============================================================================
 #
 # The site-wide Content-Security-Policy (public_html/.htaccess) is correct
-# for every other page on this component, but the self-hosted Redoc
-# standalone bundle powering THIS directory's docs UI needs two allowances
-# the site-wide policy does not grant:
+# for every other page on this component, but the self-hosted Redoc 3.4.2
+# bundle powering THIS directory's docs UI (#421, D-151) needs things the
+# site-wide policy does not grant, and the site-wide policy grants things this
+# page does not need. The policy below was checked in a browser against the
+# bundle:
 #
-#   1. worker-src 'self' blob:  — Redoc builds its client-side search index
-#      inside a Web Worker constructed from a blob: URL
-#      (URL.createObjectURL(new Blob([...]))); without "blob:" in
-#      worker-src (and child-src, for older Safari, which still falls back
-#      to child-src rather than worker-src) the browser refuses to start
-#      the worker.
-#   2. style-src 'unsafe-inline' — Redoc's UI is themed via CSS-in-JS
-#      (styled-components), which injects <style> elements at runtime
-#      rather than using a static stylesheet.
+#   1. style-src 'unsafe-inline' — Redoc draws its look with
+#      styled-components, which writes <style> elements into the page as it
+#      runs, rather than using a fixed style sheet. Without this the page has
+#      no layout at all.
+#   2. worker-src 'none' and child-src 'none' — Redoc 3 needs no worker.
+#      Redoc 2 built its search index in a worker made from a blob: address,
+#      so this page used to allow "blob:" here; that is gone. Redoc 3 first
+#      tries to build a worker with Function(), which script-src forbids
+#      ('unsafe-eval' is not allowed): the browser refuses it, writes one
+#      "unsafe-eval" report to the console, and Redoc searches on the page
+#      itself instead. Search works either way. Allowing 'unsafe-eval' to
+#      silence that one report would let any script on the page turn text
+#      into code, so it is not allowed.
 #
-# Every asset this page loads is still same-origin only ('self') — the
-# Redoc bundle is vendored locally at vendor/redoc.standalone.js, and
-# openapi.yaml is fetched from this same component via a relative path. NO
-# external CDN is whitelisted here or anywhere else; this directory's
-# Header directives are scoped to /api/docs/* ONLY and do not affect any
-# other path on the site (Apache applies the more specific, deeper
+# Every script, style, font, image and data request this page makes is
+# same-origin only ('self') — the Redoc bundle is vendored locally at
+# vendor/redoc.standalone.js, and openapi.yaml is fetched from this same
+# component via a relative path. Redoc's own usage reports are switched off
+# in init.js, and connect-src 'self' would block them in any case.
+#
+#   3. No outside address is allowed (D-152). Redoc 3.4.2 tries to draw its
+#      own logo from Redocly's server next to the "API docs by" link at the
+#      foot of the left-hand menu, and no option turns that off. img-src does
+#      not allow that server, so nothing is fetched: the browser refuses it and
+#      writes one report to the console, Redoc takes the broken image away, and
+#      redoc-theme.css hides it and writes the name "Redocly" in words.
+#
+# This directory's Header directives are scoped to /api/docs/* ONLY and do not
+# affect any other path on the site (Apache applies the more specific, deeper
 # directory's "Header set" for a given header name last, so this block
 # overrides — for requests under this directory only — the site-wide CSP
 # set in the parent public_html/.htaccess).
@@ -36,25 +51,24 @@
 # @package    Go2My.Link
 # @subpackage Configuration
 # @author     MWBM Partners Ltd (MWservices)
-# @version    1.0.0
+# @version    2.0.0
 # @since      v1.1.0 — Phase 7 (#75)
 #
 # 📖 References:
-#     - https://github.com/Redocly/redoc/issues/764 (worker-src blob: requirement)
-#     - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy/worker-src
+#     - https://redocly.com/docs/redoc/v3.x/deployment/html (Redoc 3 on a page)
+#     - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy
 # =============================================================================
 <IfModule mod_headers.c>
-    Header set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; child-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+    Header set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'none'; child-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
 </IfModule>
 
 # =============================================================================
-# This page is unauthenticated and static — cache it briefly at the edge/
-# browser rather than re-fetching on every visit, mirroring the pattern used
-# for other static assets in the parent .htaccess.
+# The scripts are kept by the browser for a while (their addresses change when
+# they do). The page itself is not listed: it differs with the visitor's display
+# choice, and index.php sends "never store" (#354, D-097).
 # =============================================================================
 <IfModule mod_expires.c>
     ExpiresActive On
-    ExpiresByType text/html "access plus 5 minutes"
     ExpiresByType application/javascript "access plus 1 week"
     ExpiresByType text/javascript "access plus 1 week"
 </IfModule>

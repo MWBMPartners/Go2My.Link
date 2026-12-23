@@ -64,6 +64,7 @@ function g2ml_session_test_exec(mysqli $db, string $sql): void
 {
     $result = mysqli_query($db, $sql);
 
+    // A failed setup query is a fault in the test itself, so stop with the database's message.
     if ($result === false)
     {
         throw new RuntimeException('Setup query failed: ' . mysqli_error($db) . ' — SQL: ' . $sql);
@@ -81,21 +82,25 @@ function g2ml_session_test_exec(mysqli $db, string $sql): void
 function g2ml_session_test_insert_user(mysqli $db, string $username, string $email): int
 {
     $sql = 'INSERT INTO `tblUsers` '
-        . '(`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`) '
-        . 'VALUES (?, ?, ?, ?, ?, ?)';
+        . '(`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `emailVerified`, `termsAcceptedAt`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, 1, NOW())';
 
+    // Prepare the insert once so the values go in as parameters, not as text.
     $statement = mysqli_prepare($db, $sql);
 
+    // A failed prepare is a setup fault, so stop with the database's message.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (user) failed: ' . mysqli_error($db));
     }
 
+    // The values for the new user, matching the order of the placeholders.
     $orgHandle    = '[default]';
     $passwordHash = 'x';
     $role         = 'User';
     $isActive     = 1;
 
+    // Hand the values to the prepared insert in the same order as the placeholders.
     mysqli_stmt_bind_param(
         $statement,
         'sssssi',
@@ -107,8 +112,10 @@ function g2ml_session_test_insert_user(mysqli $db, string $username, string $ema
         $isActive
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault, so close the statement and stop with its message.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -116,6 +123,7 @@ function g2ml_session_test_insert_user(mysqli $db, string $username, string $ema
         throw new RuntimeException('Insert (user) failed: ' . $error);
     }
 
+    // Remember the new user's number, then free the statement.
     $userUID = (int) mysqli_stmt_insert_id($statement);
     mysqli_stmt_close($statement);
 
@@ -136,19 +144,23 @@ function g2ml_session_test_insert_session(mysqli $db, int $userUID, string $toke
         . '(`userUID`, `sessionToken`, `ipAddress`, `userAgent`, `deviceInfo`, `expiresAt`, `isActive`) '
         . 'VALUES (?, ?, ?, ?, ?, ?, ?)';
 
+    // Prepare the session insert so the values go in as parameters.
     $statement = mysqli_prepare($db, $sql);
 
+    // A failed prepare is a setup fault, so stop with the database's message.
     if ($statement === false)
     {
         throw new RuntimeException('Prepare (session) failed: ' . mysqli_error($db));
     }
 
+    // Made-up details for the session row, with an expiry an hour ahead so it is still live.
     $ipAddress  = '203.0.113.7';
     $userAgent  = 'IntegrationTest/1.0';
     $deviceInfo = 'Test on Test';
     $expiresAt  = date('Y-m-d H:i:s', time() + 3600);
     $isActive   = 1;
 
+    // Hand the values to the prepared insert in the same order as the placeholders.
     mysqli_stmt_bind_param(
         $statement,
         'isssssi',
@@ -161,8 +173,10 @@ function g2ml_session_test_insert_session(mysqli $db, int $userUID, string $toke
         $isActive
     );
 
+    // Run the insert.
     $executed = mysqli_stmt_execute($statement);
 
+    // A failed insert is a setup fault, so close the statement and stop with its message.
     if ($executed === false)
     {
         $error = mysqli_stmt_error($statement);
@@ -170,6 +184,7 @@ function g2ml_session_test_insert_session(mysqli $db, int $userUID, string $toke
         throw new RuntimeException('Insert (session) failed: ' . $error);
     }
 
+    // Free the statement now it has done its job.
     mysqli_stmt_close($statement);
 }
 
@@ -184,39 +199,49 @@ if (!defined('DB_HOST'))
 {
     $g2mlSessionTestHost = getenv('G2ML_TEST_DB_HOST');
 
+    // Use the standard local address if the settings name none.
     if ($g2mlSessionTestHost === false || $g2mlSessionTestHost === '')
     {
         $g2mlSessionTestHost = '127.0.0.1';
     }
 
+    // Read the test database port from the environment.
     $g2mlSessionTestPortRaw = getenv('G2ML_TEST_DB_PORT');
 
+    // Use the standard MySQL port if none was set.
     if ($g2mlSessionTestPortRaw === false || $g2mlSessionTestPortRaw === '')
     {
         $g2mlSessionTestPortRaw = '3306';
     }
 
+    // Read the test database name from the environment.
     $g2mlSessionTestName = getenv('G2ML_TEST_DB_NAME');
 
+    // Use the project's usual test database name if none was set.
     if ($g2mlSessionTestName === false || $g2mlSessionTestName === '')
     {
         $g2mlSessionTestName = 'mwtools_Go2MyLink';
     }
 
+    // Read the test database user from the environment.
     $g2mlSessionTestUser = getenv('G2ML_TEST_DB_USER');
 
+    // Use the root user if none was set.
     if ($g2mlSessionTestUser === false || $g2mlSessionTestUser === '')
     {
         $g2mlSessionTestUser = 'root';
     }
 
+    // Read the test database password from the environment.
     $g2mlSessionTestPass = getenv('G2ML_TEST_DB_PASS');
 
+    // An empty password is allowed, but a missing one becomes empty text.
     if ($g2mlSessionTestPass === false)
     {
         $g2mlSessionTestPass = '';
     }
 
+    // Define the connection settings the application's own database code looks for.
     define('DB_HOST', $g2mlSessionTestHost);
     define('DB_PORT', (int) $g2mlSessionTestPortRaw);
     define('DB_NAME', $g2mlSessionTestName);
@@ -248,6 +273,7 @@ test('validateUserSession: re-binds $_SESSION[user_uid] from the authoritative D
         . "ON DUPLICATE KEY UPDATE `tierName` = VALUES(`tierName`)"
     );
 
+    // Make sure the default organisation exists, because users must belong to one.
     g2ml_session_test_exec(
         $db,
         "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `orgFallbackURL`, `tierID`, `isActive`) "
@@ -260,12 +286,14 @@ test('validateUserSession: re-binds $_SESSION[user_uid] from the authoritative D
     $username = $marker;
     $email    = $marker . '@example.test';
 
+    // Add a throwaway user to own the session.
     $userUID = g2ml_session_test_insert_user($db, $username, $email);
 
     // Plaintext token lives only in $_SESSION; the DB stores its SHA-256 hash.
     $plainToken = 'plain_' . $marker;
     $tokenHash  = hash('sha256', $plainToken);
 
+    // Add an active session row that holds the hash of the known token.
     g2ml_session_test_insert_session($db, $userUID, $tokenHash);
 
     // Poison the in-memory identity to a deliberately wrong value, then place
@@ -273,10 +301,23 @@ test('validateUserSession: re-binds $_SESSION[user_uid] from the authoritative D
     $_SESSION['session_token'] = $plainToken;
     $_SESSION['user_uid']      = $userUID + 999999;
 
+    // Run the function under test.
     $isValid = validateUserSession();
 
+    // A live, unexpired session must be reported as valid.
     assert_same(true, $isValid, 'A live, active, unexpired session validates as true');
-    assert_same($userUID, ($_SESSION['user_uid'] ?? null), 'user_uid is re-bound from the authoritative DB session row');
+    // Read the identity now held in the session, or nothing if it is missing.
+    $reboundUserUid = null;
+
+    // Only a set, non-null value counts, exactly as the old "??" did.
+    if (isset($_SESSION['user_uid']))
+    {
+        // The identity the function put back into the session.
+        $reboundUserUid = $_SESSION['user_uid'];
+    }
+
+    // The session must now hold the real user's number, not the wrong one put there on purpose.
+    assert_same($userUID, $reboundUserUid, 'user_uid is re-bound from the authoritative DB session row');
 
     // Cleanup so the suite is repeatable (session row first — FK to user).
     g2ml_session_test_exec($db, "DELETE FROM `tblUserSessions` WHERE `userUID` = " . (int) $userUID);

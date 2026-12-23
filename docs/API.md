@@ -1,7 +1,7 @@
 # Go2My.Link — API Documentation
 
 > An overview of the public API, written for a person deciding whether and how to use it.
-> **Last checked against the code:** 2026-09-07.
+> **Last checked against the code:** 2026-12-16 (#315); the plan rule was added and checked on 2026-11-28 (#328).
 
 ## 📋 Overview
 
@@ -24,7 +24,7 @@ to look at it. They cannot disagree with each other, because they are all readin
 
 | Where | What it is | Best for |
 | --- | --- | --- |
-| **[`/api/docs/`](https://go2my.link/api/docs/)** | Redoc — a three-column reference manual | Reading the API end to end, comparing schemas |
+| **[`/api/docs/`](https://go2my.link/api/docs/)** | Redoc 3 — a reference manual: a menu, the descriptions, and the examples beside them | Reading the API end to end, comparing schemas |
 | **[`/api/docs/swagger/`](https://go2my.link/api/docs/swagger/)** | Swagger UI — an interactive console | Trying a request and seeing the real reply |
 | `/api/openapi.yaml` | The specification file itself | Feeding into your own tooling or code generator |
 
@@ -33,7 +33,8 @@ to look at it. They cannot disagree with each other, because they are all readin
 > counted against that key's allowance and written to the audit log just like any other.
 
 **This page is a plain-English overview, not the authoritative reference.** Where this page and
-the specification disagree, the specification is right — it is generated from the shipped code.
+the specification disagree, the specification is right. It is written by hand and kept in step
+with the code by hand and by a test that checks every error name in the code appears in it.
 
 ## 🔑 Proving who you are
 
@@ -55,6 +56,80 @@ Keys are created and withdrawn in the dashboard, under **API Keys**.
 > ⚠️ **A key is shown once, when it is created, and cannot be retrieved afterwards.** If it is
 > lost, withdraw it and make a new one.
 
+### 💷 Which plans include API access
+
+Not every plan includes API access (owner decision D-025, #328). The rule is checked **when a
+key is created** and **on every call**.
+
+| Who | API access |
+| --- | --- |
+| An organisation whose plan has `hasAPIAccess` on | Yes |
+| An organisation whose plan has it off (Free, as shipped) | No |
+| People with no organisation (the shared `[default]` organisation) | No: they count as Free |
+| Anyone who is not an administrator of the key's organisation (global administrators excepted) | No: see below |
+| A key owned by a global administrator | Yes, whatever the plan |
+| The owner or the plan cannot be read | No: refused until it can (`503`) |
+
+Without access, no key can be created, and a key made earlier is refused on every route,
+`ping` included: `403` with "The current plan does not include API access, so API keys cannot
+be created or used.", or `429` if it is over its rate limit, which is checked first. The key is
+not deleted, so it works again if the organisation moves to a
+plan with access. The API Keys page says the same and still lets keys be revoked.
+
+The plan read is the one stored on the organisation. A switched-off plan, or none, counts as
+the first active plan. With the pricing engine **off** (the launch state) the answer is
+`tblSubscriptionTiers.hasAPIAccess`; with it on, the engine's `api.access` feature, including
+any per-organisation grant or refusal, and a failure of the engine refuses.
+
+**Giving the CueRCode integration (or any partner) access.** CueRCode asks for no particular
+plan: it needs an ordinary API key with `urls:write` and `qr:link`, the setting
+`cuercode.integration_enabled` on, **and now a key that passes the rule above**. A global
+administrator can arrange that in either of two ways:
+
+1. Put CueRCode's organisation on a plan that includes API access, then create the key from
+   its **API Keys** page. The plan is chosen in **Organisation Settings** (administrator
+   section), which only shows the organisation the signed-in person belongs to; for any other
+   organisation, change `tblOrganisations.tierID` in the database.
+2. Have a global administrator create the key from their **API Keys** page. The key always
+   belongs to the organisation that administrator is in (the page offers no other, and is not
+   available to somebody with no organisation), so links made with it belong to that
+   organisation. It works whatever that organisation's plan. If the account loses the global
+   role, the key then works only if the account is still an administrator of that
+   organisation and its plan includes API access. It is also refused while the account is
+   switched off or suspended.
+
+**A key works only while its owner is an administrator of its organisation** (owner decision
+D-033; global administrators excepted). When the owner is demoted to ordinary member, removed,
+or moves to another organisation, their keys are answered `401` on every call, and the API Keys
+page shows "Owner is not an administrator" or "Owner has left". The keys are not revoked, so
+they work again if the role is restored; revoke them if that is not wanted.
+
+**A key is paused while its owner must set a new password** (owner decision D-060, #344). This
+applies to global administrators too. It happens to everybody when the breach response is used.
+Every call, `ping` included, is answered `401` with "This API key is paused until the account
+that owns it sets a new password." The key is not deleted or changed: it works again as soon as
+the owner has set a new password, with no new key needed. Every key has one owning account, so a
+key made for an organisation follows the account that created it: other administrators setting
+their passwords does not unpause it. That message is only given for a key that would otherwise
+work; any other refusal gets the usual `401`. These `401` answers count towards the
+failed-attempt guard, so a program that keeps retrying will start to get `429`; stop and wait.
+A paused key's refusals are logged against the key's number (never the key). `401` answers do not
+count towards any request allowance (#351).
+
+**A key is paused until its owner confirms their email address** (owner decision D-063, #350).
+This applies to global administrators too. Every call is answered `401` with "This API key is
+paused until the account that owns it confirms its email address." The key is not deleted or
+changed: it works once the address is confirmed. As above, the message is only given for a key
+that would otherwise work. If the account also has to set a new password, this message comes
+first.
+
+**A key is paused until its owner has accepted the Terms** (owner decision D-095, #365). This
+applies to accounts made before sign-up asked for the Terms, to accounts moved from the old
+service and to the first administrator made when the site was set up. Every call is answered `401` with "This API key is paused until the account that owns it
+accepts the Terms. The owner can do this by signing in at go2my.link." The key works again as soon
+as the owner accepts, and short links made with it keep working throughout. As above, the message
+is only given for a key that would otherwise work.
+
 ### 🎫 Permissions
 
 Each key carries a list of permissions, and a route refuses a key that does not hold the right
@@ -69,13 +144,9 @@ one. Grant a key only what the program using it actually needs.
 | `urls:delete` | Remove links |
 | `analytics:read` | Read click figures |
 | `qr:link` | Attach a link to a QR code managed elsewhere (the CueRCode integration) |
-| `domains:read` | — |
-| `domains:write` | — |
 
-> ⚠️ **`domains:read` and `domains:write` do nothing yet.** They can be granted on the API-keys
-> page and the key system accepts them, but no route in the API looks at them, because the
-> custom-domain routes have not been built. Granting them neither helps nor harms; it just has
-> no effect.
+Custom-domain scopes (`domains:read`, `domains:write`) are not offered yet. They will be added
+back once the custom-domain routes themselves exist (#91).
 
 ### ⏱️ How often you can call it
 
@@ -88,7 +159,7 @@ from the organisation's tier:
 
 | Tier | Requests per rolling 24 hours |
 | --- | --- |
-| Free | 100 |
+| Free | 100 in the plan data, but Free has no API access (see above) |
 | Basic | 5,000 |
 | Premium | 50,000 |
 | Enterprise | no limit |
@@ -97,7 +168,8 @@ If the tier does not set a figure, the site-wide default `api.default_daily_limi
 (5,000 as shipped).
 
 **A burst limit, per key.** 60 requests per rolling 60 seconds, from
-`api.default_per_minute`. This applies to every key, always.
+`api.default_per_minute`. A global administrator can give one key its own number instead, on the
+staff page `/staff/api-key-limits` (#359); no other key changes.
 
 A single key can be given its own daily allowance (`rateLimitOverride`). When it is, that key
 is carved out of the shared pot entirely — its requests neither draw from nor count against the
@@ -117,33 +189,41 @@ Every successful reply is wrapped the same way:
     "status": "success",
     "data": { },
     "meta": {
+        "timestamp": "2026-09-08T11:59:00Z",
         "requestId": "…",
         "rateLimit": {
-            "limit": 5000,
-            "remaining": 4987,
+            "limit": 100,
+            "remaining": 59,
             "resetAt": "2026-09-08T12:00:00Z"
         }
     }
 }
 ```
 
-The `meta.rateLimit` block tells you where you stand without having to guess.
+In the `meta.rateLimit` block, `limit` is the daily limit that applies to your key, `remaining`
+is the smaller of what is left under the daily and per-minute limits, and `resetAt` is 60
+seconds after the check (not the time the daily allowance frees up).
 
 For XML instead, send `Accept: application/xml` or add `?format=xml` to the address.
 
-An error looks like this. `field` is only present when the problem is one specific value you
-sent:
+An error looks like this. `field` is `null` unless the problem is one specific value you
+sent, in which case it names that value:
 
 ```json
 {
     "status": "error",
     "error": {
         "code": 422,
-        "message": "A short code may contain only letters, numbers and hyphens.",
-        "field": "custom_code"
+        "message": "Custom alias must be 3 to 50 characters using only letters, numbers, hyphens, and underscores.",
+        "field": "custom_code",
+        "error_code": "alias_invalid"
     }
 }
 ```
+
+`error_code` is a name for the refusal that stays the same whatever the wording or language of
+`message` is (#360). Programs should test it, not the message. Every name is listed in the API
+description (`openapi.yaml`, "Error names").
 
 ## 📡 The routes
 
@@ -153,7 +233,7 @@ All 11, exactly as the code defines them.
 
 | Route | Permission needed | What it does |
 | --- | --- | --- |
-| `GET /api/v1/ping` | any valid key | Confirms the API is up and your key works |
+| `GET /api/v1/ping` | any valid key on a plan with API access | Confirms the API is up and your key works |
 | `GET /api/v1/account` | `account:read` | The key's own account: user, email, display name, organisation, key name, permissions |
 | `GET /api/v1/org` | `org:read` | The organisation: handle, name, tier, whether it is verified, when it was created |
 
@@ -178,7 +258,7 @@ describes the key being used.
 | Field | Required | Notes |
 | --- | --- | --- |
 | `destination_url` | ✅ | Where the link should send people |
-| `custom_code` | ❌ | Your own ending instead of random letters |
+| `custom_code` | ❌ | Your own ending instead of random letters. Refused with `409` when it is taken: on g2my.link each ending is used once across everybody, so one somebody else holds there is taken for you too, unless your organisation has its own verified default short domain, where only your organisation's own endings count (#289) |
 | `title` | ❌ | A label, for your own benefit |
 | `tags` | ❌ | Tags to file it under |
 | `qr_external_id` | ❌ | Only for the QR integration; needs `qr:link` as well |
@@ -186,10 +266,23 @@ describes the key being used.
 
 **Bulk creation** takes `{"items": [ … ]}` with at most 100 entries. Each entry is checked on
 its own, and the reply's `results` array says what happened to each one, so a single bad entry
-does not lose the rest. Your organisation's link allowance is applied per row.
+does not lose the rest. The link allowance is applied per row.
+
+**The link allowance** counts switched-on links: your organisation's together, or, for a key
+belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
+`POST /urls` replies `403`, and each bulk row that does not fit fails with the same message. If
+other creates for the same person or organisation are in progress for more than a few seconds,
+`POST /urls` replies `503` and a bulk row fails with a "try again" message. The API cannot switch
+a deactivated link back on.
 
 **A code belonging to another organisation gives exactly the same `404` as a code that does not
 exist**, so the API never reveals whether somebody else's link exists.
+
+**Reading a link back** (`GET /urls`, `GET /urls/{code}`, `PUT /urls/{code}`) gives `short_url` and
+`qr_code_external_uuid` (#358). `short_url` is null when the organisation's own short domain the link
+was made on has since been removed. When a create is refused because the QR code already has a link
+in your own organisation, the reply also gives `error.existing_short_code` and
+`error.existing_short_url`.
 
 `DELETE` deactivates the link rather than erasing it.
 
@@ -201,6 +294,38 @@ exist**, so the API never reveals whether somebody else's link exists.
 | `GET /api/v1/analytics/{code}` | `analytics:read` | One link: totals, clicks over time, scan sources |
 
 The summary takes `from`, `to` and `limit` (1 to 100, default 10).
+
+### 🗓️ How far back the figures go
+
+Each plan shows only its **statistics window** (#259): on the seeded plans, Free
+30 days, Basic 90, Premium 365, Enterprise no limit. A global administrator's
+key has no limit. The window starts at midnight UTC that many days ago.
+Everything is still stored. If the plan cannot be read, the window is 30 days.
+
+- Both routes above shorten an older (or, with a window, not real) `from` to the
+  oldest moment allowed. This is never an error. A range wholly before the
+  window gives empty figures.
+- Both reply with `meta.range`: `from`, `to`, `clamped` and `earliestAllowed`
+  (`null` when there is no limit). `data.period` holds the same shortened dates.
+- `click_count` on `GET /urls`, `GET /urls/{code}` and `PUT /urls/{code}` counts
+  clicks inside the window, and `click_count_since` says from when. With no
+  limit, `click_count` is the link's all-time counter and `click_count_since` is
+  `null`. A windowed count adds the detailed click records to the daily
+  totals kept for clicks that left no detailed record (#256, decision D-044):
+  visitors who asked not to be tracked (Do Not Track or Global Privacy
+  Control), times when activity logging (`analytics.log_activity`) was off,
+  and records the clean-up later deleted. A daily total has no time of day,
+  so it counts from the day `click_count_since` falls on. Visits made before
+  migration `050` was run by visitors who asked not to be tracked were never
+  dated, so they are only in the all-time counter.
+- The totals in both routes include `total_only_clicks`, the part of
+  `total_clicks` that came from those daily totals. They are not in
+  `unique_ips`, `bot_clicks`, `human_clicks`, `unknown_clicks` or any
+  breakdown, because nothing else is known about those visits.
+- `dimension=countryCode` is answered only on a plan with country figures (on
+  the seeded plans: Basic, Premium and Enterprise, not Free), or for a global
+  administrator's key. Otherwise, including when the plan cannot be read, the
+  reply is `403` "Country breakdown is not included in this plan."
 
 The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `limit`, and
 `dimension`. Setting `dimension` adds a `breakdown` to the reply and may be one of
@@ -220,32 +345,35 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✅ 200 | It worked |
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | The JSON body could not be read |
-| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, or its owner or organisation is inactive |
-| 🚫 403 | The key is valid but lacks the permission this route needs. Also returned if the request is not over HTTPS |
+| 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
+| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
 | ⏱️ 429 | Too many requests. Check `Retry-After` |
-| 🔧 503 | The operator has switched the public API off (`api.public_enabled`) |
+| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
 | 💥 500 | Something went wrong at our end. The cause is never revealed to the caller |
 
 ## 🔒 What happens before your request reaches a route
 
 Every call runs the same gauntlet, and every outcome is written to the audit log whether it
-succeeded or not:
+succeeded or not. The one exception: when the database cannot be reached, the call is answered
+`503` with `Retry-After: 120` before any of these steps, and cannot be logged there.
 
 1. HTTPS is required (outside local development) — otherwise `403`.
 2. An unrecognised or malformed route is treated as `404`, never as a more specific error.
 3. The master switch `api.public_enabled` — `503` when the operator has switched the API off.
 4. The failed-attempt guard, by address, before any key is looked at — `429`.
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
-6. The key is checked — `401` if invalid, expired, withdrawn, suspended, or its owner or
-   organisation is inactive.
+6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
+   organisation is inactive, its owner is no longer an administrator of the organisation, or
+   the key is paused until its owner confirms their email address, sets a new password or accepts the Terms.
 7. The rate limits — `429` with `Retry-After`.
-8. Route and permission — `404` for an unknown route, `403` for a missing permission.
-9. For `POST` and `PUT`, the JSON body is read — `400` if it cannot be. An empty body is
+8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
+9. Route and permission — `404` for an unknown route, `403` for a missing permission.
+10. For `POST` and `PUT`, the JSON body is read — `400` if it cannot be. An empty body is
    treated as `{}`; a missing required field is then reported by the route itself as `422`.
-10. The route runs.
+11. The route runs.
 
 ## 📚 Related documentation
 

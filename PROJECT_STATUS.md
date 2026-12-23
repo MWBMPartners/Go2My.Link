@@ -3,13 +3,13 @@
 > Last updated: 2026-02-24 — **⚠️ SUPERSEDED, kept for historical reference only.**
 > Everything below reflects the project as of Phase 7's early work, before the
 > 2026-06/07 launch-hardening + launch-prep cycles. For the current, accurate state read
-> **[HANDOFF.md](HANDOFF.md)** (live pick-up point) and
+> **[.github/HANDOFF.md](.github/HANDOFF.md)** (live pick-up point) and
 > **[.claude/memory/MEMORY.md](.claude/memory/MEMORY.md)** (project memory) — both updated
 > **2026-07-19**. In one line: **A + B are code-complete for launch; Component C
 > (LinksPage) is fully BUILT** (this doc still says Phase 8/LinksPage is "Not Started" —
 > that is no longer true); the public API, analytics, geolocation, UTM tracking, custom
 > domains, and premium-tier gating described as future work below have all shipped too.
-> "Blockers: None" below is also stale — see HANDOFF.md's owner-action list (credential
+> "Blockers: None" below is also stale — see `.github/HANDOFF.md`'s owner-action list (credential
 > rotation, DB cutover, legal sign-off, SIGNula/billing credentials).
 
 ## 🏗️ Current Phase
@@ -139,7 +139,7 @@ Comprehensive security, WCAG, and W3C compliance audit across all components. **
 
 - [x] 3.1 — 🔀 Redirect resolver & domain resolver functions: `resolveShortCode()`, `validateDestination()`, `getOrgByDomain()`, `getDomainFallbackURL()` (#10)
 - [x] 3.2 — 🔀 Redirect processor refactor: resolver-based flow, DNT respect, destination validation gate, `lastClickAt` tracking (#8)
-- [x] 3.3 — 🚫 Branded error/fallback pages: 404, expired/scheduled, validation failure — self-contained HTML with countdown timers (#11)
+- [x] 3.3 — 🚫 Branded error/fallback pages: 404, expired/scheduled, validation failure — self-contained HTML (#11; the countdown on the expired page was removed in #290)
 - [x] 3.4 — 🤖 Dynamic robots.txt & favicon handlers: settings-based, org-specific favicon support (#13)
 - [x] 3.5 — ✨ Anonymous short URL creation: `createShortURL()`, rate limiting, CAPTCHA verification (#16)
 - [x] 3.6 — 📡 Internal API endpoint: `POST /api/create/` with CSRF, CAPTCHA, rate limiting, no-JS fallback (#18)
@@ -190,8 +190,9 @@ Comprehensive security, WCAG, and W3C compliance audit across all components. **
 
 None. _(Historical, 2026-02-24 — superseded. As of 2026-07-19 the remaining pre-launch
 items are owner-blocked, not dev blockers: #93 DB-credential rotation, DB cutover
-[migrations 016 + 019 mandatory], legal sign-off on 5 legal documents, and SIGNula/billing
-credentials. See HANDOFF.md.)_
+(see `docs/INSTALL.md`; migrations 016 and 019 are only for a database made from
+older files, not for a new install), legal sign-off on 5 legal documents, and SIGNula/billing
+credentials. See `.github/HANDOFF.md`.)_
 
 ## 📝 Recent Decisions
 
@@ -199,7 +200,7 @@ credentials. See HANDOFF.md.)_
 - 🔒 **Cross-subdomain sessions** — Cookie domain `.go2my.link` in production for sharing between go2my.link and admin.go2my.link
 - 🛡️ **Email enumeration prevention** — Generic errors on registration, login, and forgot-password; timing-safe dummy hash on user-not-found
 - 🔐 **Account lockout** — After 5 failed login attempts, account locked for 15 minutes (configurable via settings)
-- 🎨 **Dark/light mode** required for all web UI — manual toggle + automatic system preference detection (Bootstrap 5.3 `data-bs-theme`)
+- 🎨 **Display modes** required for all web UI (D-077 to D-082): a Display settings page on go2my.link and the dashboard (Bootstrap 5.3 `data-bs-theme`); g2my.link and lnks.page follow the device
 - 📋 **Phase restructuring (Feb 2026)** — Merged old Phases 3+4 into new Phase 3; split old Phase 5 into Phases 4+5
 - 📋 **Phase restructuring (Feb 2026)** — Prioritised org management (Phase 5) + compliance (Phase 6, was Phase 10) before pre-release; advanced auth, API, LinksPage, advanced redirects, payments become post-launch Phases 7-11
 - 🚀 **Pre-release marker** — v1.0.0-rc after Phase 6 (compliance); sufficient for minimum launchable product
@@ -218,7 +219,7 @@ credentials. See HANDOFF.md.)_
 - 🔗 QR codes excluded from project — will be a separate first-party service with future integration
 - 📁 Component A directory renamed from `GoToMy.Link` to `Go2My.Link` (domain name match)
 - 🏢 Admin dashboard separated to `admin.go2my.link` subdomain (`_admin/public_html/`)
-- 🚀 **Release workflow** — GitHub Actions `release.yml` supports per-component releases (A, B, C, Admin, All) with PHP lint, tagging, and auto-generated release notes
+- 🚀 **Release workflow** — `release.yml` makes signed releases of the whole platform, started by hand (#384); it cannot run until the owner makes the signing key
 - 📡 **OpenAPI/Swagger docs** — Issue #75 added to Phase 6 for interactive API documentation at `/api/docs`
 - 🏷️ **Product rename** — Corrected from "GoToMyLink" to "Go2My.Link" across all files, repo, and project board
 - 📋 **Issue templates** — Added Bug Report, Feature Request, Phase Task forms + PR template
@@ -244,3 +245,5 @@ credentials. See HANDOFF.md.)_
 
 - [GitHub Project Board](https://github.com/orgs/MWBMPartners/projects/4)
 - [Build Plan](.claude/plans/parsed-squishing-platypus.md)
+
+**Closed (2026-12-01): superseded by [docs/GOALS.md](docs/GOALS.md), [docs/PLAN.md](docs/PLAN.md) and [.github/HANDOFF.md](.github/HANDOFF.md); kept as a historical record.**

@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS `tblUsers` (
     `locale`                VARCHAR(10)         DEFAULT 'en-GB'
         COMMENT 'User preferred locale (BCP 47)',
 
+    `displayPrefs`          VARCHAR(32)         DEFAULT NULL
+        COMMENT 'Display choice (#354): scheme.contrast.colours.motion; NULL for none',
+
+    -- Acceptance of the Terms (#355, D-084). NULL for accounts made by the
+    -- installer or moved from the old system.
+    `termsAcceptedAt`       DATETIME            DEFAULT NULL
+        COMMENT 'When the Terms were accepted at sign-up (#355); NULL if never recorded',
+
+    `termsVersion`          VARCHAR(50)         DEFAULT NULL
+        COMMENT 'Which version of the Terms was accepted (#355); NULL if never recorded',
+
     -- 2FA (TOTP)
     `twoFactorEnabled`      TINYINT(1) UNSIGNED NOT NULL DEFAULT 0
         COMMENT 'Whether 2FA is enabled',
@@ -264,6 +275,12 @@ CREATE TABLE IF NOT EXISTS `tblUserSessions` (
 
     `isActive`              TINYINT(1) UNSIGNED NOT NULL DEFAULT 1
         COMMENT 'Whether this session is active (0 = logged out)',
+
+    `copyName`              VARCHAR(16)         DEFAULT NULL
+        COMMENT 'Copy of the site the sign-in was made on: production, alpha, beta, rc or local; NULL before migration 058 (#368)',
+
+    `staysSignedIn`         TINYINT(1) UNSIGNED NOT NULL DEFAULT 0
+        COMMENT '1 when "Keep me signed in" was ticked: kept by the sign-in cookie and renewed by use (#368, D-100)',
 
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

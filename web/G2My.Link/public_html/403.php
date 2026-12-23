@@ -43,76 +43,48 @@ if (!defined('G2ML_COMPONENT'))
     exit;
 }
 
+// The rules that make this page follow the visitor's device (#354, D-079).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'device_display.php'; // Shared rules.
+
 // ============================================================================
 // 📋 Set Default Values
 // ============================================================================
-$errorTitle   = $errorTitle ?? '403 — Forbidden';
-$errorMessage = $errorMessage ?? 'You do not have permission to access this resource.';
+if (!isset($errorTitle)) {
+    $errorTitle = g2ml_shortlinkText('error.403_title', '403 — Forbidden');
+}
+if (!isset($errorMessage)) {
+    $errorMessage = g2ml_shortlinkText('error.403_message', 'You do not have permission to access this resource.');
+}
 if (function_exists('getSetting')) {
     $siteName = getSetting('site.name', 'Go2My.Link');
 } else {
     $siteName = 'Go2My.Link';
 }
-if (function_exists('__')) {
-    $goHomeLabel = __('error.go_home');
-} else {
-    $goHomeLabel = 'Go Home';
-}
-if (function_exists('__')) {
-    $poweredByLabel = __('error.powered_by');
-} else {
-    $poweredByLabel = 'Powered by';
-}
+$goHomeLabel    = g2ml_shortlinkText('error.go_home', 'Go Home');
+$poweredByLabel = g2ml_shortlinkText('error.powered_by', 'Powered by');
 $mainSiteURL  = 'https://go2my.link';
 ?>
 <!DOCTYPE html>
-<html lang="en-GB" dir="ltr" data-bs-theme="light">
+<html lang="<?php echo htmlspecialchars(g2ml_shortlinkLocale(), ENT_QUOTES, 'UTF-8'); ?>" dir="<?php echo htmlspecialchars(g2ml_shortlinkDirection(), ENT_QUOTES, 'UTF-8'); ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); ?> — <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></title>
 
-    <!-- Bootstrap 5.3 CSS (CDN) -->
+    <?php // Bootstrap 5.3 CSS: CDN first; a local copy in /vendor/ if the CDN fails. ?>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
           integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
-          crossorigin="anonymous">
+          crossorigin="anonymous"
+          onerror="var l=document.createElement('link');l.rel='stylesheet';l.href='/vendor/bootstrap/css/bootstrap.min.css';this.parentNode.insertBefore(l, this.nextSibling);">
 
-    <!-- Font Awesome 6 (CDN) -->
+    <?php // Font Awesome 6: CDN first; a local copy in /vendor/ if the CDN fails. ?>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
           integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
-          crossorigin="anonymous">
+          crossorigin="anonymous"
+          onerror="var l=document.createElement('link');l.rel='stylesheet';l.href='/vendor/fontawesome/css/all.min.css';this.parentNode.insertBefore(l, this.nextSibling);">
 
-    <!-- 🌓 FOUC Prevention — Apply theme before first paint -->
-    <script>
-        (function()
-        {
-            var t = null;
-            try
-            {
-                t = localStorage.getItem('g2ml-theme');
-            }
-            catch (e)
-            {
-            }
-            if (t === null || t === '')
-            {
-                t = 'auto';
-            }
-            if (t === 'auto')
-            {
-                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
-                {
-                    t = 'dark';
-                }
-                else
-                {
-                    t = 'light';
-                }
-            }
-            document.documentElement.setAttribute('data-bs-theme', t);
-        })();
-    </script>
+    <?php echo g2ml_deviceOldThemeScript(); // Deletes what an older release stored. ?>
 
     <style>
         /* 🎨 Minimal self-contained styles for error page */
@@ -123,6 +95,9 @@ $mainSiteURL  = 'https://go2my.link';
             justify-content: center;
         }
         .error-container {
+            box-sizing: border-box;
+            width: 100%;
+            overflow-wrap: anywhere;
             max-width: 500px;
             text-align: center;
             padding: 2rem;
@@ -132,6 +107,10 @@ $mainSiteURL  = 'https://go2my.link';
             opacity: 0.6;
             margin-bottom: 1.5rem;
         }
+    </style>
+    <style type="text/css">
+<?php echo g2ml_deviceBootstrapPageCSS(); // Dark, contrast, movement and forced colours follow the device (D-079). ?>
+
     </style>
 </head>
 <body>
@@ -143,14 +122,14 @@ $mainSiteURL  = 'https://go2my.link';
         </div>
 
         <!-- 📋 Error Title -->
-        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); ?></h1>
+        <h1 class="h3 mb-3"><?php echo htmlspecialchars($errorTitle, ENT_QUOTES, 'UTF-8'); // The heading, made safe for HTML. ?></h1>
 
         <!-- 📋 Error Message -->
-        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); ?></p>
+        <p class="text-body-secondary mb-4"><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, 'UTF-8'); // The explanation, made safe for HTML. ?></p>
 
         <!-- 🔗 CTA Button -->
         <div class="mb-4">
-            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>"
+            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); // The main site address, made safe for HTML. ?>"
                class="btn btn-primary btn-lg">
                 <i class="fas fa-home" aria-hidden="true"></i>
                 <?php echo htmlspecialchars($goHomeLabel, ENT_QUOTES, 'UTF-8'); ?>
@@ -159,9 +138,8 @@ $mainSiteURL  = 'https://go2my.link';
 
         <!-- 📋 Powered By -->
         <p class="text-body-secondary small">
-            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); ?>
-            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>"
-               class="text-decoration-none">
+            <?php echo htmlspecialchars($poweredByLabel, ENT_QUOTES, 'UTF-8'); // The words before the site name, made safe for HTML. ?>
+            <a href="<?php echo htmlspecialchars($mainSiteURL, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>
             </a>
         </p>

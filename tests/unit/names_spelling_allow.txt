@@ -1,0 +1,23 @@
+# Lines where a wrong-looking spelling is really an address or a folder (D-013, #321).
+# Format: file path, a "|", and a piece of the line.
+web/_auth_keys/auth_creds.example.php|(Go2My.Link, G2My.Link, Lnks.page). Each component's own thin
+web/_functions/update_stage.php|(Go2My.Link, G2My.Link, Lnks.page, _functions, _includes, _libraries,
+web/_functions/update_switch_core.php|G2My.Link, Lnks.page, _functions, _includes, _libraries, _schemas, _sql,
+# Quoted code from past findings (what the code used to say).
+docs/AUDIT_2026-06-04.md|a literal `alt="Go2My.link"`
+docs/dev-team/PROJECT.md|`alt="Go2My.link"` or define
+# Folder names in quotes.
+web/G2My.Link/_functions/linkspage_fallback.php|. DIRECTORY_SEPARATOR . 'Lnks.page'
+web/Go2My.Link/_admin/public_html/pages/linkspage/create/index.php|. DIRECTORY_SEPARATOR . 'Lnks.page'
+web/Go2My.Link/_admin/public_html/pages/linkspage/edit/index.php|. DIRECTORY_SEPARATOR . 'Lnks.page'
+web/Go2My.Link/_admin/public_html/pages/linkspage/preview/index.php|. DIRECTORY_SEPARATOR . 'Lnks.page'
+web/_functions/setup/install_steps.php|array('Go2My.Link', 'G2My.Link', 'Lnks.page')
+web/_functions/update_stage.php|'Lnks.page',   // LinksPage.
+web/_functions/update_switch_core.php|'Lnks.page',         // LinksPage.
+# Seed 137 matches the exact old text, so the old spelling has to be written in its statements.
+web/_sql/seeds/137_product_name_spelling.sql|REPLACE(`translationValue`, 'or Lnks.page does not imply'
+web/_sql/seeds/137_product_name_spelling.sql|LIKE BINARY '%or Lnks.page does not imply%'
+web/_sql/seeds/137_product_name_spelling.sql|BINARY 'Hide Lnks.page branding'
+web/_sql/seeds/137_product_name_spelling.sql|BINARY 'Leaves the "Powered by Lnks.page" line
+web/_sql/seeds/137_product_name_spelling.sql|REPLACE(`templateHTML`, 'Powered by Lnks.page</a>'
+web/_sql/seeds/137_product_name_spelling.sql|LIKE BINARY '%Powered by Lnks.page</a>%'

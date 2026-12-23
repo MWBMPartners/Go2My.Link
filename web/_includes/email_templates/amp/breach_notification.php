@@ -32,20 +32,56 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'User';
-$reason      = $reason ?? 'a security precaution';
-$resetURL    = $resetURL ?? '#';
-if (!isset($breachAt))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $breachAt = date('j M Y, H:i T');
+    $firstName = 'User'; // Use the default.
 }
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $reason, used when the caller gave none.
+if (!isset($reason)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $reason = 'a security precaution'; // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+// Default for $resetURL, used when the caller gave none.
+if (!isset($resetURL)) // Not given, or given as null.
+{
+    $resetURL = '#'; // Use the default.
+}
+
+// Default for $breachAt, used when the caller gave none.
+if (!isset($breachAt)) // Not given, or given as null.
+{
+    $breachAt = date('j M Y, H:i T'); // Use the default.
+}
+
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -83,17 +119,17 @@ $preheader   = $preheader ?? '';
             <div class="content">
                 <h2>Security Notice — Password Reset Required</h2>
 
-                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,</p>
+                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,</p>
 
                 <p>
                     As a security precaution, we have reset all user passwords on
-                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?>.
+                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?>.
                     Your previous password has been invalidated and all active sessions
                     have been terminated.
                 </p>
 
                 <div class="alert-danger">
-                    <p><strong>Reason:</strong> <?php echo htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'); ?></p>
+                    <p><strong>Reason:</strong> <?php echo htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'); // Show $reason, made safe for HTML. ?></p>
                     <p><strong>When:</strong> <?php echo htmlspecialchars($breachAt, ENT_QUOTES, 'UTF-8'); ?></p>
                 </div>
 
@@ -103,7 +139,7 @@ $preheader   = $preheader ?? '';
                 </p>
 
                 <div class="cta">
-                    <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>">
+                    <a href="<?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>">
                         Reset Your Password
                     </a>
                 </div>
@@ -112,7 +148,7 @@ $preheader   = $preheader ?? '';
                     If the button doesn't work, copy and paste this link into your browser:
                 </p>
                 <p class="fallback-link">
-                    <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); ?>
+                    <?php echo htmlspecialchars($resetURL, ENT_QUOTES, 'UTF-8'); // Show $resetURL, made safe for HTML. ?>
                 </p>
 
                 <p class="text-secondary">
@@ -127,7 +163,7 @@ $preheader   = $preheader ?? '';
             </div>
             <div class="footer">
                 <p>
-                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
+                    &copy; <?php echo htmlspecialchars($currentYear, ENT_QUOTES, 'UTF-8'); // Show $currentYear, made safe for HTML. ?> <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> — MWBM Partners Ltd.
                     <br>
                     <a href="<?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($siteURL, ENT_QUOTES, 'UTF-8'); ?>

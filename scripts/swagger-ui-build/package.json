@@ -1,0 +1,24 @@
+{
+    "name": "go2mylink-swagger-ui-build",
+    "description": "Builds the Swagger UI file of /api/docs/swagger/ with a fixed DOMPurify (D-162). Run sh build.sh.",
+    "version": "1.0.0",
+    "private": true,
+    "license": "UNLICENSED",
+    "dependencies": {
+        "dompurify": "3.5.2",
+        "react": "18.3.1",
+        "react-dom": "18.3.1",
+        "swagger-ui": "5.36.0"
+    },
+    "devDependencies": {
+        "esbuild": "0.28.2"
+    },
+    "overrides": {
+        "dompurify": "$dompurify",
+        "react": "$react",
+        "react-dom": "$react-dom"
+    },
+    "scarfSettings": {
+        "enabled": false
+    }
+}

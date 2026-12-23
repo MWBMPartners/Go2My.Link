@@ -65,16 +65,3 @@ jobs:
       - name: Run PHPStan (advisory)
         run: php phpstan.phar analyse --configuration=phpstan.neon --no-progress
         continue-on-error: true
-
-      - name: Install PHP_CodeSniffer
-        env:
-          PHPCS_VERSION: "3.7.2"
-          PHPCS_SHA256: "204214c1ea5ba814fb0b2608c19cca2c10bf5ffcc9f0e3d4c34aadc0179517b7"
-        run: |
-          curl -sL "https://github.com/squizlabs/PHP_CodeSniffer/releases/download/${PHPCS_VERSION}/phpcs.phar" -o phpcs.phar
-          echo "${PHPCS_SHA256}  phpcs.phar" | sha256sum --check --strict
-          chmod +x phpcs.phar
-
-      - name: Run PHPCS (advisory)
-        run: php phpcs.phar --standard=phpcs.xml --report=summary
-        continue-on-error: true

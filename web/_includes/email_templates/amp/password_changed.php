@@ -34,19 +34,50 @@
  */
 
 // 🛡️ Ensure variables exist
-$firstName   = $firstName ?? 'there';
-if (!isset($changedAt))
+
+// Default for $firstName, used when the caller gave none.
+if (!isset($firstName)) // Not given, or given as null.
 {
-    $changedAt = date('j M Y, H:i T');
+    $firstName = 'there'; // Use the default.
 }
-$ipAddress   = $ipAddress ?? 'Unknown';
-$siteName    = $siteName ?? 'Go2My.Link';
-$siteURL     = $siteURL ?? 'https://go2my.link';
-if (!isset($currentYear))
+
+// Default for $changedAt, used when the caller gave none.
+if (!isset($changedAt)) // Not given, or given as null.
 {
-    $currentYear = date('Y');
+    $changedAt = date('j M Y, H:i T'); // Use the default.
 }
-$preheader   = $preheader ?? '';
+
+
+// Default for $ipAddress, used when the caller gave none.
+if (!isset($ipAddress)) // Not given, or given as null.
+{
+    $ipAddress = 'Unknown'; // Use the default.
+}
+
+// Default for $siteName, used when the caller gave none.
+if (!isset($siteName)) // Not given, or given as null.
+{
+    $siteName = 'Go2My.Link'; // Use the default.
+}
+
+// Default for $siteURL, used when the caller gave none.
+if (!isset($siteURL)) // Not given, or given as null.
+{
+    $siteURL = 'https://go2my.link'; // Use the default.
+}
+
+// Default for $currentYear, used when the caller gave none.
+if (!isset($currentYear)) // Not given, or given as null.
+{
+    $currentYear = date('Y'); // Use the default.
+}
+
+
+// Default for $preheader, used when the caller gave none.
+if (!isset($preheader)) // Not given, or given as null.
+{
+    $preheader = ''; // Use the default.
+}
 ?>
 <!doctype html>
 <html ⚡4email data-css-strict>
@@ -91,17 +122,17 @@ $preheader   = $preheader ?? '';
             <div class="content">
                 <h2>Your Password Has Been Changed</h2>
 
-                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); ?>,</p>
+                <p>Hi <?php echo htmlspecialchars($firstName, ENT_QUOTES, 'UTF-8'); // Show $firstName, made safe for HTML. ?>,</p>
 
                 <p>
                     This is a confirmation that the password for your
-                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?> account
+                    <?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); // Show $siteName, made safe for HTML. ?> account
                     has been successfully changed.
                 </p>
 
                 <div class="details">
                     <p>
-                        <strong>When:</strong> <?php echo htmlspecialchars($changedAt, ENT_QUOTES, 'UTF-8'); ?>
+                        <strong>When:</strong> <?php echo htmlspecialchars($changedAt, ENT_QUOTES, 'UTF-8'); // Show $changedAt, made safe for HTML. ?>
                     </p>
                     <p>
                         <strong>IP Address:</strong> <?php echo htmlspecialchars($ipAddress, ENT_QUOTES, 'UTF-8'); ?>
@@ -114,7 +145,7 @@ $preheader   = $preheader ?? '';
                 </p>
 
                 <div class="cta cta-danger">
-                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); ?>">
+                    <a href="<?php echo htmlspecialchars($siteURL . '/forgot-password', ENT_QUOTES, 'UTF-8'); // The forgotten-password page's address, made safe for HTML. ?>">
                         Reset Password
                     </a>
                 </div>

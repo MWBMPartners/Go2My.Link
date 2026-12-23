@@ -119,11 +119,30 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 // ============================================================================
 // ⚙️ Settings — enabled flag + configured database path
@@ -147,8 +166,10 @@ function g2ml_geolocationEnabled(): bool
         return false;
     }
 
+    // Read the setting, with "off" as the default.
     $value = getSetting('analytics.geolocation_enabled', '0');
 
+    // Only a true, 1 or "1" switches geolocation on.
     if ($value === true || $value === 1 || $value === '1')
     {
         return true;
@@ -177,13 +198,16 @@ function _g2ml_geoipDbPath(): string
         . DIRECTORY_SEPARATOR . 'maxminddb'
         . DIRECTORY_SEPARATOR . 'GeoLite2-Country.mmdb';
 
+    // Without the settings layer there is nothing to read, so use the default location.
     if (!function_exists('getSetting'))
     {
         return $defaultPath;
     }
 
+    // Read the configured path, with the default as the fallback.
     $configuredPath = getSetting('analytics.geoip_db_path', $defaultPath);
 
+    // A setting that is not text, or is blank, counts as not set.
     if (!is_string($configuredPath) || trim($configuredPath) === '')
     {
         return $defaultPath;
@@ -210,6 +234,7 @@ function g2ml_geolocationAvailable(): bool
         return false;
     }
 
+    // The file the database should be in.
     $dbPath = _g2ml_geoipDbPath();
 
     return is_file($dbPath) && is_readable($dbPath);
@@ -234,9 +259,11 @@ function _g2ml_geoipLogErrorOnce(string $message): void
         return;
     }
 
+    // Remember that the warning was logged, so later calls in this request stay quiet.
     $GLOBALS['_g2ml_geoip_error_logged'] = true;
 
-    error_log('[Go2My.Link] WARNING: geolocation — ' . $message);
+    // Write the warning to the server's log.
+    g2ml_serverLog('[Go2My.Link] WARNING: geolocation — ' . $message);
 }
 
 // ============================================================================
@@ -262,6 +289,7 @@ function _g2ml_geoipLoadVendorLibrary(): void
         return;
     }
 
+    // The folder that holds the vendored MaxMind library.
     $libraryDirectory = dirname(__DIR__)
         . DIRECTORY_SEPARATOR . '_libraries'
         . DIRECTORY_SEPARATOR . 'maxminddb';
@@ -293,30 +321,38 @@ function _g2ml_geoipOpenReader(): ?object
         return $GLOBALS['_g2ml_geoip_reader_cache'];
     }
 
+    // The file the database should be in.
     $dbPath = _g2ml_geoipDbPath();
 
+    // A missing or unreadable file means no reader: remember that for the rest of the request.
     if (!is_file($dbPath) || !is_readable($dbPath))
     {
         $GLOBALS['_g2ml_geoip_reader_cache'] = null;
 
+        // Report that there is no reader.
         return null;
     }
 
+    // Load the library and open the file; any failure is logged once and remembered as "no reader".
     try
     {
         _g2ml_geoipLoadVendorLibrary();
 
+        // Open the database file.
         $reader = new \MaxMind\Db\Reader($dbPath);
     }
     catch (\Throwable $caught)
     {
         _g2ml_geoipLogErrorOnce('failed to open the GeoIP database at ' . $dbPath . ': ' . $caught->getMessage());
 
+        // Remember the failure for the rest of the request.
         $GLOBALS['_g2ml_geoip_reader_cache'] = null;
 
+        // Report that there is no reader.
         return null;
     }
 
+    // Remember the opened reader for the rest of the request.
     $GLOBALS['_g2ml_geoip_reader_cache'] = $reader;
 
     return $reader;
@@ -342,23 +378,29 @@ function _g2ml_geoipLookupRecord(string $ip): ?array
     {
         $override = $GLOBALS['g2ml_geoip_reader_override'];
 
+        // Call the test's stand-in lookup with the address.
         $overriddenRecord = $override($ip);
 
+        // Use the stand-in's answer only when it is a list of values.
         if (is_array($overriddenRecord))
         {
             return $overriddenRecord;
         }
 
+        // Anything else counts as no record.
         return null;
     }
 
+    // Get the reader, which is null when the database cannot be opened.
     $reader = _g2ml_geoipOpenReader();
 
+    // No reader, so no record.
     if ($reader === null)
     {
         return null;
     }
 
+    // Look the address up in the database; a failure is logged once and gives no record.
     try
     {
         $record = $reader->get($ip);
@@ -367,9 +409,11 @@ function _g2ml_geoipLookupRecord(string $ip): ?array
     {
         _g2ml_geoipLogErrorOnce('lookup failed for an IP address: ' . $caught->getMessage());
 
+        // Report that there is no record.
         return null;
     }
 
+    // A lookup that did not give a list of values counts as no record.
     if (!is_array($record))
     {
         return null;
@@ -408,8 +452,10 @@ function g2ml_geolocateIP(string $ip): array
         'cityName'    => null,
     ];
 
+    // Remove spaces from around the address.
     $trimmedIp = trim($ip);
 
+    // An empty address cannot be looked up.
     if ($trimmedIp === '')
     {
         return $result;
@@ -431,6 +477,7 @@ function g2ml_geolocateIP(string $ip): array
         return $result;
     }
 
+    // Look the address up; any exception is logged once and gives the empty result.
     try
     {
         $record = _g2ml_geoipLookupRecord($trimmedIp);
@@ -439,14 +486,17 @@ function g2ml_geolocateIP(string $ip): array
     {
         _g2ml_geoipLogErrorOnce('unexpected error during lookup: ' . $caught->getMessage());
 
+        // Give the empty result.
         return $result;
     }
 
+    // No record for this address: give the empty result.
     if ($record === null)
     {
         return $result;
     }
 
+    // Copy the country code when the record has a non-empty text one.
     if (isset($record['country']['iso_code']) && is_string($record['country']['iso_code']) && $record['country']['iso_code'] !== '')
     {
         $result['countryCode'] = $record['country']['iso_code'];
@@ -459,6 +509,7 @@ function g2ml_geolocateIP(string $ip): array
         $result['regionCode'] = $record['subdivisions'][0]['iso_code'];
     }
 
+    // Copy the English city name when the record has a non-empty text one.
     if (isset($record['city']['names']['en']) && is_string($record['city']['names']['en']) && $record['city']['names']['en'] !== '')
     {
         $result['cityName'] = $record['city']['names']['en'];

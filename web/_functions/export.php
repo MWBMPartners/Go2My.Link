@@ -67,11 +67,27 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
 
 // ============================================================================
 // 🧱 Internal — a single cell's CSV-injection defence (see docblock above)
@@ -94,6 +110,7 @@ function _g2ml_csvSanitiseCell(mixed $value): string
         return '';
     }
 
+    // A true/false value is written as 1 or 0.
     if (is_bool($value))
     {
         if ($value === true)
@@ -101,19 +118,24 @@ function _g2ml_csvSanitiseCell(mixed $value): string
             return '1';
         }
 
+        // A false value is written as 0.
         return '0';
     }
 
+    // The value as text.
     $stringValue = (string) $value;
 
+    // An empty cell needs no protection.
     if ($stringValue === '')
     {
         return $stringValue;
     }
 
+    // Characters that make a spreadsheet read a cell as a formula, and the first character of this cell.
     $dangerousLeadingCharacters = ['=', '+', '-', '@', "\t", "\r"];
     $firstCharacter             = $stringValue[0];
 
+    // A cell that starts with one of them gets a single quote in front, so it stays plain text.
     if (in_array($firstCharacter, $dangerousLeadingCharacters, true))
     {
         return "'" . $stringValue;
@@ -174,36 +196,46 @@ function g2ml_buildCsv(array $rows, array $headers = []): string
         return '';
     }
 
+    // A temporary in-memory stream to write the CSV into.
     $stream = fopen('php://temp', 'r+');
 
+    // If the stream could not be opened, return an empty string.
     if ($stream === false)
     {
         return '';
     }
 
+    // Write the header row first, when there is one.
     if (count($headers) > 0)
     {
         fputcsv($stream, array_values($headers), ',', '"', '');
     }
 
+    // Go through every data row.
     foreach ($rows as $row)
     {
         $sanitisedRow = [];
 
+        // Neutralise each cell of the row, by position.
         foreach (array_values($row) as $cellValue)
         {
             $sanitisedRow[] = _g2ml_csvSanitiseCell($cellValue);
         }
 
+        // Write the cleaned row to the stream.
         fputcsv($stream, $sanitisedRow, ',', '"', '');
     }
 
+    // Go back to the start of the stream to read it.
     rewind($stream);
 
+    // Read the whole CSV back as one string.
     $csv = stream_get_contents($stream);
 
+    // The stream is no longer needed.
     fclose($stream);
 
+    // If the CSV could not be read back, return an empty string.
     if ($csv === false)
     {
         return '';
@@ -233,6 +265,7 @@ function g2ml_csvHumaniseHeader(string $key): string
         return '';
     }
 
+    // Turn underscores into spaces.
     $normalisedKey = str_replace('_', ' ', $key);
 
     // Insert a space at every lowercase/digit -> uppercase boundary (but NOT
@@ -240,14 +273,17 @@ function g2ml_csvHumaniseHeader(string $key): string
     // is kept together as one word rather than split letter-by-letter).
     $spacedKey = preg_replace('/(?<=[a-z0-9])(?=[A-Z])/', ' ', $normalisedKey);
 
+    // If the pattern failed, use the text without added spaces.
     if ($spacedKey === null)
     {
         $spacedKey = $normalisedKey;
     }
 
+    // The separate words, and the list of capitalised words.
     $words       = explode(' ', $spacedKey);
     $titledWords = [];
 
+    // Skip empty words, which a doubled space leaves behind.
     foreach ($words as $word)
     {
         if ($word === '')
@@ -255,9 +291,11 @@ function g2ml_csvHumaniseHeader(string $key): string
             continue;
         }
 
+        // Capitalise the first letter of the word.
         $titledWords[] = ucfirst($word);
     }
 
+    // With no words at all, give back the key unchanged.
     if (count($titledWords) === 0)
     {
         return $key;
@@ -289,25 +327,31 @@ function _g2ml_csvSafeFilename(string $filename): string
 {
     $stripped = preg_replace('/[^A-Za-z0-9._-]/', '', $filename);
 
+    // If the pattern failed, start from an empty text.
     if ($stripped === null)
     {
         $stripped = '';
     }
 
+    // Collapse each run of dots into one dot.
     $stripped = preg_replace('/\.{2,}/', '.', $stripped);
 
+    // If the pattern failed, use an empty text.
     if ($stripped === null)
     {
         $stripped = '';
     }
 
+    // Remove dots from the start and end.
     $stripped = trim($stripped, '.');
 
+    // Nothing is left: use a default name.
     if ($stripped === '')
     {
         $stripped = 'export';
     }
 
+    // Make sure the name ends in .csv.
     if (!str_ends_with(strtolower($stripped), '.csv'))
     {
         $stripped = $stripped . '.csv';
@@ -352,11 +396,19 @@ function g2ml_streamCsvDownload(string $csv, string $filename): void
     $byteOrderMark = "\xEF\xBB\xBF";
     $payload       = $byteOrderMark . $csv;
 
+    // Send the download headers: CSV, saved as a file, its exact size and no caching.
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $safeFilename . '"');
     header('Content-Length: ' . (string) strlen($payload));
     header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: no-store');
+    header('Cache-Control: no-store, private');
 
+    // Send the file straight out rather than holding it in memory first (#292)
+    if (function_exists('g2ml_stopOutputGuard'))
+    {
+        g2ml_stopOutputGuard();
+    }
+
+    // Send the file content.
     echo $payload;
 }

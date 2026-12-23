@@ -17,12 +17,23 @@
  * is DISABLED BY DEFAULT: every public function first checks
  * g2ml_pricingEngineEnabled(), which reads tblSettings
  * 'billing.pricing_engine_enabled' — seeded '0' by
- * web/_sql/seeds/019_pricing_settings.sql. While that setting is '0', this
- * file is loaded (see web/_includes/page_init.php) but produces NO output
- * that anything reads: the single guarded hook in
- * web/_functions/entitlements.php's _g2ml_resolveOrgTier() only calls into
- * this file when the flag is '1', so entitlements.php's behaviour is
- * byte-for-byte unchanged until an operator flips that switch.
+ * web/_sql/seeds/019_pricing_settings.sql. While that setting is off, the
+ * guarded hook in web/_functions/entitlements.php's _g2ml_resolveOrgTier()
+ * never calls into this file, so the LEGACY features (the has* and max* columns)
+ * behave byte-for-byte as before until an operator flips that switch.
+ *
+ * ONE DELIBERATE EXCEPTION (LP-01, #216): entitlements.php's
+ * g2ml_featureAllowed() / g2ml_featureLimit() — the gate for NEW features
+ * that have no has* or max* column (the LinksPage programme's
+ * linkspage.hide_branding and friends) — call g2ml_pricingResolveOrgTier()
+ * DIRECTLY whether the switch is on or off. That resolver never checks the
+ * switch itself, so the registry rows in tblFeatures / tblTierFeatures are
+ * read by the same merge routine in both modes and a new feature gives the
+ * same answer either way. It changes nothing for the legacy features.
+ *
+ * FIXED (LP-01, #216): the switches could never actually be turned on. They
+ * are 'boolean' settings, getSetting() returns a real PHP true for them, and
+ * this file compared with `=== '1'`. See _g2ml_pricingSettingIsOn().
  *
  * Like entitlements.php, this file only DEFINES functions/constants at
  * include time — no top-level side effects, no queries run merely by
@@ -41,7 +52,7 @@
  *   - g2ml_pricingCanUse()           — granular boolean feature check
  *   - g2ml_pricingGetLimit()         — granular limit/quota check
  *   - g2ml_pricingMeterUsage()       — records metered usage (no-op unless
- *                                      billing.usage_metering_enabled='1')
+ *                                      billing.usage_metering_enabled is on)
  *   - g2ml_clearPricingCache()       — invalidate this file's request caches
  *
  * FAIL-OPEN CONTRACT (non-negotiable, mirrors entitlements.php): every DB
@@ -94,11 +105,34 @@
 // ============================================================================
 // 🛡️ Direct Access Guard
 // ============================================================================
-if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__))
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name (for example the
+// admin cron.php endpoint loading the shared cron.php library) was the script
+// being run, which redirected before the endpoint's jobs could run (#198).
+// realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
 {
     header('Location: https://go2my.link');
     exit;
 }
+unset($g2mlGuardScriptPath);
+
+// g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'environment.php';
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_copy.php'; // A test copy's own values (#158).
 
 // ============================================================================
 // 🔑 Constants
@@ -131,7 +165,24 @@ function _g2ml_pricingFetchFeatures(): array|false
     {
         $override = $GLOBALS['g2ml_pricing_features_override'];
 
+        // Run the test's stand-in instead of the database and return what it gives.
         return $override();
+    }
+
+    if (g2ml_testCopyHasDifferences('feature')) // Only a test copy that changed a feature.
+    {
+        $rows = dbSelect( // Every feature: this copy may have changed which are switched on, or their order.
+            'SELECT `featureUID`, `featureSlug`, `featureName`, `valueType`, `valueUnit`, `quotaPeriod`, '
+            . '`defaultValueBoolean`, `defaultValueInt`, `defaultValueString`, `defaultValueJSON`, `defaultIsUnlimited`, '
+            . '`category`, `isMeterable`, `legacyColumn`, `sortOrder`, `isActive` FROM `tblFeatures`'
+        );
+
+        if ($rows === false) // The query failed.
+        {
+            return false; // A system error, as below.
+        }
+
+        return g2ml_testCopyActiveInOrder(g2ml_testCopyOverlayRows('feature', $rows, 'featureSlug'), 'featureUID'); // Overlay, filter, sort.
     }
 
     return dbSelect(
@@ -165,6 +216,7 @@ function _g2ml_pricingFetchTierFeatures(string $tierID): array|false
     {
         $override = $GLOBALS['g2ml_pricing_tier_features_override'];
 
+        // Run the test's stand-in for this tier and return what it gives.
         return $override($tierID);
     }
 
@@ -199,6 +251,7 @@ function _g2ml_pricingFetchOrgOverrides(string $orgHandle): array|false
     {
         $override = $GLOBALS['g2ml_pricing_org_overrides_override'];
 
+        // Run the test's stand-in for this organisation and return what it gives.
         return $override($orgHandle);
     }
 
@@ -241,15 +294,62 @@ function _g2ml_pricingReadSetting(string $settingID, mixed $default): mixed
     {
         $override = $GLOBALS['g2ml_pricing_setting_override'];
 
+        // Run the test's stand-in for this setting and return what it gives.
         return $override($settingID, $default);
     }
 
+    // Use the normal settings reader when it is loaded.
     if (function_exists('getSetting'))
     {
         return getSetting($settingID, $default);
     }
 
     return $default;
+}
+
+/**
+ * Does a raw on/off setting value mean "on"? (LP-01, #216)
+ *
+ * WHY THIS EXISTS: the billing.* switches are stored with
+ * settingDataType = 'boolean' (seed 019). getSetting() runs every value
+ * through settings.php's _g2ml_castSettingValue(), which turns a 'boolean'
+ * setting into a real PHP true or false — never the text '1'. This file used
+ * to test `=== '1'`, so an operator who set the switch to 1 in the database
+ * still got "off": the engine could never actually be switched on. A default
+ * value passed in by the caller (the string '0') or a test override can
+ * still arrive as text, so this accepts every form a "yes" can take.
+ *
+ * Mirrors g2ml_linkspageCustomHtmlKillSwitchEnabled() in html_sanitiser.php,
+ * which reads its own 'boolean' setting the same way for the same reason.
+ *
+ * Returns true for: boolean true, the integer 1, and the text '1', 'true',
+ * 'yes' or 'on' (any letter case, surrounding spaces ignored). Everything
+ * else — false, 0, '0', '', null, any other text, arrays — is "off", so an
+ * unexpected value can only ever leave a switch OFF, never turn it on.
+ *
+ * @param  mixed $value  The value returned by _g2ml_pricingReadSetting().
+ * @return bool
+ */
+function _g2ml_pricingSettingIsOn(mixed $value): bool
+{
+    if ($value === true || $value === 1)
+    {
+        return true;
+    }
+
+    // Text values are compared in lower case with the spaces trimmed off.
+    if (is_string($value))
+    {
+        $normalisedValue = strtolower(trim($value));
+
+        // Accept the four words that mean yes.
+        if (in_array($normalisedValue, ['1', 'true', 'yes', 'on'], true))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -267,22 +367,27 @@ function _g2ml_pricingDecodeJSON(mixed $rawValue): mixed
         return null;
     }
 
+    // A value that is already a list needs no decoding.
     if (is_array($rawValue))
     {
         return $rawValue;
     }
 
+    // Anything that is not text, or is empty text, means there is no value.
     if (!is_string($rawValue) || $rawValue === '')
     {
         return null;
     }
 
+    // Decode the text as JSON, into arrays.
     $decoded = json_decode($rawValue, true);
 
+    // Text that is not valid JSON is logged as a warning.
     if (json_last_error() !== JSON_ERROR_NONE)
     {
-        error_log('[Go2My.Link] WARNING: pricing — invalid JSON value encountered during resolution: ' . json_last_error_msg());
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — invalid JSON value encountered during resolution: ' . json_last_error_msg());
 
+        // Invalid JSON gives no value.
         return null;
     }
 
@@ -301,18 +406,34 @@ function _g2ml_pricingReduceLatestEffective(array $tierFeatureRows): array
 {
     $winners = [];
 
+    // Look at every tier row in turn.
     foreach ($tierFeatureRows as $row)
     {
         $featureUIDKey = (string) $row['featureUID'];
 
+        // The first row seen for a feature wins for now, and later rows may replace it.
         if (!isset($winners[$featureUIDKey]))
         {
             $winners[$featureUIDKey] = $row;
             continue;
         }
 
-        $candidateEffectiveFrom = $row['effectiveFrom'] ?? null;
-        $currentEffectiveFrom   = $winners[$featureUIDKey]['effectiveFrom'] ?? null;
+        if (isset($row['effectiveFrom'])) // This row has a start date.
+        {
+            $candidateEffectiveFrom = $row['effectiveFrom']; // Use it.
+        }
+        else // The row has no start date.
+        {
+            $candidateEffectiveFrom = null; // Treat it as undated.
+        }
+        if (isset($winners[$featureUIDKey]['effectiveFrom'])) // The row held so far has a start date.
+        {
+            $currentEffectiveFrom = $winners[$featureUIDKey]['effectiveFrom']; // Use it.
+        }
+        else // The row held so far has no start date.
+        {
+            $currentEffectiveFrom = null; // Treat it as undated.
+        }
 
         if ($candidateEffectiveFrom === null)
         {
@@ -320,12 +441,14 @@ function _g2ml_pricingReduceLatestEffective(array $tierFeatureRows): array
             continue;
         }
 
+        // When the row held so far has no start date, any dated row beats it.
         if ($currentEffectiveFrom === null)
         {
             $winners[$featureUIDKey] = $row;
             continue;
         }
 
+        // A later start date replaces the row held so far.
         if (strtotime($candidateEffectiveFrom) > strtotime($currentEffectiveFrom))
         {
             $winners[$featureUIDKey] = $row;
@@ -355,11 +478,27 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
     // -------------------------------------------------------------------
     if ($valueType === 'boolean')
     {
-        $value = ((int) ($featureRow['defaultValueBoolean'] ?? 0) === 1);
+        if (isset($featureRow['defaultValueBoolean'])) // The default on/off value is stored.
+        {
+            $defaultBooleanRaw = $featureRow['defaultValueBoolean']; // Use it.
+        }
+        else // Nothing is stored.
+        {
+            $defaultBooleanRaw = 0; // Treat it as off.
+        }
+        $value = ((int) $defaultBooleanRaw === 1); // On only when the stored number is 1.
     }
     elseif ($valueType === 'limit' || $valueType === 'quota')
     {
-        $isUnlimited = ((int) ($featureRow['defaultIsUnlimited'] ?? 0) === 1);
+        if (isset($featureRow['defaultIsUnlimited'])) // The default unlimited flag is stored.
+        {
+            $defaultUnlimitedRaw = $featureRow['defaultIsUnlimited']; // Use it.
+        }
+        else // Nothing is stored.
+        {
+            $defaultUnlimitedRaw = 0; // Treat it as off.
+        }
+        $isUnlimited = ((int) $defaultUnlimitedRaw === 1); // On only when the stored number is 1.
 
         if ($isUnlimited === true)
         {
@@ -376,12 +515,27 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
     }
     elseif ($valueType === 'enum')
     {
-        $value = $featureRow['defaultValueString'] ?? null;
+        if (isset($featureRow['defaultValueString'])) // A default text value is stored.
+        {
+            $value = $featureRow['defaultValueString']; // Use it.
+        }
+        else // Nothing is stored.
+        {
+            $value = null; // Treat it as no value.
+        }
     }
     else
     {
         // 'config'
-        $value = _g2ml_pricingDecodeJSON($featureRow['defaultValueJSON'] ?? null);
+        if (isset($featureRow['defaultValueJSON'])) // The default settings text is stored.
+        {
+            $defaultJsonRaw = $featureRow['defaultValueJSON']; // Use it.
+        }
+        else // Nothing is stored.
+        {
+            $defaultJsonRaw = null; // Treat it as no value.
+        }
+        $value = _g2ml_pricingDecodeJSON($defaultJsonRaw); // Turn the stored text into a value.
     }
 
     // -------------------------------------------------------------------
@@ -391,11 +545,27 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
     {
         if ($valueType === 'boolean')
         {
-            $value = ((int) ($tierFeatureRow['valueBoolean'] ?? 0) === 1);
+            if (isset($tierFeatureRow['valueBoolean'])) // The tier's on/off value is stored.
+            {
+                $tierBooleanRaw = $tierFeatureRow['valueBoolean']; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $tierBooleanRaw = 0; // Treat it as off.
+            }
+            $value = ((int) $tierBooleanRaw === 1); // On only when the stored number is 1.
         }
         elseif ($valueType === 'limit' || $valueType === 'quota')
         {
-            $isUnlimited = ((int) ($tierFeatureRow['isUnlimited'] ?? 0) === 1);
+            if (isset($tierFeatureRow['isUnlimited'])) // The tier's unlimited flag is stored.
+            {
+                $tierUnlimitedRaw = $tierFeatureRow['isUnlimited']; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $tierUnlimitedRaw = 0; // Treat it as off.
+            }
+            $isUnlimited = ((int) $tierUnlimitedRaw === 1); // On only when the stored number is 1.
 
             if ($isUnlimited === true)
             {
@@ -412,11 +582,26 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
         }
         elseif ($valueType === 'enum')
         {
-            $value = $tierFeatureRow['valueString'] ?? null;
+            if (isset($tierFeatureRow['valueString'])) // The tier's text value is stored.
+            {
+                $value = $tierFeatureRow['valueString']; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $value = null; // Treat it as no value.
+            }
         }
         else
         {
-            $value = _g2ml_pricingDecodeJSON($tierFeatureRow['valueJSON'] ?? null);
+            if (isset($tierFeatureRow['valueJSON'])) // The tier's settings text is stored.
+            {
+                $tierJsonRaw = $tierFeatureRow['valueJSON']; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $tierJsonRaw = null; // Treat it as no value.
+            }
+            $value = _g2ml_pricingDecodeJSON($tierJsonRaw); // Turn the stored text into a value.
         }
     }
 
@@ -425,8 +610,17 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
     // -------------------------------------------------------------------
     foreach ($orgOverrideRows as $overrideRow)
     {
-        $mode = (string) ($overrideRow['overrideMode'] ?? 'set');
+        if (isset($overrideRow['overrideMode'])) // The override names a mode.
+        {
+            $modeRaw = $overrideRow['overrideMode']; // Use it.
+        }
+        else // No mode stored.
+        {
+            $modeRaw = 'set'; // Treat it as a plain set.
+        }
+        $mode = (string) $modeRaw; // The mode as text.
 
+        // A deny override switches the feature off or sets its limit to 0, or clears the value for other kinds, then the next override is read.
         if ($mode === 'deny')
         {
             if ($valueType === 'boolean')
@@ -443,9 +637,11 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
                 $value = null;
             }
 
+            // Nothing more to do for a deny: go to the next override.
             continue;
         }
 
+        // A grant override switches the feature on or makes its limit unlimited, then the next override is read.
         if ($mode === 'grant')
         {
             if ($valueType === 'boolean')
@@ -458,6 +654,7 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
                 $value       = null;
             }
 
+            // Nothing more to do for a grant: go to the next override.
             continue;
         }
 
@@ -465,11 +662,27 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
         {
             if ($valueType === 'boolean')
             {
-                $value = ((int) ($overrideRow['valueBoolean'] ?? 0) === 1);
+                if (isset($overrideRow['valueBoolean'])) // The override's on/off value is stored.
+                {
+                    $overrideBooleanRaw = $overrideRow['valueBoolean']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $overrideBooleanRaw = 0; // Treat it as off.
+                }
+                $value = ((int) $overrideBooleanRaw === 1); // On only when the stored number is 1.
             }
             elseif ($valueType === 'limit' || $valueType === 'quota')
             {
-                $isUnlimited = ((int) ($overrideRow['isUnlimited'] ?? 0) === 1);
+                if (isset($overrideRow['isUnlimited'])) // The override's unlimited flag is stored.
+                {
+                    $overrideUnlimitedRaw = $overrideRow['isUnlimited']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $overrideUnlimitedRaw = 0; // Treat it as off.
+                }
+                $isUnlimited = ((int) $overrideUnlimitedRaw === 1); // On only when the stored number is 1.
 
                 if ($isUnlimited === true)
                 {
@@ -486,13 +699,29 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
             }
             elseif ($valueType === 'enum')
             {
-                $value = $overrideRow['valueString'] ?? null;
+                if (isset($overrideRow['valueString'])) // The override's text value is stored.
+                {
+                    $value = $overrideRow['valueString']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $value = null; // Treat it as no value.
+                }
             }
             else
             {
-                $value = _g2ml_pricingDecodeJSON($overrideRow['valueJSON'] ?? null);
+                if (isset($overrideRow['valueJSON'])) // The override's settings text is stored.
+                {
+                    $overrideJsonRaw = $overrideRow['valueJSON']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $overrideJsonRaw = null; // Treat it as no value.
+                }
+                $value = _g2ml_pricingDecodeJSON($overrideJsonRaw); // Turn the stored text into a value.
             }
 
+            // Nothing more to do for a set: go to the next override.
             continue;
         }
 
@@ -500,24 +729,37 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
         {
             if (($valueType === 'limit' || $valueType === 'quota') && $isUnlimited === false)
             {
-                $delta        = (int) ($overrideRow['adjustDelta'] ?? 0);
+                if (isset($overrideRow['adjustDelta'])) // The override stores an amount to add.
+                {
+                    $deltaRaw = $overrideRow['adjustDelta']; // Use it.
+                }
+                else // No amount stored.
+                {
+                    $deltaRaw = 0; // Treat it as no change.
+                }
+                $delta = (int) $deltaRaw; // The amount as a whole number.
                 $currentValue = 0;
 
+                // Start from the value so far, or 0 when there is none.
                 if ($value !== null)
                 {
                     $currentValue = (int) $value;
                 }
 
+                // Add the stored amount, which may be negative.
                 $adjustedValue = $currentValue + $delta;
 
+                // A limit can never go below 0.
                 if ($adjustedValue < 0)
                 {
                     $adjustedValue = 0;
                 }
 
+                // Keep the adjusted number as the value.
                 $value = $adjustedValue;
             }
 
+            // Nothing more to do for an adjust: go to the next override.
             continue;
         }
     }
@@ -542,6 +784,14 @@ function _g2ml_pricingResolveFeatureValue(array $featureRow, ?array $tierFeature
  * install until an operator explicitly flips it. Request-cached so repeated
  * calls within one request never re-hit the settings cache.
  *
+ * FIXED (LP-01, #216): this used to compare the setting with `=== '1'`. But
+ * the setting is declared 'boolean', and getSetting() hands back a real PHP
+ * true for it (settings.php, _g2ml_castSettingValue()), so the comparison was
+ * always false and the switch could never be turned on. It now goes through
+ * _g2ml_pricingSettingIsOn(), which accepts true, 1, '1', 'true', 'yes' and
+ * 'on'. The seeded value is still '0': this makes the switch WORK, it does
+ * not turn the engine on.
+ *
  * @return bool
  */
 function g2ml_pricingEngineEnabled(): bool
@@ -552,18 +802,21 @@ function g2ml_pricingEngineEnabled(): bool
         return $GLOBALS['g2ml_pricing_engine_enabled_cache'];
     }
 
+    // The engine counts as off unless the master switch is read as on.
     $enabled = false;
 
+    // Read the master switch. Any unexpected error is logged and leaves the engine off.
     try
     {
-        $enabled = (_g2ml_pricingReadSetting(G2ML_PRICING_SETTING_MASTER, '0') === '1');
+        $enabled = _g2ml_pricingSettingIsOn(_g2ml_pricingReadSetting(G2ML_PRICING_SETTING_MASTER, '0'));
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception reading the master switch: ' . $unexpectedError->getMessage() . ' — treating the engine as OFF.');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception reading the master switch: ' . $unexpectedError->getMessage() . ' — treating the engine as OFF.');
         $enabled = false;
     }
 
+    // Keep the answer for the rest of this request, so the setting is read once.
     $GLOBALS['g2ml_pricing_engine_enabled_cache'] = $enabled;
 
     return $enabled;
@@ -576,10 +829,27 @@ function g2ml_pricingEngineEnabled(): bool
  * limits, has* flags, unlimited, source), PLUS a 'features' sub-array keyed
  * by every ACTIVE feature slug for new granular callers.
  *
- * Does NOT itself check g2ml_pricingEngineEnabled() — the caller
- * (entitlements.php's guarded hook) already does that; this function always
- * attempts a full resolution when called directly, which is what the unit
- * tests and g2ml_pricingCanUse()/g2ml_pricingGetLimit() need.
+ * Does NOT itself check g2ml_pricingEngineEnabled(), and this function
+ * always attempts a full resolution when called. It has more than one
+ * caller, and they need different things:
+ *   - entitlements.php's guarded hook in _g2ml_resolveOrgTier() checks the
+ *     switch before calling, and only calls when it is on.
+ *   - g2ml_pricingCanUse() / g2ml_pricingGetLimit() and the unit tests call
+ *     it directly.
+ *   - entitlements.php's g2ml_featureAllowed() / g2ml_featureLimit() (via
+ *     _g2ml_resolveFeatureValues()) call it directly with the switch OFF.
+ *     They are the gate for new features that have no has* / max* column.
+ *
+ * Must never check the master switch: entitlements.php's
+ * g2ml_featureAllowed() / g2ml_featureLimit() call this directly with the
+ * engine off (LP-01, #216). If a switch check were added here, every
+ * new-feature yes/no check would answer "no" for every customer on every
+ * install where the engine is off, which is all of them today. That failure
+ * would be silent. Only the "identical answers with the switch '0', '1',
+ * false and true" tests in tests/unit/feature_gate_test.php would catch it,
+ * through their switch-'0' and switch-false runs. This comment used to
+ * name the guarded hook as the only caller, which stopped being true in
+ * LP-01.
  *
  * FAIL-OPEN: any DB/system error at any step returns false so the caller
  * falls back to the legacy resolver (which itself fails open to the
@@ -594,8 +864,9 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
     {
         if (!function_exists('_g2ml_fetchOrgTierRow') || !function_exists('_g2ml_fetchFallbackTierRow'))
         {
-            error_log('[Go2My.Link] ERROR: pricing — entitlements.php helpers are unavailable; cannot resolve org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — entitlements.php helpers are unavailable; cannot resolve org "' . $orgHandle . '" — falling back to legacy resolution.');
 
+            // Report that the resolution cannot be done here, so the caller uses the older path.
             return false;
         }
 
@@ -605,14 +876,24 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         // ---------------------------------------------------------------
         $tierRow = _g2ml_fetchOrgTierRow($orgHandle);
 
+        // When the lookup of the organisation's tier failed, log it and fall back to the older path.
         if ($tierRow === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — org tier lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — org tier lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
 
+            // Report the failure to the caller.
             return false;
         }
 
-        if ($tierRow !== null && (int) ($tierRow['isActive'] ?? 0) === 1)
+        if (isset($tierRow['isActive'])) // The tier row says whether it is active.
+        {
+            $tierActiveRaw = $tierRow['isActive']; // Use it.
+        }
+        else // No row, or no flag stored.
+        {
+            $tierActiveRaw = 0; // Treat it as not active.
+        }
+        if ($tierRow !== null && (int) $tierActiveRaw === 1)
         {
             $resolvedTierID   = (string) $tierRow['tierID'];
             $resolvedTierName = (string) $tierRow['tierName'];
@@ -621,13 +902,16 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         {
             $fallbackRow = _g2ml_fetchFallbackTierRow();
 
+            // When no fallback tier could be read, log it and fall back to the older path.
             if ($fallbackRow === false || $fallbackRow === null)
             {
-                error_log('[Go2My.Link] ERROR: pricing — fallback tier lookup failed/empty resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
+                g2ml_serverLog('[Go2My.Link] ERROR: pricing — fallback tier lookup failed/empty resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
 
+                // Report the failure to the caller.
                 return false;
             }
 
+            // Use the fallback tier.
             $resolvedTierID   = (string) $fallbackRow['tierID'];
             $resolvedTierName = (string) $fallbackRow['tierName'];
         }
@@ -637,10 +921,12 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         // ---------------------------------------------------------------
         $features = _g2ml_pricingFetchFeatures();
 
+        // When the list of features could not be read, log it and fall back to the older path.
         if ($features === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — feature registry lookup failed resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — feature registry lookup failed resolving org "' . $orgHandle . '" — falling back to legacy resolution.');
 
+            // Report the failure to the caller.
             return false;
         }
 
@@ -650,38 +936,48 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         // ---------------------------------------------------------------
         $tierFeatureRows = _g2ml_pricingFetchTierFeatures($resolvedTierID);
 
+        // When the tier's own feature rows could not be read, log it and fall back to the older path.
         if ($tierFeatureRows === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — tier-feature lookup failed for tier "' . $resolvedTierID . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — tier-feature lookup failed for tier "' . $resolvedTierID . '" — falling back to legacy resolution.');
 
+            // Report the failure to the caller.
             return false;
         }
 
         $tierFeatureByFeatureUID = _g2ml_pricingReduceLatestEffective($tierFeatureRows);
+        // A test copy's own plan values, laid over the row chosen for each feature (#158).
+        $tierFeatureByFeatureUID = g2ml_testCopyOverlayTierFeatures($tierFeatureByFeatureUID, $resolvedTierID, $features);
 
         // ---------------------------------------------------------------
         // 4. Load the org's ACTIVE, currently-effective overrides.
         // ---------------------------------------------------------------
         $orgOverrideRows = _g2ml_pricingFetchOrgOverrides($orgHandle);
 
+        // When the organisation's overrides could not be read, log it and fall back to the older path.
         if ($orgOverrideRows === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — org-override lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — org-override lookup failed for org "' . $orgHandle . '" — falling back to legacy resolution.');
 
+            // Report the failure to the caller.
             return false;
         }
 
+        // Group the overrides by feature, keeping their order.
         $orgOverridesByFeatureUID = [];
 
+        // Go through each override.
         foreach ($orgOverrideRows as $overrideRow)
         {
             $featureUIDKey = (string) $overrideRow['featureUID'];
 
+            // Start a list for a feature seen for the first time.
             if (!isset($orgOverridesByFeatureUID[$featureUIDKey]))
             {
                 $orgOverridesByFeatureUID[$featureUIDKey] = [];
             }
 
+            // Add this override to its feature's list.
             $orgOverridesByFeatureUID[$featureUIDKey][] = $overrideRow;
         }
 
@@ -690,14 +986,30 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         // ---------------------------------------------------------------
         $resolvedFeatures = [];
 
+        // Work out the final value of each feature in turn.
         foreach ($features as $featureRow)
         {
             $featureUIDKey = (string) $featureRow['featureUID'];
             $slug          = (string) $featureRow['featureSlug'];
 
-            $tierFeatureRow  = $tierFeatureByFeatureUID[$featureUIDKey] ?? null;
-            $featureOverrides = $orgOverridesByFeatureUID[$featureUIDKey] ?? [];
+            if (isset($tierFeatureByFeatureUID[$featureUIDKey])) // The tier has its own row for this feature.
+            {
+                $tierFeatureRow = $tierFeatureByFeatureUID[$featureUIDKey]; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $tierFeatureRow = null; // Treat it as no value.
+            }
+            if (isset($orgOverridesByFeatureUID[$featureUIDKey])) // The organisation has overrides for this feature.
+            {
+                $featureOverrides = $orgOverridesByFeatureUID[$featureUIDKey]; // Use them.
+            }
+            else // No overrides for this feature.
+            {
+                $featureOverrides = []; // Use an empty list.
+            }
 
+            // Merge the default, the tier row and the overrides into one value for this feature.
             $resolvedFeatures[$slug] = _g2ml_pricingResolveFeatureValue($featureRow, $tierFeatureRow, $featureOverrides);
         }
 
@@ -710,6 +1022,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         {
             $anyGranularRedirectOn = false;
 
+            // Look at every resolved feature other than the umbrella one.
             foreach ($resolvedFeatures as $slug => $resolvedValue)
             {
                 if ($slug === 'redirects.advanced')
@@ -717,12 +1030,14 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
                     continue;
                 }
 
+                // Note when a more specific redirect feature is on.
                 if (str_starts_with($slug, 'redirects.') && $resolvedValue['value'] === true)
                 {
                     $anyGranularRedirectOn = true;
                 }
             }
 
+            // When any specific redirect feature is on, the umbrella one counts as on too.
             if ($anyGranularRedirectOn === true)
             {
                 $resolvedFeatures['redirects.advanced']['value'] = true;
@@ -749,21 +1064,38 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
 
         foreach ($features as $featureRow)
         {
-            $legacyColumn = $featureRow['legacyColumn'] ?? null;
+            if (isset($featureRow['legacyColumn'])) // A legacy column name is stored.
+            {
+                $legacyColumn = $featureRow['legacyColumn']; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $legacyColumn = null; // Treat it as no value.
+            }
 
+            // Skip a feature that has no old-style column to fill.
             if ($legacyColumn === null || $legacyColumn === '')
             {
                 continue;
             }
 
             $slug     = (string) $featureRow['featureSlug'];
-            $resolved = $resolvedFeatures[$slug] ?? null;
+            if (isset($resolvedFeatures[$slug])) // This feature was resolved earlier.
+            {
+                $resolved = $resolvedFeatures[$slug]; // Use it.
+            }
+            else // Nothing is stored.
+            {
+                $resolved = null; // Treat it as no value.
+            }
 
+            // Skip a feature that was not resolved.
             if ($resolved === null)
             {
                 continue;
             }
 
+            // Fill the old-style column: empty for unlimited, true or false for an on/off feature, empty for no value, otherwise a whole number.
             if ($resolved['isUnlimited'] === true)
             {
                 $legacyShaped[$legacyColumn] = null;
@@ -782,6 +1114,7 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
             }
         }
 
+        // Fixed fields that every result carries.
         $legacyShaped['unlimited'] = false;
         $legacyShaped['source']    = 'pricing_engine';
 
@@ -790,19 +1123,23 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
         // ---------------------------------------------------------------
         $featuresOut = [];
 
+        // Collect the resolved value of every feature, by name.
         foreach ($resolvedFeatures as $slug => $resolvedValue)
         {
             $featuresOut[$slug] = $resolvedValue['value'];
         }
 
+        // Add that list to the result.
         $legacyShaped['features'] = $featuresOut;
 
+        // Hand back the finished result. Any unexpected error is logged and reported as a failure.
         return $legacyShaped;
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception resolving org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — falling back to legacy resolution.');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception resolving org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — falling back to legacy resolution.');
 
+        // Report the failure to the caller.
         return false;
     }
 }
@@ -815,33 +1152,64 @@ function g2ml_pricingResolveOrgTier(string $orgHandle): array|false
  * using g2ml_canUseFeature() until an operator switches the engine on; this
  * function is for code written AFTER that migration.
  *
+ * ⚠️ Do NOT use this to gate a new feature today (LP-01, #216). Because it
+ * denies everybody while the engine is off — and skips the '[default]' org
+ * and GlobalAdmin "never gated" rules — it would switch a new feature off
+ * for every customer. Use entitlements.php's g2ml_featureAllowed() /
+ * g2ml_featureLimit() instead: they read the same registry rows and give
+ * the same answer with the engine off or on.
+ *
  * @param  string $orgHandle
  * @param  string $featureSlug
  * @return bool
  */
 function g2ml_pricingCanUse(string $orgHandle, string $featureSlug): bool
 {
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle, $featureSlug): bool // The same check.
+        {
+            return g2ml_pricingCanUse($orgHandle, $featureSlug); // Inside one view.
+        };
+        $own  = g2ml_testCopyInView('own', $read); // This copy's answer.
+        $live = g2ml_testCopyInView('live', $read); // Live's answer.
+
+        if ($own && !$live) // Only live refused.
+        {
+            g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so.
+        }
+
+        return ($own && $live); // Both must allow.
+    }
+
+    // When the engine is off, say no, so the caller uses the older check.
     if (g2ml_pricingEngineEnabled() !== true)
     {
         return false;
     }
 
+    // Work out the organisation's tier and features.
     $tier = g2ml_pricingResolveOrgTier($orgHandle);
 
+    // When that could not be worked out, log it and say no.
     if (!is_array($tier) || !isset($tier['features']) || !is_array($tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() could not resolve org "' . $orgHandle . '" — denying.');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() could not resolve org "' . $orgHandle . '" — denying.');
 
+        // Report no.
         return false;
     }
 
+    // When the feature name is not known, log it and say no.
     if (!array_key_exists($featureSlug, $tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — denying.');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingCanUse() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — denying.');
 
+        // Report no.
         return false;
     }
 
+    // The feature is allowed only when it resolved to on.
     if ($tier['features'][$featureSlug] === true)
     {
         return true;
@@ -864,42 +1232,75 @@ function g2ml_pricingCanUse(string $orgHandle, string $featureSlug): bool
  */
 function g2ml_pricingGetLimit(string $orgHandle, string $featureSlug, int $currentCount): array
 {
+    if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
+    {
+        $read = function () use ($orgHandle, $featureSlug, $currentCount): array // The same check.
+        {
+            return g2ml_pricingGetLimit($orgHandle, $featureSlug, $currentCount); // Inside one view.
+        };
+        $own  = g2ml_testCopyInView('own', $read); // This copy's answer.
+        $live = g2ml_testCopyInView('live', $read); // Live's answer.
+
+        if ($live['limit'] !== null && g2ml_testCopyLowerLimit($own['limit'], $live['limit']) !== $own['limit']) // Live is tighter.
+        {
+            if ($own['allowed'] && !$live['allowed']) // Only live refused.
+            {
+                g2ml_testCopyNoteLiveRefusal($featureSlug); // Say so.
+            }
+
+            return $live; // The tighter answer.
+        }
+
+        return $own; // This copy's is as tight.
+    }
+
+    // The answer used whenever the check cannot be done: allowed, with no limit.
     $failOpen = [
         'allowed'   => true,
         'limit'     => null,
         'remaining' => null,
     ];
 
+    // When the engine is off, allow the action.
     if (g2ml_pricingEngineEnabled() !== true)
     {
         return $failOpen;
     }
 
+    // Work out the organisation's tier and features.
     $tier = g2ml_pricingResolveOrgTier($orgHandle);
 
+    // When that could not be worked out, log it and allow the action.
     if (!is_array($tier) || !isset($tier['features']) || !is_array($tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() could not resolve org "' . $orgHandle . '" — failing OPEN (allowed, unlimited).');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() could not resolve org "' . $orgHandle . '" — failing OPEN (allowed, unlimited).');
 
+        // Report the open answer.
         return $failOpen;
     }
 
+    // When the feature name is not known, log it and allow the action.
     if (!array_key_exists($featureSlug, $tier['features']))
     {
-        error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — failing OPEN (allowed, unlimited).');
+        g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingGetLimit() called with an unrecognised/inactive feature slug "' . $featureSlug . '" — failing OPEN (allowed, unlimited).');
 
+        // Report the open answer.
         return $failOpen;
     }
 
+    // The feature's resolved value is its limit.
     $limitValue = $tier['features'][$featureSlug];
 
+    // A limit with no value means no limit, so allow the action.
     if ($limitValue === null)
     {
         return $failOpen;
     }
 
+    // The limit as a whole number.
     $limitValueInt = (int) $limitValue;
 
+    // A negative count is treated as 0.
     if ($currentCount < 0)
     {
         $currentCountSafe = 0;
@@ -909,6 +1310,7 @@ function g2ml_pricingGetLimit(string $orgHandle, string $featureSlug, int $curre
         $currentCountSafe = $currentCount;
     }
 
+    // The action is allowed while the count is below the limit.
     if ($currentCountSafe < $limitValueInt)
     {
         $allowed = true;
@@ -918,8 +1320,10 @@ function g2ml_pricingGetLimit(string $orgHandle, string $featureSlug, int $curre
         $allowed = false;
     }
 
+    // How many are left, never below 0.
     $remaining = $limitValueInt - $currentCountSafe;
 
+    // Never report a negative number left.
     if ($remaining < 0)
     {
         $remaining = 0;
@@ -943,11 +1347,13 @@ function _g2ml_pricingPruneUsageEvents(): void
 {
     $retentionDays = (int) _g2ml_pricingReadSetting('billing.usage_event_retention_days', 90);
 
+    // A retention of 0 days or less means keep every event, so delete nothing.
     if ($retentionDays <= 0)
     {
         return;
     }
 
+    // Delete the events older than the retention period.
     dbDelete(
         'DELETE FROM tblUsageEvents WHERE createdAt < DATE_SUB(NOW(), INTERVAL ? DAY)',
         'i',
@@ -958,8 +1364,15 @@ function _g2ml_pricingPruneUsageEvents(): void
 /**
  * Record metered usage for a meterable feature. A NO-OP (returns true
  * without touching the database) unless 'billing.usage_metering_enabled' is
- * '1' — so this is safe to sprinkle into call sites ahead of the engine (or
+ * on — so this is safe to sprinkle into call sites ahead of the engine (or
  * even ahead of PAYG) going live.
+ *
+ * FIXED (LP-01, #216): both switches read here —
+ * 'billing.usage_metering_enabled' and 'billing.usage_event_log_enabled' —
+ * used to be compared with `=== '1'`. Both are declared 'boolean' in seed
+ * 019, so getSetting() returns a real PHP true for them and the comparison
+ * could never succeed: metering could not be switched on. They now go
+ * through _g2ml_pricingSettingIsOn(). Both are still seeded '0' (off).
  *
  * Metering failures are LOGGED and return false but NEVER throw — the
  * caller must never let a metering failure block the underlying action
@@ -976,22 +1389,27 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
 {
     try
     {
-        $meteringEnabled = (_g2ml_pricingReadSetting('billing.usage_metering_enabled', '0') === '1');
+        $meteringEnabled = _g2ml_pricingSettingIsOn(_g2ml_pricingReadSetting('billing.usage_metering_enabled', '0'));
 
+        // When metering is off, record nothing and report success.
         if ($meteringEnabled !== true)
         {
             return true;
         }
 
+        // Read the list of features.
         $features = _g2ml_pricingFetchFeatures();
 
+        // When the list could not be read, log it and report failure.
         if ($features === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — feature registry lookup failed metering "' . $featureSlug . '" for org "' . $orgHandle . '" — usage not recorded.');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — feature registry lookup failed metering "' . $featureSlug . '" for org "' . $orgHandle . '" — usage not recorded.');
 
+            // Report failure to the caller.
             return false;
         }
 
+        // Find the feature being metered. Start with nothing found.
         $featureUID  = null;
         $isMeterable = false;
         $quotaPeriod = null;
@@ -1001,16 +1419,33 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
             if ((string) $featureRow['featureSlug'] === $featureSlug)
             {
                 $featureUID  = (int) $featureRow['featureUID'];
-                $isMeterable = ((int) ($featureRow['isMeterable'] ?? 0) === 1);
-                $quotaPeriod = $featureRow['quotaPeriod'] ?? null;
+                if (isset($featureRow['isMeterable'])) // The meterable flag is stored.
+                {
+                    $meterableRaw = $featureRow['isMeterable']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $meterableRaw = 0; // Treat it as off.
+                }
+                $isMeterable = ((int) $meterableRaw === 1); // On only when the stored number is 1.
+                if (isset($featureRow['quotaPeriod'])) // A quota period is stored.
+                {
+                    $quotaPeriod = $featureRow['quotaPeriod']; // Use it.
+                }
+                else // Nothing is stored.
+                {
+                    $quotaPeriod = null; // Treat it as no value.
+                }
                 break;
             }
         }
 
+        // Refuse to record usage for a feature that is unknown or not meterable.
         if ($featureUID === null || $isMeterable !== true)
         {
-            error_log('[Go2My.Link] WARNING: pricing — g2ml_pricingMeterUsage() called for an unknown/non-meterable feature slug "' . $featureSlug . '" — usage not recorded.');
+            g2ml_serverLog('[Go2My.Link] WARNING: pricing — g2ml_pricingMeterUsage() called for an unknown/non-meterable feature slug "' . $featureSlug . '" — usage not recorded.');
 
+            // Report failure to the caller.
             return false;
         }
 
@@ -1033,6 +1468,7 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
             $periodStart = date('Y-m-01');
         }
 
+        // Add to the usage counter for this period, creating it when it is the first use.
         $counterUpserted = dbInsert(
             'INSERT INTO tblUsageCounters (orgHandle, featureUID, periodType, periodStart, usedCount, lastEventAt) '
             . 'VALUES (?, ?, ?, ?, ?, NOW()) '
@@ -1041,15 +1477,19 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
             [$orgHandle, $featureUID, $periodType, $periodStart, $quantity]
         );
 
+        // When the counter could not be updated, log it and report failure.
         if ($counterUpserted === false)
         {
-            error_log('[Go2My.Link] ERROR: pricing — usage counter UPSERT failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — usage not recorded (the underlying action was NOT blocked by this).');
+            g2ml_serverLog('[Go2My.Link] ERROR: pricing — usage counter UPSERT failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — usage not recorded (the underlying action was NOT blocked by this).');
 
+            // Report failure to the caller.
             return false;
         }
 
-        $eventLogEnabled = (_g2ml_pricingReadSetting('billing.usage_event_log_enabled', '0') === '1');
+        // Check whether single usage events are to be kept as well.
+        $eventLogEnabled = _g2ml_pricingSettingIsOn(_g2ml_pricingReadSetting('billing.usage_event_log_enabled', '0'));
 
+        // When single events are kept, save this one.
         if ($eventLogEnabled === true)
         {
             $eventInserted = dbInsert(
@@ -1058,23 +1498,27 @@ function g2ml_pricingMeterUsage(string $orgHandle, string $featureSlug, int $qua
                 [$orgHandle, $featureUID, $quantity, $eventRef]
             );
 
+            // A failed event save is only logged, because the counter was already updated.
             if ($eventInserted === false)
             {
-                error_log('[Go2My.Link] WARNING: pricing — usage EVENT log insert failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — the counter update above still succeeded.');
+                g2ml_serverLog('[Go2My.Link] WARNING: pricing — usage EVENT log insert failed for org "' . $orgHandle . '", feature "' . $featureSlug . '" — the counter update above still succeeded.');
             }
 
-            if (mt_rand(1, 100) === 1)
+            // Only the live copy prunes: test copies share its database (#158).
+            if (g2ml_cleanupAllowed() && mt_rand(1, 100) === 1)
             {
                 _g2ml_pricingPruneUsageEvents();
             }
         }
 
+        // Report that the usage was recorded. Any unexpected error is logged and reported as a failure.
         return true;
     }
     catch (Throwable $unexpectedError)
     {
-        error_log('[Go2My.Link] ERROR: pricing — unexpected exception metering "' . $featureSlug . '" for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — usage not recorded (never blocks the action).');
+        g2ml_serverLog('[Go2My.Link] ERROR: pricing — unexpected exception metering "' . $featureSlug . '" for org "' . $orgHandle . '": ' . $unexpectedError->getMessage() . ' — usage not recorded (never blocks the action).');
 
+        // Report failure to the caller.
         return false;
     }
 }
@@ -1098,6 +1542,7 @@ function g2ml_clearPricingCache(?string $orgHandle = null): void
 {
     unset($GLOBALS['g2ml_pricing_engine_enabled_cache']);
 
+    // Also clear the entitlements cache when that file is loaded.
     if (function_exists('g2ml_clearOrgTierCache'))
     {
         g2ml_clearOrgTierCache($orgHandle);

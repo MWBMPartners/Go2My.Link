@@ -22,11 +22,16 @@
 # or drop the matrix without also updating the ruleset, or every PR to main
 # will soft-lock.
 #
+# PHP 8.5 and 8.6 are checked in two SEPARATE jobs further down
+# ("Backend (PHP ...)" and "Tests (Integration, PHP ...)"), never by adding a
+# PHP version to the matrix of the jobs above. A PHP version in that matrix
+# would change the check names and the required checks would stop reporting.
+#
 # Must-pass steps are syntax-level checks (JS parse, JSON validity, PHP lint)
-# plus PHPStan (level 5), all known-green on the current tree (#76). Style /
-# code-sniffer steps still run advisory (continue-on-error) so they surface
-# issues without blocking the gate; PHP_CodeSniffer can be promoted to a hard
-# failure once the tree is clean (tracked as a #76 follow-up).
+# plus PHPStan (level 5), all known-green on the current tree (#76). The old
+# advisory PHP_CodeSniffer step is gone (its PSR-12 rules disagreed with the
+# house style). The house-style check is "House style (shorthand, headers and comments baseline)" in
+# quality.yml (#341).
 #
 # @package    Go2My.Link
 # @author     MWBM Partners Ltd (MWservices)
@@ -37,11 +42,18 @@ name: CI
 
 on:
   push:
+    # Every branch, so the working branch (which has no pull request by design)
+    # gets the checks too (#341, piece A).
     branches:
-      - main
-      - alpha
-      - beta
-      - release-candidate
+      - '**'
+    # Pushes that only touch notes and documents skip the run. This is on the
+    # push trigger ONLY: a filter on pull_request would leave a required check
+    # waiting for ever on a pull request that touches only these files.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+      - '.OpenAI/**'
   pull_request:
 
 permissions:
@@ -71,7 +83,13 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: '20'
+          # Node 24 (long-term support). 24.22.1 is the first 24.x release that
+          # fixes CVE-2026-111497 in Node's built-in Brotli decoder (#302). Node 20
+          # is past end of life and gets no fix. check-latest makes setup-node
+          # fetch the newest 24.x instead of reusing an older copy already cached
+          # on the runner, which could predate the fix.
+          node-version: '24'
+          check-latest: true
 
       - name: JavaScript syntax check
         run: |
@@ -97,19 +115,8 @@ jobs:
           done < <(git ls-files 'web/**/*.json' | grep -vE '_libraries/|/vendor/|package-lock' || true)
           echo "Validated $count JSON file(s)."
 
-      - name: CSS lint (advisory)
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          npx --yes stylelint --version >/dev/null 2>&1 || true
-          npx --yes stylelint "web/**/*.css" \
-            --ignore-pattern "**/_libraries/**" \
-            --ignore-pattern "**/vendor/**" \
-            --ignore-pattern "**/*.min.css" \
-            --config '{"rules":{}}' || true
-
   # ===========================================================================
-  # Backend — PHP syntax lint + PHPStan (hard gates) + PHP_CodeSniffer (advisory)
+  # Backend — PHP syntax lint + PHPStan (hard gates) + House-style check (see quality.yml)
   # Emits the required status check: "Backend (ubuntu-latest)"
   # ===========================================================================
   backend:
@@ -134,6 +141,10 @@ jobs:
         run: |
           parallel-lint --exclude vendor --exclude _libraries --exclude .git web/
 
+      - name: PHP strict lint
+        run: |
+          sh scripts/php-lint.sh
+
       - name: PHPStan
         continue-on-error: false
         env:
@@ -150,51 +161,47 @@ jobs:
         run: |
           php tests/run.php
 
-      - name: PHP_CodeSniffer (advisory)
-        continue-on-error: true
-        env:
-          PHPCS_VERSION: "3.7.2"
-          PHPCS_SHA256: "204214c1ea5ba814fb0b2608c19cca2c10bf5ffcc9f0e3d4c34aadc0179517b7"
-        run: |
-          curl -sL "https://github.com/squizlabs/PHP_CodeSniffer/releases/download/${PHPCS_VERSION}/phpcs.phar" -o phpcs.phar
-          echo "${PHPCS_SHA256}  phpcs.phar" | sha256sum --check --strict
-          chmod +x phpcs.phar
-          php phpcs.phar --standard=phpcs.xml --report=summary
-
   # ===========================================================================
-  # Tests (Integration) — mysql:8 service container. ADVISORY, not a required
-  # status check (whole job is continue-on-error: true).
+  # Tests (Integration) — mysql:8 service container.
   #
   # tests/integration/*.php need a database seeded exactly the way a FRESH
-  # install is documented to be seeded (docs/INSTALL.md's "Manual / fallback
-  # setup" section, empirically re-verified in docs/SCHEMA_REVIEW_2026-06-04.md
-  # on a throwaway MySQL 9.6 instance): import web/_sql/schema/*.sql, then
+  # install is seeded (docs/INSTALL.md, "Importing by hand"; the setup wizard uses
+  # the same order, re-verified in docs/SCHEMA_REVIEW_2026-06-04.md on a
+  # throwaway MySQL 9.6 instance): import web/_sql/schema/*.sql, then
   # web/_sql/procedures/*.sql, then web/_sql/seeds/*.sql, in that order.
   #
-  # web/_sql/migrations/*.sql is DELIBERATELY NOT imported here: migrations
-  # 001-004/006-009 replay one-off legacy data out of the old mwtools_mwlink
-  # database, which does not exist in this throwaway container, and would
-  # error out; the remaining migrations (010-019) are idempotent fixups for
-  # an ALREADY-DEPLOYED schema that a same-day fresh import does not need
-  # (e.g. migration 014's own docblock: "FRESH INSTALLS DO NOT NEED THIS FILE
-  # — already part of the base schema").
+  # web/_sql/migrations/*.sql is DELIBERATELY NOT imported here: a fresh install
+  # runs none of them. 000-004 and 006-008 move data out of the old
+  # mwtools_mwlink database, which does not exist in this throwaway container;
+  # the later files bring an ALREADY-DEPLOYED database up to date, and some of
+  # them (009, 010, 019) stop with an error on today's schema.
   #
-  # tests/run_integration.php itself never hard-fails merely because no test
-  # DB is reachable (it prints "SKIPPED (no test DB)" and exits 0), so this
-  # job would already be safe even without the import below — but a
-  # REACHABLE database whose tests genuinely fail DOES exit non-zero, and
-  # this exact schema+procedures+seeds import sequence has not yet been
-  # proven green against THIS mysql:8 service container/runner combination by
-  # this change (it mirrors a previously-verified MySQL 9.6 import, not an
-  # identical one). Per the house rule "when unsure, make integration
-  # advisory", the whole job is continue-on-error: true so any drift (a new
-  # schema file, a stored-procedure DELIMITER quirk specific to mysql:8)
-  # surfaces as a visible-but-non-blocking failure rather than blocking every
-  # PR. Promote to a required check once it has run green a few times.
+  # 🔤 #196 — the mysql image's own "create me a database on startup"
+  # environment setting is DELIBERATELY not given to the service container
+  # below. Setting it used to make the container create the database itself,
+  # using the SERVER's own default collation (utf8mb4_0900_ai_ci) — before
+  # our own web/_sql/schema/000_create_database.sql ever got to run. That
+  # file's CREATE DATABASE says IF NOT EXISTS, so it found the database
+  # already there and did nothing, and the COLLATE utf8mb4_unicode_ci it asks
+  # for was silently thrown away. A stored procedure's local variables take
+  # their collation from the DATABASE, not from the table they are compared
+  # against, so every such comparison in sp_generateShortCode/sp_lookupShortURL
+  # then failed with "illegal mix of collations" — an error
+  # sp_generateShortCode's own handler swallowed (before #197), so what
+  # actually showed up was 25 tests failing with no clue why. Leaving that
+  # setting out lets our own schema file create the database with the
+  # collation it actually asks for. The "Check database collation" step
+  # below proves that held, rather than trusting it silently.
+  #
+  # This job, and the "PHP integration tests" step inside it, are no longer
+  # continue-on-error — this is a real gate now, not an advisory one. Making
+  # the check "Tests (Integration) (ubuntu-latest)" itself REQUIRED on the
+  # "Protect main branch" ruleset is a separate GitHub setting only the owner
+  # can change — see docs/DEPLOYMENT.md, "Making the integration tests a
+  # required check (owner action)".
   # ===========================================================================
   tests-integration:
     name: Tests (Integration)
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -210,17 +217,28 @@ jobs:
     # (mysqladmin/mariadb-admin, with and without credentials). GitHub-hosted
     # runners orchestrate it fine; this environment does not.
     #
-    # The production-relevant part — the schema importing on MariaDB — is fixed
-    # in web/_sql/schema/036_pricing_engine.sql + migrations/020 (the explicit
-    # CAST(... AS DATETIME), #186) and is verified green on mysql:8. Re-adding
-    # the MariaDB leg on a capable runner is tracked in #183; until then,
-    # validate the schema on the target MariaDB before a production cutover.
+    # #186's CAST(... AS DATETIME) fix, mentioned in an earlier version of this
+    # comment as having settled the schema-portability question, turned out
+    # NOT to: the MariaDB leg above was reverted before it ever actually
+    # exercised that CAST against a real MariaDB, so the fix went unverified
+    # until #183 was re-checked by hand on 2026-09-21 and the CAST was found
+    # to still fail on MariaDB 11.4 (ERROR 1901). The working fix — a plain
+    # TIMESTAMP literal instead of a CAST — is in
+    # web/_sql/schema/036_pricing_engine.sql + migrations/020 (see the comment
+    # above effectiveFromKey there for the full story), and this job still
+    # only proves it against mysql:8. MariaDB coverage now lives in its own
+    # workflow instead of a second leg of this job's `services:` container:
+    # .github/workflows/mariadb-import.yml starts MariaDB with a plain
+    # `docker run` step, which sidesteps the `services:` container health-check
+    # machinery that failed here, rather than trying again to fix that
+    # machinery. Before a production cutover, still validate the schema
+    # against the actual Dreamhost database — that workflow proves MariaDB
+    # 11.4 in general, not whatever exact point release Dreamhost runs.
     services:
       mysql:
         image: "mysql:8"
         env:
           MYSQL_ROOT_PASSWORD: "g2ml_ci_root_password"
-          MYSQL_DATABASE: "mwtools_Go2MyLink"
         ports:
           - "3306:3306"
         options: >-
@@ -260,8 +278,25 @@ jobs:
             mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
           done
 
-      - name: PHP integration tests (advisory)
-        continue-on-error: true
+      # 🔤 #196 — proves the fix above actually held, rather than trusting it
+      # silently: fails the build the moment the database's own collation is
+      # anything other than what the stored procedures depend on.
+      - name: Check database collation
+        env:
+          MYSQL_PWD: "g2ml_ci_root_password"
+        run: |
+          set -euo pipefail
+          collation=$(mysql --host="127.0.0.1" --port="3306" --user="root" \
+            --skip-column-names --batch \
+            --execute="SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'mwtools_Go2MyLink'")
+          echo "Database collation: ${collation}"
+          if [ "${collation}" != "utf8mb4_unicode_ci" ]
+          then
+            echo "Expected utf8mb4_unicode_ci, got '${collation}' — see #196."
+            exit 1
+          fi
+
+      - name: PHP integration tests
         env:
           G2ML_TEST_DB_HOST: "127.0.0.1"
           G2ML_TEST_DB_PORT: "3306"
@@ -270,3 +305,249 @@ jobs:
           G2ML_TEST_DB_PASS: "g2ml_ci_root_password"
         run: |
           php tests/run_integration.php
+
+  # ===========================================================================
+  # Backend on newer PHP versions — the same checks as "Backend" above, run on
+  # PHP 8.5 and 8.6 (the lowest PHP we support, 8.4, stays in "Backend").
+  #
+  # WHY NEW JOBS: "Backend (ubuntu-latest)" is a required check by name. If a
+  # PHP version were added to that job's matrix, GitHub would rename the check
+  # and the required one would never report. So the new versions live here.
+  #
+  # WHAT IS REQUIRED: the 8.5 entry has `advisory: false`, so it is a real
+  # gate. The owner adds its check name ("Backend (PHP 8.5)") to the "Protect
+  # main branch" ruleset in GitHub; that cannot be done from this file.
+  # The 8.6 entry has `advisory: true`: until 8.6 is promoted (see below), a
+  # failure there shows red but does not fail the run, and the check must not
+  # be made required.
+  #
+  # HOW 8.6 IS INSTALLED: the pinned setup-php (v2.37.2) still lists PHP 8.6
+  # as a nightly build, so it may not give us the 8.6.0 release. The 8.6 entry
+  # therefore has `in-image: true`: it skips setup-php, builds our own test
+  # image from tests/docker/Dockerfile (the official php:8.6-cli image, which
+  # is the 8.6.0 release, plus mbstring and mysqli), prints and checks its PHP
+  # version, and runs every PHP command inside that image through
+  # scripts/ci-php-run.sh. The 8.5 entry has `in-image: false` and keeps
+  # using setup-php. The steps that gate the run have no `if:` of their own:
+  # the switch between the machine's PHP and the image happens inside
+  # scripts/ci-php-run.sh, so those steps can never be skipped.
+  #
+  # PROMOTING 8.6: the 8.6 jobs must be green on two GitHub runs in a row
+  # (they have not run on GitHub yet). Then each step is one line:
+  #   1. In this job and in "Tests (Integration, PHP ...)" below, change
+  #      `advisory: true` to `advisory: false` on the 8.6 entry.
+  #   2. Add an 8.6 leg to sftp-deploy.yml, using the same in-image method
+  #      (its "checks" job installs PHP with setup-php, which cannot give 8.6.0).
+  #   3. Add "Backend (PHP 8.6)" as a required check in the "Protect main
+  #      branch" ruleset (owner action in GitHub).
+  #   4. Update the docs and the tests/unit/ci_workflow_test.php rules that
+  #      say the 8.6 entry is advisory.
+  #   5. Later, once PHPStan is upgraded to a release that accepts PHP 8.6,
+  #      raise `max` in phpstan.neon from 80599 to 80699.
+  # (The local runner .claude/programme/run-tests.sh and the setup wizard's
+  # tested-version text in web/_functions/php_support.php already count and
+  # name 8.6.)
+  # ===========================================================================
+  backend-newer-php:
+    name: Backend (PHP ${{ matrix.php-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php-version: '8.5'
+            advisory: false
+            in-image: false
+          - php-version: '8.6'
+            advisory: true
+            in-image: true
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.advisory }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup PHP
+        if: ${{ !matrix.in-image }}
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240  # v2.37.2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: mbstring, mysqli
+          tools: parallel-lint
+
+      - name: Build the PHP test image
+        if: ${{ matrix.in-image }}
+        env:
+          PHP_VERSION: ${{ matrix.php-version }}
+        run: |
+          set -eu
+          image="g2ml-php:ci-${PHP_VERSION}"
+          docker build -q -t "${image}" --build-arg "PHP_TAG=${PHP_VERSION}-cli" - < tests/docker/Dockerfile
+          docker run --rm "${image}" php -v
+          actual=$(docker run --rm "${image}" php -r 'echo PHP_VERSION;')
+          echo "Wanted PHP ${PHP_VERSION}.x, the image has PHP ${actual}"
+          case "${actual}" in
+            "${PHP_VERSION}".*[!0-9.]*)
+              echo "The image has a test (pre-release) build of PHP, not a release."
+              exit 1
+              ;;
+            "${PHP_VERSION}".*)
+              ;;
+            *)
+              echo "The image does not have PHP ${PHP_VERSION}."
+              exit 1
+              ;;
+          esac
+          echo "G2ML_CI_IMAGE=${image}" >> "${GITHUB_ENV}"
+
+      - name: PHP syntax lint
+        if: ${{ !matrix.in-image }}
+        run: |
+          parallel-lint --exclude vendor --exclude _libraries --exclude .git web/
+
+      - name: PHP strict lint
+        run: |
+          sh scripts/ci-php-run.sh sh scripts/php-lint.sh
+
+      # The memory limit is set here because the PHP image's own default is
+      # only 128M, too little for PHPStan. The PHP that setup-php installs
+      # (the 8.5 leg) is believed to have no limit, but that was not checked.
+      - name: PHPStan
+        continue-on-error: false
+        env:
+          PHPSTAN_VERSION: "2.2.4"
+          PHPSTAN_SHA256: "f1e81a1418faab14a057188646cf1220f066276fc640ce9ef1c9a4af3f0ed46b"
+        run: |
+          curl -sL "https://github.com/phpstan/phpstan/releases/download/${PHPSTAN_VERSION}/phpstan.phar" -o phpstan.phar
+          echo "${PHPSTAN_SHA256}  phpstan.phar" | sha256sum --check --strict
+          chmod +x phpstan.phar
+          sh scripts/ci-php-run.sh php -d memory_limit=2G phpstan.phar analyse --configuration=phpstan.neon --no-progress
+
+      - name: PHP unit tests
+        continue-on-error: false
+        run: |
+          sh scripts/ci-php-run.sh php tests/run.php
+
+  # ===========================================================================
+  # Tests (Integration) on newer PHP versions — the same database job as
+  # "Tests (Integration)" above, on PHP 8.5 and 8.6. See the note above
+  # "Backend (PHP ...)" for why these are separate jobs, which entry is
+  # advisory, how the 8.6 entry gets its PHP (our own image, not setup-php) and
+  # how to promote 8.6. As there, the mysql service container is deliberately
+  # NOT given the image's "create a database on startup" setting (#196): our
+  # own schema file must create the database.
+  #
+  # In the image, the tests reach the mysql service through the machine's own
+  # network (scripts/ci-php-run.sh uses `--network host`), so the address stays
+  # 127.0.0.1:3306, the port the service publishes. The schema import below
+  # still uses the mysql client on the machine itself.
+  # ===========================================================================
+  tests-integration-newer-php:
+    name: Tests (Integration, PHP ${{ matrix.php-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php-version: '8.5'
+            advisory: false
+            in-image: false
+          - php-version: '8.6'
+            advisory: true
+            in-image: true
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.advisory }}
+
+    services:
+      mysql:
+        image: "mysql:8"
+        env:
+          MYSQL_ROOT_PASSWORD: "g2ml_ci_root_password"
+        ports:
+          - "3306:3306"
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Setup PHP
+        if: ${{ !matrix.in-image }}
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240  # v2.37.2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: "mysqli"
+
+      - name: Build the PHP test image
+        if: ${{ matrix.in-image }}
+        env:
+          PHP_VERSION: ${{ matrix.php-version }}
+        run: |
+          set -eu
+          image="g2ml-php:ci-${PHP_VERSION}"
+          docker build -q -t "${image}" --build-arg "PHP_TAG=${PHP_VERSION}-cli" - < tests/docker/Dockerfile
+          docker run --rm "${image}" php -v
+          actual=$(docker run --rm "${image}" php -r 'echo PHP_VERSION;')
+          echo "Wanted PHP ${PHP_VERSION}.x, the image has PHP ${actual}"
+          case "${actual}" in
+            "${PHP_VERSION}".*[!0-9.]*)
+              echo "The image has a test (pre-release) build of PHP, not a release."
+              exit 1
+              ;;
+            "${PHP_VERSION}".*)
+              ;;
+            *)
+              echo "The image does not have PHP ${PHP_VERSION}."
+              exit 1
+              ;;
+          esac
+          echo "G2ML_CI_IMAGE=${image}" >> "${GITHUB_ENV}"
+
+      - name: Import schema + procedures + seeds (fresh-install order, see docs/INSTALL.md)
+        env:
+          MYSQL_PWD: "g2ml_ci_root_password"
+        run: |
+          set -euo pipefail
+          for sqlFile in $(find "web/_sql/schema" -maxdepth 1 -name "*.sql" | sort)
+          do
+            echo "Importing ${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+          done
+          for sqlFile in $(find "web/_sql/procedures" -maxdepth 1 -name "*.sql" | sort)
+          do
+            echo "Importing ${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+          done
+          for sqlFile in $(find "web/_sql/seeds" -maxdepth 1 -name "*.sql" | sort)
+          do
+            echo "Importing ${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+          done
+
+      - name: Check database collation
+        env:
+          MYSQL_PWD: "g2ml_ci_root_password"
+        run: |
+          set -euo pipefail
+          collation=$(mysql --host="127.0.0.1" --port="3306" --user="root" \
+            --skip-column-names --batch \
+            --execute="SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'mwtools_Go2MyLink'")
+          echo "Database collation: ${collation}"
+          if [ "${collation}" != "utf8mb4_unicode_ci" ]
+          then
+            echo "Expected utf8mb4_unicode_ci, got '${collation}' — see #196."
+            exit 1
+          fi
+
+      - name: PHP integration tests
+        env:
+          G2ML_TEST_DB_HOST: "127.0.0.1"
+          G2ML_TEST_DB_PORT: "3306"
+          G2ML_TEST_DB_NAME: "mwtools_Go2MyLink"
+          G2ML_TEST_DB_USER: "root"
+          G2ML_TEST_DB_PASS: "g2ml_ci_root_password"
+        run: |
+          sh scripts/ci-php-run.sh php tests/run_integration.php

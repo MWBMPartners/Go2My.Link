@@ -24,6 +24,14 @@
 # =============================================================================
 RewriteEngine On
 
+# Pass the Authorization header through to PHP, which did not receive it
+# without this rule (seen on a local copy running PHP as an Apache module;
+# CGI/FastCGI set-ups such as shared hosting also need it). API calls sending
+# "Authorization: Bearer <key>", the first method the API documentation
+# lists, were refused as having no key (#281).
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 # =============================================================================
 # HTTPS Enforcement
 # Redirect all HTTP traffic to HTTPS (301 Permanent)
@@ -33,10 +41,26 @@ RewriteCond %{HTTPS} off
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # =============================================================================
+# Test copies only: static files need the hidden pass (#357, D-087)
+# On alpha, beta and release-candidate, scripts/test-copy-pass.sh replaces the
+# marker line below with a rule that refuses any file served without PHP
+# (pictures, styles, scripts) unless the browser sends the copy's pass cookie,
+# which PHP gives only to someone allowed to use that copy. .well-known/ (the
+# security contact and certificate renewal) stays open. On the live copy the
+# marker stays a comment and does nothing. Keep it here, after the HTTPS
+# redirect and before every other rule, and keep it the only such line.
+# =============================================================================
+# G2ML-TEST-PASS-RULE
+
+# =============================================================================
 # Security Headers
 # https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers
 # =============================================================================
 <IfModule mod_headers.c>
+    # Do not tell visitors which PHP version the server runs (#319)
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
+
     # Prevent MIME-type sniffing
     Header set X-Content-Type-Options "nosniff"
 
@@ -53,8 +77,19 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
     Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self)"
 
     # Content Security Policy
+    # form-action names admin.go2my.link because a successful sign-in posts
+    # here and is redirected there, and browsers apply form-action to that
+    # redirect too (#278).
     # 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
-    Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net code.jquery.com cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; font-src 'self' cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+    # A page that shows the CAPTCHA box sends this same policy from PHP, plus the
+    # configured provider's addresses (web/_functions/captcha.php, #334). This
+    # line must then add nothing: a browser given two policies obeys both, so the
+    # box would stay blocked. "setifempty" alone is not enough where PHP runs as
+    # CGI or FastCGI (shared hosting), because Apache keeps PHP's headers in a
+    # second list that setifempty does not look at; the "expr=" part looks at the
+    # response itself. Keep this text the same as g2ml_captchaBasePolicy().
+    # 📖 Reference: https://httpd.apache.org/docs/2.4/mod/mod_headers.html#header
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com; font-src 'self' cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://admin.go2my.link" "expr=-z %{resp:Content-Security-Policy}"
 
     # HSTS — enforce HTTPS for 1 year
     # 📖 Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
@@ -74,6 +109,28 @@ RewriteRule ^_uploads(/|$) - [F,L]
 RewriteRule ^_backups(/|$) - [F,L]
 RewriteRule ^_sql(/|$) - [F,L]
 RewriteRule ^_schemas(/|$) - [F,L]
+
+# =============================================================================
+# Block Direct Requests to Page Files — /pages/ (#285)
+# The files under pages/ are page fragments: pieces of a page that the front
+# controller (index.php) puts between the header and the footer. They are
+# included by PHP, they are not web addresses. Opened on their own, the About
+# page came out unstyled, and the sign-in page stopped with a blank 500 error
+# and a PHP fatal error in the log.
+#
+# So a request for /pages/ or anything under it is answered with 404. The
+# "ErrorDocument 404" line further down sends that answer to the front
+# controller, which shows the normal branded 404 page, as for any other unknown
+# address. The front controller's own use of these files is a PHP include, not
+# a request over the web, so this rule does not affect it.
+# The answer is given here, rather than by rewriting to the front controller,
+# because a rewrite of a folder address that has no trailing slash (/pages/about)
+# first made Apache redirect to the same address with a slash added and the
+# route name in the query string.
+# This rule has to stay above the "Clean URLs" rule below, or a request such as
+# /pages/home would be rewritten to the file pages/home.php first.
+# =============================================================================
+RewriteRule ^pages(/|$) - [R=404,L]
 
 # =============================================================================
 # Block Access to Sensitive Files
@@ -135,8 +192,13 @@ RewriteRule ^api/v1/(.+)$ api/v1/index.php?_apiroute=$1 [QSA,L]
 # Info Page — /info/SHORTCODE route
 # Maps /info/abc123 to the router with route=info and code=abc123.
 # Must come before the catch-all route below.
+# A custom short code may contain '-' and '_' as well as letters and digits
+# (G2ML_CUSTOM_CODE_PATTERN in shorturl_create.php), so this pattern must
+# accept the same characters — it used to only match [a-zA-Z0-9], so a code
+# such as 'spring-sale' fell through to the catch-all rule below and 404'd
+# instead of reaching the info page (#204).
 # =============================================================================
-RewriteRule ^info/([a-zA-Z0-9]+)$ index.php?route=info&code=$1 [QSA,L]
+RewriteRule ^info/([A-Za-z0-9_-]{1,50})$ index.php?route=info&code=$1 [QSA,L]
 
 # =============================================================================
 # URL Routing — Route to index.php
@@ -167,6 +229,7 @@ ErrorDocument 500 /index.php?route=errors/500
 <IfModule mod_php.c>
     # Display errors off in production
     php_flag display_errors Off
+    php_flag display_startup_errors Off
     php_flag log_errors On
 
     # Session security

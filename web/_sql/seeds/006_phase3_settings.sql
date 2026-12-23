@@ -83,7 +83,7 @@ INSERT INTO `tblSettings` (
     `settingDataType`, `isSensitive`, `isEditable`
 ) VALUES
 ('redirect.fallback_delay', 'System', NULL,
- '5', '5', 'Countdown seconds on error/expired pages before redirecting to fallback',
+ '30', '30', 'Seconds counted down on the destination safety check page before it moves on, unless the visitor stops it. The pages for links that do not open have no countdown',
  'integer', 0, 1)
 ON DUPLICATE KEY UPDATE
     `settingDescription` = VALUES(`settingDescription`);

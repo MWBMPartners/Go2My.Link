@@ -5,10 +5,10 @@ Purpose: Press & Media usage guidelines
 Version: 1.0
 Generated: 2026-02-23T20:59:08.587021Z
 -->
-# Go2My.link Press Kit 🔗
+# Go2My.Link Press Kit 🔗
 
 ## Brand description
-Go2My.link is a premium URL shortening platform focused on branding, analytics and performance.
+Go2My.Link is a premium URL shortening platform focused on branding, analytics and performance.
 
 ## Logo usage
 Use ONLY files from:

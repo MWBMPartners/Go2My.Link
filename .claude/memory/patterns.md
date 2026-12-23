@@ -54,7 +54,8 @@ explanation of a careful piece of work wastes the care.
   - Always use `if () { }`, `foreach () { }`, etc. with curly braces on ALL control structures — braces are never optional, regardless of brace *placement* (see the note below)
   - In HTML-template contexts: `<?php if ($x) { ?>...<?php } ?>` or `<?php if ($x) { echo 'val'; } ?>`
   - For array values that would need a ternary: extract to a variable with if/else before the array
-  - `??` (null coalescing) is acceptable when both sides are simple values; if one side has a function call, use if/else
+  - Null coalescing (`??`, `??=`) and `match`: banned since 2026-11-29 (D-053). Use `if/else` (with `isset()` where needed) or `switch` with `break` in every `case`. Older code was converted under #336 (finished 2026-12-16), and a check that allows no problems now enforces the ban
+  - Comments: a header block on every file, a block comment on every function, and a comment on every line that does something (`.llm-rules/standards/B01-comments.md`; same decision). Old lines not otherwise changed need one comment per group of lines instead (D-156); the house-style check counts groups with none
 - **Brace *placement* (as opposed to whether braces exist at all) is not itself part of the
   no-shorthand ban.** What is enforced everywhere, without exception, is the list above — no
   alternative syntax, no ternary/Elvis, no braceless ifs. Where the opening brace goes is a
@@ -102,7 +103,7 @@ explanation of a careful piece of work wastes the care.
 
 - Run thorough syntax, lint, and static analysis checks on all modified code
 - Fix ALL issues including: errors, warnings, recommendations, and notifications
-- PHP: `parallel-lint`, PHPStan (advisory), PHP_CodeSniffer (advisory)
+- PHP: `parallel-lint`, PHPStan, and a house-style check that allows no problems at all (`scripts/ci-house-style.php`, #341; its allowed list is empty since #336 finished)
 - JavaScript: syntax validation, no undef vars
 - CSS: valid properties, proper nesting
 - Markdown: MD lint (headings spacing, list spacing, etc.)
@@ -134,7 +135,13 @@ explanation of a careful piece of work wastes the care.
 
 ## 🐘 PHP Standards
 
-- PHP 8.5+ with 8.4 backward compat via `version_compare()`
+- PHP 8.4 or newer; tested on 8.4, 8.5 and 8.6 (8.4 is the minimum). Rules for supporting several versions (#308; the longer version is in DEV_NOTES.md):
+  - Detect a feature with `function_exists` / `class_exists` / `method_exists` / `defined` first; use `PHP_VERSION_ID` only when a behaviour cannot be detected. The support advice helper is `web/_functions/php_support.php`.
+  - Syntax newer than 8.4 is allowed only through the version-gated-file method (a second file loaded only on a PHP that can parse it, with lint, parallel-lint and PHPStan exclusions and a contract test), and only when something real is gained. The method is documented, not built.
+  - An attribute is harmless on an older PHP only when its class does not exist there: `#[\NoDiscard]` is safe; `#[\Override]` on a class constant is a fatal compile error on 8.4 and 8.5.
+  - Never use the `(void)` cast or the pipe operator `|>` (the pipe operator is banned shorthand).
+  - A new function named like a possible future built-in must be guarded or named differently (ours all start with `g2ml_`).
+  - The strict lint (`scripts/php-lint.sh`) and the test runner fail on any deprecation notice, on every supported version.
 - Use PHP predefined constants: `DIRECTORY_SEPARATOR`, `PHP_EOL`, etc.
 - Detailed inline comments with links to official docs
 - Proper indentation — consistent and readable throughout all code
@@ -155,9 +162,51 @@ explanation of a careful piece of work wastes the care.
 
 - MySQLi ONLY (no PDO)
 - Prepared statements for ALL SQL queries
-- InnoDB engine, utf8mb4_unicode_ci collation
+- InnoDB engine, utf8mb4_unicode_ci collation — **required on the database
+  itself, not just on each table** (a stored procedure's own variables take
+  their collation from the database's default, not from the column they are
+  compared against, so a different utf8mb4 collation can break short-link
+  creation for a procedure created from files older than #196). Every new
+  `CREATE TABLE` still states
+  `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+  explicitly. Full explanation, the check query, and the fix for an existing
+  database: [DEV_NOTES.md](../../DEV_NOTES.md) → "Database collation
+  (required)".
 - Sensitive values: AES-256-GCM encrypted with SALT
 - Settings stored in database (not config files), except DB connection creds
+
+### 🧾 Rules for SQL written from now on (#383, D-129; the owner's backtick rule)
+
+These bind **new and changed** SQL: schema, procedure, seed and migration files, and SQL held as strings in PHP.
+Old SQL is not rewritten wholesale.
+
+- **Backtick every identifier** in hand-written SQL, table and column names alike: `` `tblUsers` ``, `` `userUID` ``.
+  A database reserves some words, ignores capitals when matching them, and the reserved set grows between versions and
+  differs between MySQL and MariaDB. A bare name that is a reserved word does not parse, and no linter sees it because
+  the SQL is a string (this happened in another of the owner's projects: a column called `fullText` is the reserved word
+  `FULLTEXT`, and saving a transcript failed after an outside provider had been called and charged). Backticks need no version or engine check. **Do not** add quoting by
+  rewriting SQL at run time, and **do not** build a reserved-word list from a hosting company's pages: ask the
+  database (`SELECT WORD FROM INFORMATION_SCHEMA.KEYWORDS WHERE RESERVED = 1` works on MySQL; MariaDB has the table but
+  no reserved flag, so it cannot answer). *Not yet checked by a test:* no check for bare names was found in `tests/`
+  or `scripts/` on 2026-12-15.
+- **A migration only adds** (a table, a column, an index, a row). Old code must keep working with the new schema, and new
+  code must cope when a step has not run yet. Anything that changes or removes existing data is a deliberate,
+  separate step marked as such in `web/_sql/steps.json`.
+- **Every statement can run twice without harm** (`CREATE TABLE IF NOT EXISTS`, add a column only while it is missing,
+  `INSERT … ON DUPLICATE KEY UPDATE` only in a seed that is meant to be re-run, and only where its `steps.json`
+  entry allows it by name).
+- **A file is frozen once it has been applied anywhere.** The setup wizard keeps a fingerprint of each applied file and
+  reports one that changed afterwards; it never runs it again. A fix comes as a **new** file with the next number.
+- **Every new `.sql` file is listed once in `web/_sql/steps.json`** with its kind, when it runs, whether it is safe to
+  run twice, whether it only adds (so a test copy may run it), and a read-only "has it run?" check. A unit test fails if
+  a file is missing or listed twice, and a scan fails if a file marked as only adding contains a statement that changes or
+  removes existing rows (`UPDATE`, `DELETE`, `REPLACE`, or an `ON DUPLICATE KEY UPDATE` that changes values), and for
+  every other file the changing statements found must be exactly the ones its entry allows by name
+  (`tests/unit/steps_manifest_test.php`).
+- **Changes to large tables say `ALGORITHM` and `LOCK`** so a long change cannot stop the site unseen.
+  *(From the plan; no test checks it.)*
+- Every migration gets an undo file in `web/_sql/migrations_undo/`. Undo files stay off the server (#340); the wizard
+  never rolls a database back.
 
 ## 🎨 Frontend Standards
 
@@ -168,29 +217,51 @@ explanation of a careful piece of work wastes the care.
 - AJAX with graceful no-JS fallback
 - Emojis OK in code comments
 
-## 🌓 Dark/Light Mode Pattern
+## 🌓 Display Modes Pattern (light, dark, contrast, colour-blind, movement)
+
+Four separate display settings (#354, decisions D-077 to D-082), stored together as one short value
+such as `dark.more.cvd.reduce`: colour scheme (auto, light, dark), contrast (auto, more), colours
+(standard, cvd = colour-blind friendly) and movement (auto, reduce). "auto" means follow the device.
+There is **no theme button** any more: the choice is made on the **Display settings** page
+(`/display` on the main site and on the dashboard), which works without JavaScript. The form is
+shared: `web/_includes/display_form.php`. The reading and saving rules are in
+`web/_functions/display.php`.
+
+### Where the choice is read from (first found wins)
+
+1. The signed-in person's account (`tblUsers.displayPrefs`).
+2. The `g2ml_theme` cookie, only when optional cookies are allowed (D-077).
+3. The necessary session, which ends when the browser closes.
+4. Nothing: the device decides.
+
+### PHP
+
+- `header.php` prints the choice on `<html>` with `g2ml_displayHtmlAttributes()`: `data-bs-theme`,
+  `data-g2ml-theme-pref`, `data-g2ml-contrast`, `data-g2ml-palette`, `data-g2ml-motion`.
+- For "auto" the server prints light; a small inline script switches to dark before first paint
+  when the device asks, and a `<noscript>` style sheet does it without scripts.
+- The two API pages read the same choice without starting the application:
+  `web/_includes/api_docs_display.php` (Redoc colours in `api/docs/redoc-theme.css`, Swagger in
+  `api/docs/swagger/swagger-ui-theme.css`).
+- g2my.link and lnks.page follow the device only, store nothing (D-079), and take their colours
+  from `web/_functions/device_display.php`. A person's LinksPage keeps its owner's colours (D-080).
 
 ### CSS
 
-- Use CSS custom properties (`--g2ml-*`) for all brand colours
-- Define light values in `:root` / `[data-bs-theme="light"]`
-- Define dark overrides in `[data-bs-theme="dark"]`
-- **Never hardcode hex colours in CSS** — always use `var(--g2ml-*)`
-- Bootstrap utility classes (`text-muted`, `bg-primary`, etc.) auto-adapt via `data-bs-theme`
-
-### PHP (FOUC Prevention)
-
-- Read `g2ml_theme` cookie in `header.php`
-- Set `data-bs-theme` attribute on `<html>` server-side
-- For 'auto' preference, default to 'light' server-side (JS corrects instantly)
+- Use CSS custom properties (`--g2ml-*`) for all brand colours.
+- Light values in `:root`; dark in `[data-bs-theme="dark"]` and in `@media (prefers-color-scheme: dark)`
+  for "auto"; high contrast in `[data-g2ml-contrast="more"]` and `@media (prefers-contrast: more)`;
+  colour-blind colours in `[data-g2ml-palette="cvd"]`; movement in `[data-g2ml-motion="reduce"]` and
+  `@media (prefers-reduced-motion: reduce)`; Windows high contrast in `@media (forced-colors: active)`.
+- **Never hardcode hex colours in rules** — always use `var(--g2ml-*)`.
+- Contrast: text 4.5 to 1 and edges 3 to 1; with more contrast, 7 to 1 and 4.5 to 1. The unit
+  tests work the colours out from the CSS (`tests/unit/display_colours_test.php`,
+  `device_display_test.php`, `redoc_theme_test.php`).
 
 ### JavaScript (theme.js)
 
-- localStorage key: `g2ml-theme` (values: auto, light, dark)
-- Cookie name: `g2ml_theme` (values: auto, light, dark)
-- Three-state cycle: auto → light → dark → auto
-- Listen for `prefers-color-scheme` changes when in 'auto' mode
-- Announce theme changes via ARIA live region (`#global-status`)
+- `web/Go2My.Link/public_html/js/theme.js` stores nothing. It only follows the device while the
+  colour scheme is "auto", and deletes the `g2ml-theme` item older releases left in local storage.
 
 ### Component Overrides
 
@@ -198,7 +269,7 @@ explanation of a careful piece of work wastes the care.
 - Footer: Always `data-bs-theme="dark"` (brand identity)
 - Main content area: Follows page theme
 
-## ♿ Accessibility (WCAG 2.1 AA — Cross-Cutting)
+## ♿ Accessibility (WCAG 2.2 AA — Cross-Cutting; D-054, #337)
 
 - Built-in from Phase 2 onwards, NOT retrofitted
 - Semantic HTML5 elements (`<nav>`, `<main>`, `<aside>`, `<header>`, `<footer>`)
@@ -224,7 +295,9 @@ explanation of a careful piece of work wastes the care.
 ## 📁 Directory Naming
 
 - Private dirs: underscore prefix (`_auth_keys`, `_includes`, `_functions`, `_libraries`)
-- Web roots: `public_html`, `public_html_dev_alpha`, `public_html_dev_beta`, `public_html_landing`, `public_html_redir`
+- Web roots: `public_html`, `public_html_landing`, `public_html_redir`. There are no
+  per-channel web roots: the live, alpha, beta and release-candidate copies are separate
+  complete copies of `web/` on the server (#158, D-019; see `docs/DEPLOYMENT.md`)
 - ⚠️ **Deliberate exception:** each component's per-component credential directory is
   `<Component>/.auth/` (dot-prefixed, not underscore) — renamed from `_auth_keys/` in 2026-07
   (#160) specifically so it sorts/reads as a hidden dotfile-style directory distinct from the

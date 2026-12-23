@@ -15,9 +15,25 @@
 --     features — then copy every tier's current column values into
 --     tblTierFeatures via idempotent INSERT…SELECTs. Legacy NULL (=unlimited)
 --     becomes isUnlimited=1. Booleans copy verbatim. After this file runs, the
---     new model REPRODUCES the legacy model exactly; nothing reads it yet
---     (billing.pricing_engine_enabled is still '0' — seeded by
---     019_pricing_settings.sql).
+--     new model REPRODUCES the legacy model exactly. The legacy has*/max*
+--     features do not read it yet: billing.pricing_engine_enabled is still
+--     '0' (off), seeded by 019_pricing_settings.sql.
+--
+--     ⚠️ THE REGISTRY ITSELF IS LIVE (LP-01, #216). This paragraph used to
+--     say "nothing reads it yet". Since LP-01, entitlements.php's
+--     g2ml_featureAllowed() and g2ml_featureLimit() read tblFeatures,
+--     tblTierFeatures and tblOrgFeatureOverrides on every install, with the
+--     switch off or on, to gate new features that have no has*/max* column
+--     (the LinksPage extras, registered by
+--     023_linkspage_feature_registry.sql). Those two functions will answer
+--     for ANY active registry name, including the rows this file writes. As
+--     of LP-01 no code asks them about this file's rows (the legacy features
+--     are still checked through g2ml_canUseFeature() / g2ml_checkLimit()),
+--     so in practice these rows only matter once the switch is on. That
+--     changes the moment a caller is added, so do not assume they are
+--     unused. The three linkspage.* rows this file registers
+--     (all_templates, custom_domain, agegate) get their plan rows from seed
+--     023.
 --
 --   STEP 2 (operator, later): flip billing.pricing_engine_enabled to '1'.
 --     entitlements.php now resolves through web/_functions/pricing.php (merge
@@ -217,4 +233,46 @@ INSERT INTO `tblTierFeatures` (`tierID`, `featureUID`, `valueBoolean`)
 SELECT t.`tierID`, f.`featureUID`, t.`hasCustomHTML`
 FROM   `tblSubscriptionTiers` t
 JOIN   `tblFeatures` f ON f.`legacyColumn` = 'hasCustomHTML'
+ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;
+
+-- -----------------------------------------------------------------------------
+-- 4. The statistics window per plan (#259, owner decisions D-025 and #243
+--    decision 38): Free 30 days, Basic 90, Premium 365, Enterprise unlimited.
+--    A plan with no row gets the registry default, 30. Live from the moment it
+--    is loaded, with the pricing engine off or on. A value an operator has
+--    changed is never overwritten. An existing database gets the same rows from
+--    web/_sql/migrations/049_statistics_window_plan_rows.sql.
+-- -----------------------------------------------------------------------------
+INSERT INTO `tblTierFeatures` (`tierID`, `featureUID`, `valueInt`, `isUnlimited`)
+SELECT `t`.`tierID`, `f`.`featureUID`,
+       CASE `t`.`tierID`
+           WHEN 'free'       THEN 30
+           WHEN 'basic'      THEN 90
+           WHEN 'premium'    THEN 365
+           ELSE NULL
+       END,
+       CASE `t`.`tierID`
+           WHEN 'enterprise' THEN 1
+           ELSE 0
+       END
+FROM   `tblSubscriptionTiers` AS `t`
+INNER JOIN `tblFeatures` AS `f` ON `f`.`featureSlug` = 'analytics.retention_days'
+WHERE  `t`.`tierID` IN ('free', 'basic', 'premium', 'enterprise')
+ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;
+
+-- -----------------------------------------------------------------------------
+-- 5. Country figures per plan (#259, owner decision D-046): not on Free; on
+--    Basic, Premium and Enterprise. A plan with no row gets the registry
+--    default, which is off. The paid plans' values are placeholders (#243
+--    decision 28). Same rows in migration 049.
+-- -----------------------------------------------------------------------------
+INSERT INTO `tblTierFeatures` (`tierID`, `featureUID`, `valueBoolean`)
+SELECT `t`.`tierID`, `f`.`featureUID`,
+       CASE `t`.`tierID`
+           WHEN 'free' THEN 0
+           ELSE 1
+       END
+FROM   `tblSubscriptionTiers` AS `t`
+INNER JOIN `tblFeatures` AS `f` ON `f`.`featureSlug` = 'analytics.geo_country'
+WHERE  `t`.`tierID` IN ('free', 'basic', 'premium', 'enterprise')
 ON DUPLICATE KEY UPDATE `tierFeatureUID` = `tblTierFeatures`.`tierFeatureUID`;
