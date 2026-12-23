@@ -184,3 +184,6 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-161](D-161-sessions-in-the-database-later-and-369-scope.md) | 2026-12-16 | Sessions move into the database later; #369 keeps the home page session and leaves the other two sites | In force; narrows D-159 |
 | [D-162](D-162-the-test-console-is-rebuilt-with-a-fixed-dompurify.md) | 2026-12-23 | The test console is built by us with a fixed DOMPurify, until an official release has one | In force; narrows D-151 |
 | [D-163](D-163-our-own-apps-connect-through-their-servers-first.md) | 2026-12-23 | Our own apps connect through their own servers first, CueRCode first, all treated the same | In force |
+| [D-164](D-164-keep-todays-api-request-limits.md) | 2026-12-23 | The API request limits stay as they are | In force |
+| [D-165](D-165-apps-may-erase-links-with-their-own-permission.md) | 2026-12-23 | Apps may erase links, with a permission of its own | In force |
+| [D-166](D-166-check-link-destinations-with-google-web-risk.md) | 2026-12-23 | Link destinations are checked with Google Web Risk | In force |
