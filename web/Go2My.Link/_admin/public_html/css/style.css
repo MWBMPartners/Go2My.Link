@@ -96,28 +96,28 @@
 /* ========================================================================== */
 /* 🌞 SECTION 1: CSS Custom Properties — Light Theme (Default)                */
 /* ========================================================================== */
-/*                                                                            */
+
 /* CSS custom properties (aka "CSS variables") define the brand colour palette */
 /* for the light theme. These are referenced throughout the file via var().    */
 /* The dark theme block below overrides these same property names with higher- */
 /* contrast equivalents suitable for dark backgrounds.                         */
-/*                                                                            */
+
 /* The :root selector sets defaults for the entire document. The               */
 /* [data-bs-theme="light"] selector ensures these values apply when Bootstrap  */
 /* explicitly sets light mode via its data attribute.                          */
-/*                                                                            */
+
 /* 🆕 accent-color (CSS Level 4, Baseline 2022)                               */
 /*    Brands native HTML form controls (checkboxes, radio buttons, range       */
 /*    sliders, progress bars) with the primary brand colour. Browsers that     */
 /*    don't support it simply show default OS styling — no visual breakage.    */
 /*    📖 https://developer.mozilla.org/en-US/docs/Web/CSS/accent-color        */
 /*    📖 https://caniuse.com/mdn-css_properties_accent-color                  */
-/*                                                                            */
+
 /* 🆕 color-mix() (CSS Color Level 5, Baseline 2023)                          */
 /*    Computes hover/active colour variants from the base brand colour         */
 /*    instead of hardcoding separate hex values. This means changing the base  */
 /*    colour automatically updates all derived variants.                       */
-/*                                                                            */
+
 /*    FALLBACK: a hardcoded value written before a color-mix() line does not  */
 /*    act as a fallback here. A custom property (--g2ml-...) keeps whatever    */
 /*    its later line says without checking it, and a normal property whose    */
@@ -129,7 +129,7 @@
 /*    hover, focus and press); every browser since 2023 supports it.           */
 /*    📖 https://developer.mozilla.org/en-US/docs/Web/CSS/color_value/color-mix */
 /*    📖 https://caniuse.com/mdn-css_types_color_color-mix                    */
-/*                                                                            */
+
 /* 📖 CSS Custom Properties:                                                  */
 /*    https://developer.mozilla.org/en-US/docs/Web/CSS/Using_CSS_custom_properties */
 /* ========================================================================== */
@@ -149,10 +149,8 @@
     /* Hover: 80% brand + 20% black = slightly darker for depth on hover.     */
     /* Active: 70% brand + 30% black = even darker for pressed/active state.  */
 
-    --g2ml-brand-primary-hover:   #0D47A1;                                                      /* Not used: the next line wins     */
     --g2ml-brand-primary-hover:   color-mix(in srgb, var(--g2ml-brand-primary) 80%, black);     /* Modern: computed from primary     */
 
-    --g2ml-brand-primary-active:  #0A3A8A;                                                      /* Not used: the next line wins     */
     --g2ml-brand-primary-active:  color-mix(in srgb, var(--g2ml-brand-primary) 70%, black);     /* Modern: computed from primary     */
 
     /* ----- Accessibility Colours ------------------------------------------ */
@@ -198,25 +196,25 @@
 /* ========================================================================== */
 /* 🌙 SECTION 2: CSS Custom Properties — Dark Theme Overrides                 */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Lighter, higher-contrast equivalents for dark backgrounds (#212529).       */
 /* Bootstrap's dark mode sets --bs-body-bg to #212529. Our brand colours      */
 /* must meet WCAG 2.1 AA contrast minimums (4.5:1 for normal text, 3:1 for   */
 /* large text) against this background.                                       */
-/*                                                                            */
+
 /* Contrast ratios measured against #212529 (Bootstrap dark bg):              */
 /*   #42A5F5 (primary)  = 5.83:1 ✅ (AA normal + large)                      */
 /*   #66BB6A (success)  = 6.52:1 ✅ (AA normal + large)                      */
 /*   #FF6B6B (danger)   = 5.56:1 ✅ (AA normal + large)                      */
-/*                                                                            */
+
 /* Because #42A5F5 is a LIGHT blue, white text on it is only 2.65:1 and       */
 /* fails. Dark mode therefore puts dark navy text on filled brand buttons     */
 /* (--g2ml-on-brand, 6.70:1 on #42A5F5) instead of white text.                */
-/*                                                                            */
+
 /* 🆕 color-mix() hover variants: In dark mode, hover goes LIGHTER (mixed    */
 /*    with white instead of black) because the base colours are already       */
 /*    lightened. This maintains the "hover = more prominent" visual cue.      */
-/*                                                                            */
+
 /* 📖 Contrast Checker: https://webaim.org/resources/contrastchecker/        */
 /* 📖 Bootstrap Dark Mode: https://getbootstrap.com/docs/5.3/customize/color-modes/#dark-mode */
 /* ========================================================================== */
@@ -231,10 +229,8 @@
 
     /* ----- Derived Interaction Colours (lighter on hover for dark mode) ---- */
 
-    --g2ml-brand-primary-hover:   #64B5F6;                                                      /* Not used: the next line wins     */
     --g2ml-brand-primary-hover:   color-mix(in srgb, var(--g2ml-brand-primary) 75%, white);     /* Modern: 75% primary + 25% white   */
 
-    --g2ml-brand-primary-active:  #90CAF9;                                                      /* Not used: the next line wins     */
     --g2ml-brand-primary-active:  color-mix(in srgb, var(--g2ml-brand-primary) 60%, white);     /* Modern: 60% primary + 40% white   */
 
     /* ----- Accessibility Colours ------------------------------------------ */
@@ -262,20 +258,20 @@
 /* ========================================================================== */
 /* ♿ SECTION 3: Skip to Content Link                                         */
 /* ========================================================================== */
-/*                                                                            */
+
 /* An accessibility bypass mechanism for keyboard and screen reader users.     */
 /* The link is visually hidden off-screen until it receives keyboard focus,    */
 /* then appears fixed at the top-left corner of the viewport.                 */
-/*                                                                            */
+
 /* This satisfies WCAG 2.1 Success Criterion 2.4.1 (Bypass Blocks) — users   */
 /* can skip repetitive navigation and jump directly to the main content.      */
-/*                                                                            */
+
 /* The link element is in header.php: <a class="skip-to-content" href="#main-content"> */
 /* The target is in the <main> element: <main id="main-content">              */
-/*                                                                            */
+
 /* z-index: 100000 ensures visibility above all other UI layers including     */
 /* Bootstrap modals (1055), tooltips (1080), and the cookie banner (1040).    */
-/*                                                                            */
+
 /* 📖 WCAG 2.4.1 Bypass Blocks: https://www.w3.org/TR/WCAG21/#bypass-blocks */
 /* 📖 Skip Navigation Links:    https://webaim.org/techniques/skipnav/       */
 /* ========================================================================== */
@@ -302,19 +298,19 @@
 /* ========================================================================== */
 /* 🎨 SECTION 4: Brand Colour Overrides                                      */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Overrides Bootstrap's default blue (#0d6efd) with Go2My.Link brand blues.  */
 /* These target Bootstrap utility classes and component classes to ensure the  */
 /* brand palette is used consistently throughout the site.                     */
-/*                                                                            */
+
 /* !important is required on .bg-primary and .text-primary because Bootstrap  */
 /* utility classes use !important themselves (see Bootstrap source:            */
 /* _utilities.scss). Our overrides must match that specificity to take effect. */
-/*                                                                            */
+
 /* Note: @layer could eliminate the need for !important here, but Bootstrap   */
 /* is loaded via <link> with CDN+SRI and cannot be wrapped in a layer         */
 /* without restructuring the loading mechanism (see file header notes).       */
-/*                                                                            */
+
 /* 📖 Bootstrap Utilities: https://getbootstrap.com/docs/5.3/utilities/api/  */
 /* 📖 CSS Specificity:     https://developer.mozilla.org/en-US/docs/Web/CSS/Specificity */
 /* ========================================================================== */
@@ -333,7 +329,7 @@ html .bg-primary {
 
 @supports (background-color: color-mix(in srgb, red 50%, transparent)) {
     html .bg-primary {
-        background-color: color-mix(in srgb, var(--g2ml-brand-primary) calc(var(--bs-bg-opacity, 1) * 100%), transparent) !important;
+        background-color: color-mix(in srgb, var(--g2ml-brand-primary) calc(100% * var(--bs-bg-opacity, 1)), transparent) !important; /* "100%" comes first: the W3C CSS checker only reads it that way round. */
     }
 }
 
@@ -348,11 +344,11 @@ html .bg-primary {
 /* disabled) uses them. Bootstrap's focus rule copies the hover colours, so    */
 /* setting only the normal and hover colours directly would leave a keyboard-  */
 /* focused button in Bootstrap's own blue.                                     */
-/*                                                                             */
+
 /* The two-class selector (.btn.btn-primary) is deliberate: the right-to-left  */
 /* Bootstrap file is loaded after this one and would otherwise win with the    */
 /* same single-class selector.                                                 */
-/*                                                                             */
+
 /* Measured contrast of the button text on its fill:                           */
 /*   light mode: white on #1565C0 5.75, on hover 7.87, on pressed 9.27         */
 /*   dark mode:  navy on #42A5F5 6.70, on hover about 8.6, on pressed 10.0     */
@@ -472,19 +468,19 @@ html .bg-primary {
 /* ========================================================================== */
 /* 📐 SECTION 5: Body & Layout                                               */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Flexbox-based sticky footer layout. The body is a flex column spanning     */
 /* the full viewport height. The <main> element grows to fill available       */
 /* space (flex: 1), pushing the footer to the bottom even on short pages.     */
-/*                                                                            */
+
 /* This pattern is used instead of position: fixed on the footer because      */
 /* fixed footers obscure content and cause accessibility issues with          */
 /* screen magnifiers.                                                         */
-/*                                                                            */
+
 /* min-height: 100vh uses viewport units to ensure the body always fills      */
 /* the screen. On mobile browsers with dynamic toolbars, 100vh may slightly   */
 /* exceed the visible area — this is acceptable for a sticky footer layout.   */
-/*                                                                            */
+
 /* 📖 Sticky Footer: https://developer.mozilla.org/en-US/docs/Web/CSS/Layout_cookbook/Sticky_footers */
 /* 📖 Flexbox:       https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_flexible_box_layout */
 /* ========================================================================== */
@@ -492,6 +488,7 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    padding-bottom: var(--g2ml-cookie-banner-height, 0px); /* Room for the cookie banner (see its section below). */
 }
 
 /* Main content area — flex: 1 makes it grow to fill remaining vertical space */
@@ -500,27 +497,55 @@ main {
 }
 
 
+/* Text boxes, lists and tick boxes need an edge that can be seen (1.4.11). */
+html .form-control,
+html .form-select,
+html .form-check-input {
+    border-color: var(--g2ml-control-border); /* An edge of at least 3 to 1. */
+}
+
+/* Lists use the browser's own arrow. Bootstrap draws one as a background     */
+/* picture, and the accessibility checker cannot work out the contrast of     */
+/* words on a picture. "inline-end" is the side where the line of text ends,  */
+/* so the spacing is also right on right-to-left pages.                       */
+html .form-select {
+    appearance: auto; /* The browser's own arrow. */
+    background-image: none; /* Not Bootstrap's picture. */
+    padding-inline-end: 0.75rem; /* No space kept for the picture. */
+    min-height: calc(1.5em + 0.75rem + (var(--bs-border-width) * 2)); /* As tall as a text box. */
+}
+
+/* Small and large lists match the text boxes of the same size. */
+html .form-select-sm {
+    min-height: calc(1.5em + 0.5rem + (var(--bs-border-width) * 2)); /* As a small text box. */
+}
+
+html .form-select-lg {
+    min-height: calc(1.5em + 1rem + (var(--bs-border-width) * 2)); /* As a large text box. */
+}
+
+
 /* ========================================================================== */
 /* ♿ SECTION 6: Focus Indicators (WCAG 2.1 AA)                               */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Global focus-visible outline for keyboard navigation. The :focus-visible   */
 /* pseudo-class only triggers on keyboard focus (Tab key), NOT on mouse       */
 /* clicks, avoiding the common complaint of outlines appearing on click.      */
-/*                                                                            */
+
 /* 3px solid outline with 2px offset provides a clearly visible focus ring    */
 /* that meets WCAG 2.1 Success Criterion 2.4.7 (Focus Visible) and the       */
 /* enhanced 2.4.11 (Focus Not Obscured - Minimum) in WCAG 2.2.               */
-/*                                                                            */
+
 /* The colour uses --g2ml-focus-color which automatically adapts between      */
 /* light (#1976D2) and dark (#64B5F6) themes for optimal contrast.            */
-/*                                                                            */
+
 /* Measured contrast of the ring against the page behind it:                  */
 /*   light mode: 4.60:1 on white, 4.37:1 on #f8f9fa, 3.88:1 on #e9ecef        */
 /*   dark mode:  6.97:1 on #212529, 6.01:1 on #2b3035                         */
 /*   navbar:     white ring on the deep blue bar, 5.75:1                      */
 /* (the rule is 3:1 for the ring against what surrounds it).                  */
-/*                                                                            */
+
 /* 📖 :focus-visible:  https://developer.mozilla.org/en-US/docs/Web/CSS/:focus-visible */
 /* 📖 WCAG 2.4.7:      https://www.w3.org/TR/WCAG21/#focus-visible           */
 /* 📖 WCAG 2.4.11:     https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum */
@@ -536,7 +561,7 @@ main {
 /* rule above, so it did not reach them.                                       */
 /* Each one gets the same 3px ring again, and the glow is removed so the two   */
 /* do not stack up.                                                            */
-/*                                                                             */
+
 /* The "html" in front of each selector raises its weight just enough to beat  */
 /* Bootstrap's own selectors, including the right-to-left Bootstrap file that  */
 /* is loaded after this one.                                                   */
@@ -595,18 +620,18 @@ html[data-g2ml-motion="reduce"] *::after {
 /* ========================================================================== */
 /* 🔗 SECTION 8: URL Shortening Form                                         */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Styles for the homepage URL shortening form (pages/home.php) and its       */
 /* AJAX result display. The form uses Bootstrap's .btn-lg for the submit      */
 /* button, but we increase horizontal padding for a more prominent CTA.       */
-/*                                                                            */
+
 /* The result alert uses a coloured left border as a visual indicator —        */
 /* green for success (shortened URL ready). The :has() enhancement below      */
 /* (Section 13) extends this to also show red for errors.                     */
-/*                                                                            */
+
 /* The copy button uses white-space: nowrap to prevent the "Copy" text from   */
 /* wrapping on narrow viewports where it sits beside the shortened URL.       */
-/*                                                                            */
+
 /* 📖 Form Component: /pages/home.php                                        */
 /* 📖 AJAX Handler:   /js/app.js                                             */
 /* ========================================================================== */
@@ -630,17 +655,17 @@ html[data-g2ml-motion="reduce"] *::after {
 /* ========================================================================== */
 /* 📄 SECTION 9: Static Page Layouts                                          */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Shared styles for the static content pages: about, features, pricing,      */
 /* legal, contact, etc. These provide consistent spacing and component        */
 /* styling across informational pages.                                        */
-/*                                                                            */
+
 /* .page-header — top padding for page titles (below the navbar).             */
 /* .feature-icon — icon badges used on the features page (inline-flex for     */
 /*   centred icon within a fixed-size rounded square).                        */
 /* .legal-placeholder — dashed-border box for legal content awaiting review   */
 /*   (uses Bootstrap's --bs-border-color for automatic theme adaptation).     */
-/*                                                                            */
+
 /* 📖 Feature Page: /pages/features/index.php                                */
 /* 📖 Legal Pages:  /pages/legal/{terms,privacy,cookies,...}/index.php        */
 /* ========================================================================== */
@@ -673,31 +698,31 @@ html[data-g2ml-motion="reduce"] *::after {
 /* ========================================================================== */
 /* ♿ SECTION 10: Navigation Bar — Constant Deep Blue, Readable Controls       */
 /* ========================================================================== */
-/*                                                                            */
+
 /* The navbar is always dark-themed (data-bs-theme="dark" on the element, a    */
 /* brand-identity choice). That attribute also switches the brand variables    */
 /* to their dark-mode values, so the bar used to be the LIGHT blue #42A5F5 in  */
 /* both modes, and white text on it measured only 2.4 to 2.65:1 (WCAG 1.4.3    */
 /* needs 4.5:1).                                                               */
-/*                                                                            */
+
 /* Fix: the bar has its own constant colour, --g2ml-nav-bg (deep blue          */
 /* #1565C0), the same in light and dark mode. Everything on the bar is set     */
 /* from the three --g2ml-nav-* variables so it can be checked in one place.    */
-/*                                                                            */
+
 /* Measured on #1565C0 (text needs 4.5:1, icons and outlines need 3:1):        */
 /*   white text and icons, active link, hover, focus ring ........ 5.75:1     */
 /*   inactive links, toggler outline (white at 90%) ............... 4.98:1     */
 /*   Sign Up outline button (Bootstrap light, #f8f9fa) ............ 5.45:1     */
 /*   open menu (dark #212529): menu text 11.85:1, user name 11.85:1,           */
 /*   current-item white on #1565C0 5.75:1                                      */
-/*                                                                            */
+
 /* The selector starts with "nav" so it outweighs Bootstrap's own              */
 /* .navbar[data-bs-theme=dark] rule, including the right-to-left Bootstrap     */
 /* file that is loaded after this one.                                         */
-/*                                                                            */
+
 /* !important is kept on the link colours below because a toggle button may be    */
 /* both .btn-link and .nav-link and the two compete for its colour.            */
-/*                                                                            */
+
 /* 📖 WCAG 1.4.3 Contrast: https://www.w3.org/TR/WCAG21/#contrast-minimum   */
 /* 📖 WCAG 1.4.11 Non-text Contrast: https://www.w3.org/TR/WCAG21/#non-text-contrast */
 /* ========================================================================== */
@@ -761,19 +786,27 @@ nav.navbar .dropdown-item.active .text-body-secondary {
 }
 
 
+/* Footer links are at least 24 pixels high, so they are easy to hit (2.5.8). */
+footer ul a {
+    display: inline-block; /* So that a height applies. */
+    min-height: 1.5rem; /* 24 pixels. */
+    line-height: 1.5rem; /* The words sit in the middle. */
+}
+
+
 /* ========================================================================== */
 /* ♿ SECTION 11: Footer Link Distinguishability (WCAG 1.4.1)                 */
 /* ========================================================================== */
-/*                                                                            */
+
 /* WCAG 1.4.1 (Use of Color) requires that links are distinguishable from     */
 /* surrounding text by more than just colour — typically via underline.        */
 /* The footer uses Bootstrap's .text-white-50 which makes links blend with    */
 /* body text. On hover/focus, we add underline + lighter colour to clearly    */
 /* indicate interactivity.                                                    */
-/*                                                                            */
+
 /* Uses Bootstrap's --bs-light token (#f8f9fa) for the hover colour, which   */
 /* provides high contrast on the dark footer background.                      */
-/*                                                                            */
+
 /* 📖 WCAG 1.4.1 Use of Color: https://www.w3.org/TR/WCAG21/#use-of-color   */
 /* ========================================================================== */
 footer a:hover,
@@ -786,11 +819,11 @@ footer a:focus {
 /* ========================================================================== */
 /* 📬 SECTION 12: Contact Form                                                */
 /* ========================================================================== */
-/*                                                                            */
+
 /* Width constraint for the contact form card. Limits the form to 640px max   */
 /* width for optimal line length readability (~60-70 characters per line).    */
 /* The card is centred via Bootstrap's .mx-auto utility in the HTML.          */
-/*                                                                            */
+
 /* 📖 Contact Page: /pages/contact/index.php                                 */
 /* ========================================================================== */
 .contact-card {
@@ -801,20 +834,20 @@ footer a:focus {
 /* ========================================================================== */
 /* 🆕 SECTION 13: Progressive Enhancements — :has() Selector                  */
 /* ========================================================================== */
-/*                                                                            */
+
 /* The :has() relational pseudo-class selects a parent element based on       */
 /* whether it contains a matching descendant. It enables "parent selectors"   */
 /* — a long-requested CSS capability that was previously impossible without   */
 /* JavaScript.                                                                */
-/*                                                                            */
+
 /* These rules are wrapped in @supports selector(:has(*)) so that browsers    */
 /* without :has() support skip this entire block. The existing styles above   */
 /* continue to work unchanged — these are purely additive enhancements.       */
-/*                                                                            */
+
 /* BROWSER SUPPORT (Baseline 2023):                                           */
 /*   Chrome 105+ | Firefox 121+ | Safari 15.4+ | Edge 105+                   */
 /*   Approximately 96%+ of global users (as of 2026).                        */
-/*                                                                            */
+
 /* 📖 :has() Selector: https://developer.mozilla.org/en-US/docs/Web/CSS/:has */
 /* 📖 Can I Use:       https://caniuse.com/css-has                           */
 /* 📖 @supports:       https://developer.mozilla.org/en-US/docs/Web/CSS/@supports */
@@ -829,10 +862,10 @@ footer a:focus {
     /* label turns the brand danger colour. This provides an additional      */
     /* visual cue beyond Bootstrap's default red border on the input itself, */
     /* helping users quickly identify which field needs attention.           */
-    /*                                                                      */
+
     /* The > combinator ensures only direct-child labels are affected, not   */
     /* labels nested deeper inside the form group.                          */
-    /*                                                                      */
+
     /* Without :has() support: labels remain their default colour and the   */
     /* red input border (Bootstrap default) still communicates the error.   */
     /* --------------------------------------------------------------------- */
@@ -848,7 +881,7 @@ footer a:focus {
     /* after form submission. The base style (Section 8) sets a green        */
     /* border. With :has(), we can differentiate success (green) from error  */
     /* (red) based on which Bootstrap alert class is present.               */
-    /*                                                                      */
+
     /* Without :has() support: all alerts show the green border (Section 8  */
     /* default). The alert's own background colour still indicates status.  */
     /* --------------------------------------------------------------------- */
@@ -867,10 +900,10 @@ footer a:focus {
     /* (:focus-visible), the entire row gets a subtle background highlight.  */
     /* This helps keyboard users maintain spatial orientation in data tables */
     /* (e.g., the links table in the admin dashboard).                      */
-    /*                                                                      */
+
     /* Uses Bootstrap's --bs-table-hover-bg which is already theme-aware    */
     /* (light grey in light mode, subtle grey in dark mode).                */
-    /*                                                                      */
+
     /* Without :has() support: only the focused element itself shows the    */
     /* focus ring (Section 6). The row highlight is a bonus enhancement.    */
     /* --------------------------------------------------------------------- */
@@ -882,11 +915,11 @@ footer a:focus {
 /* ========================================================================== */
 /* 🍪 SECTION 14: Cookie Consent Banner (size on small screens)                */
 /* ========================================================================== */
-/*                                                                            */
+
 /* The banner (web/_includes/cookie_banner.php) is fixed to the bottom of the   */
 /* screen. On a phone it used to cover 26% to 34% of the height (measured by    */
 /* the audit). This section makes it smaller and keeps the page reachable.     */
-/*                                                                            */
+
 /* Height in Chromium with the standard English text (a wide system font, so   */
 /* a phone's own font may need a little less):                                 */
 /*   375 px wide: 179 px before, 140 px now.                                   */
@@ -894,7 +927,7 @@ footer a:focus {
 /*   768 px wide: 137 px before, 98 px now.                                    */
 /*  1280 px wide:  98 px before, 100 px now, because the title now sits on its  */
 /*                own line above the message.                                  */
-/*                                                                            */
+
 /* 1. Never taller than 40% of the window; longer text scrolls inside it.       */
 /* 2. Below the large breakpoint the side padding is tighter, so the three      */
 /*    buttons have more room, and the bold title and cookie icon are hidden     */
@@ -905,7 +938,7 @@ footer a:focus {
 /*    bottom, and keyboard focus scrolls to just above the banner instead of   */
 /*    underneath it (WCAG 2.4.11 Focus Not Obscured). With no JavaScript, or   */
 /*    once the banner is dismissed, the variable is unset and both are 0.      */
-/*                                                                            */
+
 /* 📖 scroll-padding: https://developer.mozilla.org/en-US/docs/Web/CSS/scroll-padding-bottom */
 /* ========================================================================== */
 #g2ml-cookie-banner {
@@ -938,10 +971,6 @@ html {
     scroll-padding-bottom: var(--g2ml-cookie-banner-height, 0px);
 }
 
-body {
-    padding-bottom: var(--g2ml-cookie-banner-height, 0px);
-}
-
 
 /* ========================================================================== */
 /* ♿ REDUCED MOTION (WCAG 2.3.3 Animation from Interactions; supports 2.2.2)  */
@@ -952,11 +981,11 @@ body {
 /* spinner (js/app.js swaps it in during URL-shortening submission), any      */
 /* Bootstrap fade/collapse transitions, and any CSS animations, while leaving */
 /* layout and functionality unchanged.                                        */
-/*                                                                            */
+
 /* Durations are collapsed to a near-zero 0.01ms rather than 0 so that any    */
 /* code still listening for animationend / transitionend events continues to  */
 /* receive them (setting 0 can suppress those events in some browsers).       */
-/*                                                                            */
+
 /* 📖 prefers-reduced-motion:                                                 */
 /*    https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion */
 /* ========================================================================== */
@@ -1240,6 +1269,27 @@ html[data-g2ml-palette="cvd"] [data-bs-theme="dark"] {
     --bs-form-valid-border-color: var(--g2ml-success-ink); /* Edge of a good field. */
     --bs-form-invalid-color: var(--g2ml-danger-ink); /* Text under a bad field. */
     --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* Edge of a bad field. */
+}
+
+
+/* Edges of bad fields and ticked boxes (1.4.11). */
+html .form-control.is-invalid,
+html .form-select.is-invalid,
+html .form-check-input.is-invalid {
+    border-color: var(--bs-form-invalid-border-color); /* A bad field keeps its error edge. */
+}
+
+/* A list marked as wrong: Bootstrap also keeps space for an error picture,   */
+/* with a longer selector, so this one has to be as long. Right-to-left pages */
+/* load both of Bootstrap's files, so each side keeps space there.            */
+html .form-select.is-invalid:not([multiple]):not([size]) {
+    padding-inline: 0.75rem; /* No space kept for the picture, on either side. */
+}
+
+html .form-check-input:checked,
+html .form-check-input[type="checkbox"]:indeterminate {
+    background-color: var(--g2ml-check-fill); /* A fill the white tick shows on. */
+    border-color: var(--g2ml-control-border); /* The same visible edge. */
 }
 
 
@@ -2056,25 +2106,6 @@ html .alert code {
     color: inherit; /* The message text colour. */
 }
 
-/* Text boxes, lists and tick boxes need an edge that can be seen (1.4.11). */
-html .form-control,
-html .form-select,
-html .form-check-input {
-    border-color: var(--g2ml-control-border); /* An edge of at least 3 to 1. */
-}
-
-html .form-control.is-invalid,
-html .form-select.is-invalid,
-html .form-check-input.is-invalid {
-    border-color: var(--bs-form-invalid-border-color); /* A bad field keeps its error edge. */
-}
-
-html .form-check-input:checked,
-html .form-check-input[type="checkbox"]:indeterminate {
-    background-color: var(--g2ml-check-fill); /* A fill the white tick shows on. */
-    border-color: var(--g2ml-control-border); /* The same visible edge. */
-}
-
 html[data-bs-theme] .form-switch .form-check-input:not(:checked):not(:focus) {
     --bs-form-switch-bg: var(--g2ml-switch-knob); /* A knob that can be seen. */
 }
@@ -2094,13 +2125,6 @@ html .list-group {
    read (#337, 1.4.3). The faded switch still shows that it cannot be used. */
 html .form-check-input:disabled ~ .form-check-label:has(.badge) {
     opacity: 1; /* Not faded. */
-}
-
-/* Footer links are at least 24 pixels high, so they are easy to hit (2.5.8). */
-footer ul a {
-    display: inline-block; /* So that a height applies. */
-    min-height: 1.5rem; /* 24 pixels. */
-    line-height: 1.5rem; /* The words sit in the middle. */
 }
 
 /* Colour-blind friendly: links are underlined, so colour is not the only sign. */

@@ -40,6 +40,13 @@ if ($argc !== 4) // The script name and three words.
 $root = (string) getcwd(); // The repository being measured.
 $files = glob($argv[1] . DIRECTORY_SEPARATOR . '*.json'); // One file per recorded process.
 
+$parts = glob($argv[1] . DIRECTORY_SEPARATOR . '*.part'); // Files a stopped process did not finish.
+
+if ($parts !== false) // The folder could be listed.
+{
+    echo 'Unfinished .part files found (not read): ' . count($parts) . PHP_EOL; // So that lost data is visible.
+}
+
 if ($files === false || count($files) === 0) // Nothing was recorded.
 {
     echo 'No coverage data was found, so nothing can be said.' . PHP_EOL; // Never a quiet pass.

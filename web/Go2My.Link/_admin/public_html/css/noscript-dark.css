@@ -15,7 +15,8 @@
  * this site's own stylesheets, because a stylesheet cannot set that attribute.
  * The first part copies Bootstrap. The part between the ">>>" and "<<<" marks
  * copies this site's own dark rules, high contrast and colour-blind friendly
- * ones included. When one of those rules changes, change its copy here
+ * ones included. Where two site rules end up with the same selector here,
+ * they are written as one rule. When one of those rules changes, change its copy here
  * (tests/unit/display_test.php compares every one).
  */
 
@@ -123,11 +124,7 @@
     html[data-g2ml-theme-pref="auto"] {
         --g2ml-brand-primary: #42A5F5; /* As in style.css. */
         --g2ml-brand-accent: #64B5F6; /* As in style.css. */
-        --g2ml-brand-success: #66BB6A; /* As in style.css. */
-        --g2ml-brand-danger: #FF6B6B; /* As in style.css. */
-        --g2ml-brand-primary-hover: #64B5F6; /* As in style.css. */
         --g2ml-brand-primary-hover: color-mix(in srgb, var(--g2ml-brand-primary) 75%, white); /* As in style.css. */
-        --g2ml-brand-primary-active: #90CAF9; /* As in style.css. */
         --g2ml-brand-primary-active: color-mix(in srgb, var(--g2ml-brand-primary) 60%, white); /* As in style.css. */
         --g2ml-focus-color: #64B5F6; /* As in style.css. */
         --g2ml-skip-bg: #1565C0; /* As in style.css. */
@@ -136,35 +133,6 @@
         --g2ml-ink-primary: #64B5F6; /* As in style.css. */
         --g2ml-ink-secondary: #ADB5BD; /* As in style.css. */
         accent-color: var(--g2ml-brand-primary); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-danger {
-        --bs-btn-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-hover-bg: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-hover-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-active-bg: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-active-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-disabled-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-disabled-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-success {
-        --bs-btn-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-hover-bg: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-hover-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-active-bg: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-active-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-disabled-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-disabled-border-color: var(--g2ml-brand-success); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] {
         --bs-body-color: #dee2e6; /* As in style.css. */
         --bs-body-color-rgb: 222, 226, 230; /* As in style.css. */
         --bs-body-bg: #212529; /* As in style.css. */
@@ -242,6 +210,51 @@
         --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
         --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
         --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --g2ml-chart-surface: #1a1a19; /* As in analytics.css. */
+        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-ink-secondary: #c3c2b7; /* As in analytics.css. */
+        --g2ml-chart-ink-muted: #898781; /* As in analytics.css. */
+        --g2ml-chart-gridline: #2c2c2a; /* As in analytics.css. */
+        --g2ml-chart-baseline: #383835; /* As in analytics.css. */
+        --g2ml-chart-slice-edge: #1a1a19; /* As in analytics.css. */
+        --g2ml-chart-series-1: #3987e5; /* As in analytics.css. */
+        --g2ml-chart-series-2: #199e70; /* As in analytics.css. */
+        --g2ml-chart-series-3: #c98500; /* As in analytics.css. */
+        --g2ml-chart-series-4: #008300; /* As in analytics.css. */
+        --g2ml-chart-series-5: #9085e9; /* As in analytics.css. */
+        --g2ml-chart-series-6: #e66767; /* As in analytics.css. */
+        --g2ml-chart-series-7: #d55181; /* As in analytics.css. */
+        --g2ml-chart-series-8: #d95926; /* As in analytics.css. */
+        --g2ml-chart-status-good: #0ca30c; /* As in analytics.css. */
+        --g2ml-chart-status-warning: #fab219; /* As in analytics.css. */
+        --g2ml-chart-status-serious: #ec835a; /* As in analytics.css. */
+        --g2ml-chart-status-critical: #d03b3b; /* As in analytics.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-danger {
+        --bs-btn-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-success {
+        --bs-btn-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-success); /* As in style.css. */
     }
 
     html[data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
@@ -287,6 +300,21 @@
         --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
         --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
         --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --g2ml-chart-surface: #1a1a19; /* As in analytics.css. */
+        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-ink-secondary: #e0e0dc; /* As in analytics.css. */
+        --g2ml-chart-ink-muted: #a8a69f; /* As in analytics.css. */
+        --g2ml-chart-gridline: #2c2c2a; /* As in analytics.css. */
+        --g2ml-chart-baseline: #383835; /* As in analytics.css. */
+        --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-series-1: #56b4e9; /* As in analytics.css. */
+        --g2ml-chart-series-2: #e69f00; /* As in analytics.css. */
+        --g2ml-chart-series-3: #009e73; /* As in analytics.css. */
+        --g2ml-chart-series-4: #d55e00; /* As in analytics.css. */
+        --g2ml-chart-series-5: #0072b2; /* As in analytics.css. */
+        --g2ml-chart-series-6: #cc79a7; /* As in analytics.css. */
+        --g2ml-chart-series-7: #f0e442; /* As in analytics.css. */
+        --g2ml-chart-series-8: #ffffff; /* As in analytics.css. */
     }
 
     html[data-g2ml-contrast="more"][data-g2ml-theme-pref="auto"] {
@@ -379,6 +407,21 @@
         --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
         --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
         --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+        --g2ml-chart-surface: #000000; /* As in analytics.css. */
+        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-ink-muted: #f0f0f0; /* As in analytics.css. */
+        --g2ml-chart-gridline: #8c8c8c; /* As in analytics.css. */
+        --g2ml-chart-baseline: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
+        --g2ml-chart-series-1: #9ecbff; /* As in analytics.css. */
+        --g2ml-chart-series-2: #5fe0ac; /* As in analytics.css. */
+        --g2ml-chart-series-3: #ffc04d; /* As in analytics.css. */
+        --g2ml-chart-series-4: #8ce99a; /* As in analytics.css. */
+        --g2ml-chart-series-5: #c3b8ff; /* As in analytics.css. */
+        --g2ml-chart-series-6: #ffb3b3; /* As in analytics.css. */
+        --g2ml-chart-series-7: #ffadd6; /* As in analytics.css. */
+        --g2ml-chart-series-8: #ffb380; /* As in analytics.css. */
     }
 
     html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
@@ -424,67 +467,6 @@
         --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
         --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
         --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] {
-        --g2ml-chart-surface: #1a1a19; /* As in analytics.css. */
-        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-ink-secondary: #c3c2b7; /* As in analytics.css. */
-        --g2ml-chart-ink-muted: #898781; /* As in analytics.css. */
-        --g2ml-chart-gridline: #2c2c2a; /* As in analytics.css. */
-        --g2ml-chart-baseline: #383835; /* As in analytics.css. */
-        --g2ml-chart-slice-edge: #1a1a19; /* As in analytics.css. */
-        --g2ml-chart-series-1: #3987e5; /* As in analytics.css. */
-        --g2ml-chart-series-2: #199e70; /* As in analytics.css. */
-        --g2ml-chart-series-3: #c98500; /* As in analytics.css. */
-        --g2ml-chart-series-4: #008300; /* As in analytics.css. */
-        --g2ml-chart-series-5: #9085e9; /* As in analytics.css. */
-        --g2ml-chart-series-6: #e66767; /* As in analytics.css. */
-        --g2ml-chart-series-7: #d55181; /* As in analytics.css. */
-        --g2ml-chart-series-8: #d95926; /* As in analytics.css. */
-        --g2ml-chart-status-good: #0ca30c; /* As in analytics.css. */
-        --g2ml-chart-status-warning: #fab219; /* As in analytics.css. */
-        --g2ml-chart-status-serious: #ec835a; /* As in analytics.css. */
-        --g2ml-chart-status-critical: #d03b3b; /* As in analytics.css. */
-    }
-
-    html[data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
-        --g2ml-chart-surface: #1a1a19; /* As in analytics.css. */
-        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-ink-secondary: #e0e0dc; /* As in analytics.css. */
-        --g2ml-chart-ink-muted: #a8a69f; /* As in analytics.css. */
-        --g2ml-chart-gridline: #2c2c2a; /* As in analytics.css. */
-        --g2ml-chart-baseline: #383835; /* As in analytics.css. */
-        --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-series-1: #56b4e9; /* As in analytics.css. */
-        --g2ml-chart-series-2: #e69f00; /* As in analytics.css. */
-        --g2ml-chart-series-3: #009e73; /* As in analytics.css. */
-        --g2ml-chart-series-4: #d55e00; /* As in analytics.css. */
-        --g2ml-chart-series-5: #0072b2; /* As in analytics.css. */
-        --g2ml-chart-series-6: #cc79a7; /* As in analytics.css. */
-        --g2ml-chart-series-7: #f0e442; /* As in analytics.css. */
-        --g2ml-chart-series-8: #ffffff; /* As in analytics.css. */
-    }
-
-    html[data-g2ml-contrast="more"][data-g2ml-theme-pref="auto"] {
-        --g2ml-chart-surface: #000000; /* As in analytics.css. */
-        --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-ink-muted: #f0f0f0; /* As in analytics.css. */
-        --g2ml-chart-gridline: #8c8c8c; /* As in analytics.css. */
-        --g2ml-chart-baseline: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
-        --g2ml-chart-series-1: #9ecbff; /* As in analytics.css. */
-        --g2ml-chart-series-2: #5fe0ac; /* As in analytics.css. */
-        --g2ml-chart-series-3: #ffc04d; /* As in analytics.css. */
-        --g2ml-chart-series-4: #8ce99a; /* As in analytics.css. */
-        --g2ml-chart-series-5: #c3b8ff; /* As in analytics.css. */
-        --g2ml-chart-series-6: #ffb3b3; /* As in analytics.css. */
-        --g2ml-chart-series-7: #ffadd6; /* As in analytics.css. */
-        --g2ml-chart-series-8: #ffb380; /* As in analytics.css. */
-    }
-
-    html[data-g2ml-contrast="more"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
         --g2ml-chart-surface: #000000; /* As in analytics.css. */
         --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
         --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */
@@ -593,6 +575,21 @@
             --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
             --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
             --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+            --g2ml-chart-surface: #000000; /* As in analytics.css. */
+            --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
+            --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */
+            --g2ml-chart-ink-muted: #f0f0f0; /* As in analytics.css. */
+            --g2ml-chart-gridline: #8c8c8c; /* As in analytics.css. */
+            --g2ml-chart-baseline: #ffffff; /* As in analytics.css. */
+            --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
+            --g2ml-chart-series-1: #9ecbff; /* As in analytics.css. */
+            --g2ml-chart-series-2: #5fe0ac; /* As in analytics.css. */
+            --g2ml-chart-series-3: #ffc04d; /* As in analytics.css. */
+            --g2ml-chart-series-4: #8ce99a; /* As in analytics.css. */
+            --g2ml-chart-series-5: #c3b8ff; /* As in analytics.css. */
+            --g2ml-chart-series-6: #ffb3b3; /* As in analytics.css. */
+            --g2ml-chart-series-7: #ffadd6; /* As in analytics.css. */
+            --g2ml-chart-series-8: #ffb380; /* As in analytics.css. */
         }
 
         html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
@@ -638,27 +635,6 @@
             --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
             --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
             --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
-        }
-
-        html[data-g2ml-contrast="auto"][data-g2ml-theme-pref="auto"] {
-            --g2ml-chart-surface: #000000; /* As in analytics.css. */
-            --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
-            --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */
-            --g2ml-chart-ink-muted: #f0f0f0; /* As in analytics.css. */
-            --g2ml-chart-gridline: #8c8c8c; /* As in analytics.css. */
-            --g2ml-chart-baseline: #ffffff; /* As in analytics.css. */
-            --g2ml-chart-slice-edge: #ffffff; /* As in analytics.css. */
-            --g2ml-chart-series-1: #9ecbff; /* As in analytics.css. */
-            --g2ml-chart-series-2: #5fe0ac; /* As in analytics.css. */
-            --g2ml-chart-series-3: #ffc04d; /* As in analytics.css. */
-            --g2ml-chart-series-4: #8ce99a; /* As in analytics.css. */
-            --g2ml-chart-series-5: #c3b8ff; /* As in analytics.css. */
-            --g2ml-chart-series-6: #ffb3b3; /* As in analytics.css. */
-            --g2ml-chart-series-7: #ffadd6; /* As in analytics.css. */
-            --g2ml-chart-series-8: #ffb380; /* As in analytics.css. */
-        }
-
-        html[data-g2ml-contrast="auto"][data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {
             --g2ml-chart-surface: #000000; /* As in analytics.css. */
             --g2ml-chart-ink-primary: #ffffff; /* As in analytics.css. */
             --g2ml-chart-ink-secondary: #ffffff; /* As in analytics.css. */

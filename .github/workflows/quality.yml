@@ -331,7 +331,7 @@ jobs:
       - name: Install the page checking tools
         env:
           VNU_JAR_VERSION: "26.12.12"
-          PA11Y_CI_VERSION: "3.1.0"
+          PA11Y_CI_VERSION: "4.0.1"
           LHCI_VERSION: "0.14.0"
           PUPPETEER_SKIP_DOWNLOAD: "true"
           PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"

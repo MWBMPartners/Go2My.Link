@@ -753,10 +753,10 @@ if ($chartPayloadJSON === false)
         <!-- ============================================================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-body">
+                <h2 class="h5">
+                    <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time'); } else { echo 'Clicks Over Time'; } // The chart heading, translated when possible. ?>
+                </h2>
                 <figure class="g2ml-chart-figure">
-                    <h2 class="h5">
-                        <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time'); } else { echo 'Clicks Over Time'; } // The chart heading, translated when possible. ?>
-                    </h2>
                     <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                         <?php if (function_exists('__')) { echo __('analytics.chart_clicks_over_time_desc'); } else { echo 'Line chart of click counts across the selected date range.'; } ?>
                     </figcaption>
@@ -810,10 +810,10 @@ if ($chartPayloadJSON === false)
         <!-- ============================================================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-body">
+                <h2 class="h5">
+                    <?php if (function_exists('__')) { echo __('analytics.chart_top_links'); } else { echo 'Top Links'; } ?>
+                </h2>
                 <figure class="g2ml-chart-figure">
-                    <h2 class="h5">
-                        <?php if (function_exists('__')) { echo __('analytics.chart_top_links'); } else { echo 'Top Links'; } ?>
-                    </h2>
                     <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                         <?php if (function_exists('__')) { echo __('analytics.chart_top_links_desc'); } else { echo 'Bar chart ranking your organisation\'s short links by click count in the selected date range.'; } ?>
                     </figcaption>
@@ -931,8 +931,8 @@ if ($chartPayloadJSON === false)
                 <div class="col-md-4">
                     <div class="card shadow-sm h-100">
                         <div class="card-body">
+                            <h2 class="h6"><?php echo g2ml_sanitiseOutput($widgetHeading); ?></h2>
                             <figure class="g2ml-chart-figure">
-                                <h2 class="h6"><?php echo g2ml_sanitiseOutput($widgetHeading); ?></h2>
                                 <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                                     <?php echo g2ml_sanitiseOutput($widgetDesc); ?>
                                 </figcaption>
@@ -1033,11 +1033,11 @@ if ($chartPayloadJSON === false)
         <!-- ============================================================== -->
         <div class="card shadow-sm mb-4">
             <div class="card-body">
+                <h2 class="h5">
+                    <i class="fas fa-qrcode" aria-hidden="true"></i>
+                    <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources'); } else { echo 'QR Scan Sources'; } // The heading, translated when possible. ?>
+                </h2>
                 <figure class="g2ml-chart-figure">
-                    <h2 class="h5">
-                        <i class="fas fa-qrcode" aria-hidden="true"></i>
-                        <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources'); } else { echo 'QR Scan Sources'; } // The heading, translated when possible. ?>
-                    </h2>
                     <figcaption class="g2ml-chart-figcaption text-body-secondary mb-2">
                         <?php if (function_exists('__')) { echo __('analytics.chart_scan_sources_desc'); } else { echo 'Bar chart of clicks attributed to CueRCode QR scans, grouped by source.'; } ?>
                     </figcaption>

@@ -97,6 +97,47 @@ if (!is_dir($g2mlOutput . '/html') && !mkdir($g2mlOutput . '/html', 0700, true))
 }
 
 $g2mlSite = g2mlDebugTest_site(); // Copy web/ and start the four servers.
+
+// An installed copy carries its channel in .g2ml-channel. An unmarked copy is
+// refused by pages that depend on it (staff/test-copy answers 403), so mark this
+// temporary copy as the live one, as an upload to the live site would.
+// A live copy also clears out old records on about 1 page visit in 500, so that
+// route is closed below for the run, and the setting is put back afterwards.
+if (file_put_contents($g2mlSite['web'] . '/.g2ml-channel', 'live') === false) // https://www.php.net/manual/en/function.file-put-contents.php
+{
+    echo 'Could not mark the temporary copy as live.' . PHP_EOL; // Say so.
+    exit(2); // Could not run.
+}
+
+// The same steps as tests/run_integration.php.
+$g2mlDivisorResult = mysqli_query($db, "SELECT `settingValue` FROM `tblSettings` WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'"); // The value now.
+
+if ($g2mlDivisorResult === false) // It could not be read, so the clean-up could not be switched off.
+{
+    echo 'Could not read the clean-up setting, so no pages were built.' . PHP_EOL; // Say so.
+    exit(2); // Could not run.
+}
+
+$g2mlDivisorRow = mysqli_fetch_assoc($g2mlDivisorResult); // The one row, if there is one.
+
+if (is_array($g2mlDivisorRow)) // Only a row that exists is changed and put back.
+{
+    // Runs at the end of the script, also after a fatal error: https://www.php.net/manual/en/function.register-shutdown-function.php
+    register_shutdown_function(static function () use ($db, $g2mlDivisorRow): void
+    {
+        $statement = mysqli_prepare($db, "UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'"); // The saved value goes back.
+        mysqli_stmt_bind_param($statement, 's', $g2mlDivisorRow['settingValue']); // As text.
+        mysqli_stmt_execute($statement); // Write it.
+        mysqli_stmt_close($statement); // Release the statement.
+    });
+
+    if (mysqli_query($db, "UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingID` = 'retention.probabilistic_divisor' AND `settingScope` = 'System'") !== true) // Close the route.
+    {
+        echo 'Could not switch the clean-up off, so no pages were built.' . PHP_EOL; // Say so.
+        exit(2); // Could not run.
+    }
+}
+
 $g2mlSessions = array( // The session cookie value for each kind of visitor.
     'public' => '',
     'user'   => g2mlDebugTest_signIn($db, 'User', 'User'),
@@ -199,8 +240,11 @@ if ($g2mlChrome !== false && $g2mlChrome !== '') // A browser was named.
     $g2mlLaunch['executablePath'] = $g2mlChrome; // Use it; nothing is downloaded.
 }
 
+// The scan's window is very tall (30000 pixels) so that every page ends above the
+// cookie banner, which is fixed to the bottom. With page content behind the
+// banner, the checker cannot work out the contrast of its words and reports it.
 file_put_contents($g2mlOutput . '/pa11y-ci.json', (string) json_encode(array( // The scan's settings.
-    'defaults' => array('standard' => 'WCAG2AA', 'runners' => array('axe'), 'timeout' => 60000, 'concurrency' => 1, 'chromeLaunchConfig' => $g2mlLaunch),
+    'defaults' => array('standard' => 'WCAG2AA', 'runners' => array('axe'), 'viewport' => array('width' => 1280, 'height' => 30000), 'timeout' => 60000, 'concurrency' => 1, 'chromeLaunchConfig' => $g2mlLaunch),
     'urls'     => $g2mlScan,
 ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 file_put_contents($g2mlOutput . '/public-urls.txt', implode("\n", $g2mlPublic) . "\n"); // One address per line.

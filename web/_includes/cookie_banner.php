@@ -180,8 +180,9 @@ if ($statusKey !== '')
                             <i class="fas fa-cookie-bite" aria-hidden="true"></i>
                             <strong id="cookie-banner-title" class="me-1"><?php if (function_exists('__')) { echo __('cookie.banner_title'); } else { echo 'We Use Cookies'; } ?></strong>
                         </span>
-                        <span id="cookie-banner-desc" class="text-body-secondary"><?php if (function_exists('__')) { echo __('cookie.banner_message'); } else { echo 'We use cookies to improve your experience. Essential cookies are required for the site to function. You can choose which optional cookies to allow.'; } ?></span>
-                        <a href="<?php echo g2ml_mainSiteURL('/legal/cookies'); ?>" class="text-decoration-underline"><?php if (function_exists('__')) { echo __('cookie.learn_more'); } else { echo 'Learn more'; } ?><span class="visually-hidden"> <?php if (function_exists('__')) { echo __('cookie.learn_more_suffix'); } else { echo 'about our cookie policy'; } ?></span></a>
+                        <?php // The message is a block of its own, with the link inside it: the accessibility checker cannot work out the contrast of a line of words that wraps across the page content behind the banner. ?>
+                        <span id="cookie-banner-desc" class="d-block text-body-secondary"><?php if (function_exists('__')) { echo __('cookie.banner_message'); } else { echo 'We use cookies to improve your experience. Essential cookies are required for the site to function. You can choose which optional cookies to allow.'; } ?>
+                            <a href="<?php echo g2ml_mainSiteURL('/legal/cookies'); ?>" class="text-decoration-underline"><?php if (function_exists('__')) { echo __('cookie.learn_more'); } else { echo 'Learn more'; } ?><span class="visually-hidden"> <?php if (function_exists('__')) { echo __('cookie.learn_more_suffix'); } else { echo 'about our cookie policy'; } ?></span></a></span>
                     </p>
                     <?php // How things stand now; the banner's description points at this sentence. ?>
                     <?php if ($statusKey !== '') { ?>
@@ -213,7 +214,7 @@ if ($statusKey !== '')
 </div>
 
 <?php // 🍪 Cookie Preferences Modal ?>
-<div class="modal fade" id="g2ml-cookie-modal" tabindex="-1"
+<div class="modal fade" id="g2ml-cookie-modal" tabindex="-1" role="dialog"
      aria-labelledby="cookie-modal-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">

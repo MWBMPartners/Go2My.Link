@@ -15,7 +15,8 @@
  * this site's own stylesheets, because a stylesheet cannot set that attribute.
  * The first part copies Bootstrap. The part between the ">>>" and "<<<" marks
  * copies this site's own dark rules, high contrast and colour-blind friendly
- * ones included. When one of those rules changes, change its copy here
+ * ones included. Where two site rules end up with the same selector here,
+ * they are written as one rule. When one of those rules changes, change its copy here
  * (tests/unit/display_test.php compares every one).
  */
 
@@ -123,11 +124,7 @@
     html[data-g2ml-theme-pref="auto"] {
         --g2ml-brand-primary: #42A5F5; /* As in style.css. */
         --g2ml-brand-accent: #64B5F6; /* As in style.css. */
-        --g2ml-brand-success: #66BB6A; /* As in style.css. */
-        --g2ml-brand-danger: #FF6B6B; /* As in style.css. */
-        --g2ml-brand-primary-hover: #64B5F6; /* As in style.css. */
         --g2ml-brand-primary-hover: color-mix(in srgb, var(--g2ml-brand-primary) 75%, white); /* As in style.css. */
-        --g2ml-brand-primary-active: #90CAF9; /* As in style.css. */
         --g2ml-brand-primary-active: color-mix(in srgb, var(--g2ml-brand-primary) 60%, white); /* As in style.css. */
         --g2ml-focus-color: #64B5F6; /* As in style.css. */
         --g2ml-skip-bg: #1565C0; /* As in style.css. */
@@ -136,35 +133,6 @@
         --g2ml-ink-primary: #64B5F6; /* As in style.css. */
         --g2ml-ink-secondary: #ADB5BD; /* As in style.css. */
         accent-color: var(--g2ml-brand-primary); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-danger {
-        --bs-btn-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-hover-bg: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-hover-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-active-bg: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-active-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-disabled-color: var(--g2ml-brand-danger); /* As in style.css. */
-        --bs-btn-disabled-border-color: var(--g2ml-brand-danger); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-success {
-        --bs-btn-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-hover-bg: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-hover-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
-        --bs-btn-active-bg: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-active-border-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-disabled-color: var(--g2ml-brand-success); /* As in style.css. */
-        --bs-btn-disabled-border-color: var(--g2ml-brand-success); /* As in style.css. */
-    }
-
-    html[data-g2ml-theme-pref="auto"] {
         --bs-body-color: #dee2e6; /* As in style.css. */
         --bs-body-color-rgb: 222, 226, 230; /* As in style.css. */
         --bs-body-bg: #212529; /* As in style.css. */
@@ -242,6 +210,32 @@
         --bs-form-valid-border-color: var(--g2ml-success-ink); /* As in style.css. */
         --bs-form-invalid-color: var(--g2ml-danger-ink); /* As in style.css. */
         --bs-form-invalid-border-color: var(--g2ml-danger-ink); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-danger {
+        --bs-btn-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-danger); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-danger); /* As in style.css. */
+    }
+
+    html[data-g2ml-theme-pref="auto"] .btn.btn-outline-success {
+        --bs-btn-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-hover-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-hover-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-color: var(--g2ml-on-brand); /* As in style.css. */
+        --bs-btn-active-bg: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-active-border-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-color: var(--g2ml-brand-success); /* As in style.css. */
+        --bs-btn-disabled-border-color: var(--g2ml-brand-success); /* As in style.css. */
     }
 
     html[data-g2ml-palette="cvd"][data-g2ml-theme-pref="auto"] {

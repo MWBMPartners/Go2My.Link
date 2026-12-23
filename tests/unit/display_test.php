@@ -139,6 +139,49 @@ test('display #354: the contrast and colour controls are offered, and their styl
     assert_contains('html[data-g2ml-motion="reduce"] *', $css); // Movement has its style.
 });
 
+/**
+ * Join rules that have the same media conditions and selectors, keeping the
+ * later value of each property. This matches a browser only when neither side
+ * uses "!important" (a browser would keep an earlier !important value), so the
+ * test fails if a folded declaration contains it.
+ *
+ * @param array $rules Rules as g2mlCssReader_rules() returns them.
+ *
+ * @return array One rule for each media and selector combination.
+ */
+function g2mlDisplayTest_foldRules(array $rules): array
+{
+    $folded = array(); // Keyed by media and selectors.
+
+    foreach ($rules as $rule) // In the order they appear.
+    {
+        $key = implode(' ', $rule['media']) . '|' . implode(',', $rule['selectors']); // Same place, same elements.
+
+        if (!isset($folded[$key])) // The first rule for this place.
+        {
+            $folded[$key] = $rule; // Keep it as it is.
+            continue;
+        }
+
+        foreach ($rule['declarations'] as $property => $value) // Add the later declarations.
+        {
+            $earlier = ''; // The value already held, if any.
+
+            if (isset($folded[$key]['declarations'][$property])) // This property was set before.
+            {
+                $earlier = $folded[$key]['declarations'][$property]; // Its value.
+            }
+
+            // Keeping the later value would be wrong where !important is involved.
+            assert_false(stripos($earlier . $value, '!important') !== false, 'A folded declaration uses !important: ' . $key . ' ' . $property);
+            unset($folded[$key]['declarations'][$property]); // So that the later one also takes the later position.
+            $folded[$key]['declarations'][$property] = $value; // The later value counts.
+        }
+    }
+
+    return array_values($folded); // A plain list again.
+}
+
 test('display #354: the no-script dark stylesheet repeats every one of the site\'s dark rules', function (): void // The copy must not drift.
 {
     foreach (array('web/Go2My.Link/public_html/css/', 'web/Go2My.Link/_admin/public_html/css/') as $folder) // Both sites.
@@ -206,7 +249,10 @@ test('display #354: the no-script dark stylesheet repeats every one of the site\
             }
         }
 
-        $held = g2mlCssReader_rules($parts[1]); // What the copy holds.
+        // Two site rules can turn into the same selector here. The copy writes
+        // that selector once, so both sides are folded together before comparing.
+        $wanted = g2mlDisplayTest_foldRules($wanted);
+        $held   = g2mlDisplayTest_foldRules(g2mlCssReader_rules($parts[1])); // What the copy holds.
         assert_true(count($wanted) > 5, $folder . ': too few dark rules found');
         assert_same(count($wanted), count($held), $folder . 'noscript-dark.css holds a different number of rules');
 

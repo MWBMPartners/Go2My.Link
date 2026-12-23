@@ -272,11 +272,15 @@ test('coverage report: passes at 80%, fails below it, and refuses to pass withou
         // With no data files the report must exit with code 2.
         assert_same(2, _g2mlCiStandardsRun($folder, $command)[0], 'No data');
 
+        // An unfinished file is counted, and not read.
+        file_put_contents($folder . '/data/half.part', '{"web/a.php":');
+
         // With 3 of 5 lines run, the report fails and names the missing lines.
         file_put_contents($folder . '/data/1.json', json_encode(array('web/a.php' => array(2 => 1, 3 => 1, 4 => 1, 5 => 0, 6 => 0))));
         $result = _g2mlCiStandardsRun($folder, $command);
         assert_same(1, $result[0], $result[1]);
         assert_contains('3 of 5 lines (60.0%)', $result[1]);
+        assert_contains('.part files found (not read): 1', $result[1]);
         assert_contains('web/a.php lines 5, 6', $result[1]);
 
         // A second process ran one of the missed lines.
@@ -356,6 +360,7 @@ test('page builder: every address it asks for has a page, and without a database
 // A process stopped while saving must not leave a file the report would read.
 test('coverage data is saved whole, under a .json name only when finished (#341)', function (): void
 {
+    // A private folder for this test, and one made-up recording.
     $folder = sys_get_temp_dir() . '/g2ml-coverage-' . bin2hex(random_bytes(8));
     mkdir($folder, 0700, true);
     $lines = array('web/a.php' => array(3 => 1));
@@ -365,10 +370,16 @@ test('coverage data is saved whole, under a .json name only when finished (#341)
     {
         assert_true(g2mlCoverage_save($folder, $lines), 'The data was not saved');
 
+        // One whole .json file, and no part file left behind.
         $saved = glob($folder . '/*.json');
         assert_same(1, count($saved));
         assert_same(0, count(glob($folder . '/*.part')));
         assert_same(json_encode($lines), file_get_contents($saved[0]));
+
+        // Data that cannot be turned into JSON (a name that is not UTF-8) is
+        // refused, and no file of either kind is written for it.
+        assert_false(g2mlCoverage_save($folder, array("web/\xFF.php" => array(1 => 1))), 'Bad data was accepted');
+        assert_same(1, count(glob($folder . '/*')));
     }
     finally
     {
@@ -378,6 +389,7 @@ test('coverage data is saved whole, under a .json name only when finished (#341)
             unlink($file);
         }
 
+        // Removed even when a check above has failed, so nothing is left behind.
         rmdir($folder);
     }
 });
