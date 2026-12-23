@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 Automated check that the API description matches the code (#429)
+
+- Tests now compare the routes, scopes and query parameters with the source, and check the replies of real calls
+  against `openapi.yaml`. They do not check most written explanations, or XML contents.
+
 ### 📖 The API description now matches the code (#436)
 
 - Only the descriptions changed (`openapi.yaml` and `docs/API.md`); the API itself replies as before.
