@@ -19,7 +19,12 @@ info:
     endpoint itself runs. Each step's failure short-circuits to a response
     (and is still logged to the audit trail regardless of outcome):
 
-    1. HTTPS enforcement (`403` if not secure, non-local environments only).
+    1. HTTPS. A plain HTTP request is answered by the web server with a `301`
+       redirect to the same address on HTTPS, before the API sees it. Call the
+       `https://` address: many programs that follow a `301` turn a `POST`
+       into a `GET`, and the key has by then travelled unencrypted. (Should a
+       plain request ever reach the service itself, it answers `403`
+       `https_required`; local development is exempt.)
     2. Route sanitisation (an unrecognised or malformed route is treated as
        `404`, never as a different error).
     3. The public API on/off switch (`503` when the API has been switched
@@ -41,10 +46,11 @@ info:
     9. Route + scope dispatch (`404` for an unknown method/path combination,
        `403` when the authenticated key lacks the endpoint's required
        scope).
-    10. JSON body decoding for `POST`/`PUT` requests (`400` on malformed
-       JSON; an empty body decodes to `{}` rather than failing outright —
-       the endpoint itself then rejects a missing *required* field with a
-       field-specific `422`).
+    10. JSON body decoding for `POST`/`PUT` requests (`400` `invalid_json` when
+       the body is not JSON, or is a single value such as a string, number,
+       `true` or `null` rather than an object or list; an empty body counts as
+       `{}` — the endpoint itself then rejects a missing *required* field with
+       a field-specific `422`).
     11. The endpoint runs. An expected, client-facing failure (`404`,
         `409`, `422`, etc.) comes back with a specific message and
         (optionally) the name of the offending field. Any other failure is
@@ -186,6 +192,15 @@ info:
       given it one, over a rolling 60-second window, counted for each key
       separately, regardless of any daily limit of its own.
 
+    The daily limits of the shipped plans (the Free plan has no API access, and
+    an operator can change the figures):
+
+    | Plan | Requests per rolling 24 hours |
+    | --- | --- |
+    | Basic | 5,000 |
+    | Premium | 50,000 |
+    | Enterprise | 75,000 |
+
     Calls refused with `429` use up neither allowance (they are still
     logged), so a program that waits and tries again gets back in. Calls
     answered `503` count towards the per-minute limit but not the daily
@@ -215,14 +230,26 @@ info:
 
     ### Response envelope
 
-    Every response — success or error, and regardless of endpoint — shares
-    one of exactly two shapes:
+    Every reply from the API, on every endpoint, has one of exactly two shapes:
 
     - **Success:** `{"status": "success", "data": ..., "meta": {"timestamp",
-      "requestId", "rateLimit"}}`
-    - **Error:** `{"status": "error", "error": {"code", "message", "field"}}`
-      (`field` is `null` unless the error is attributable to one specific
-      request field.)
+      "requestId", "rateLimit"}}` (the analytics routes add `"range"` to
+      `meta`)
+    - **Error:** `{"status": "error", "error": {"code", "message", "field",
+      "error_code"}}` (`field` is `null` unless the error is attributable to
+      one specific request field. One refusal, `qr_uuid_already_linked`, can
+      carry two more fields.)
+
+    An error reply has no `meta`, so it has no `requestId` and no rate-limit
+    figures. `meta.requestId` is 16 hexadecimal characters (`0`-`9`, `a`-`f`).
+
+    ### Dates and times
+
+    The `meta` times (`timestamp` and `rateLimit.resetAt`) are UTC in the
+    `2026-07-09T14:32:07Z` form. Every other date in a reply (`created_at`,
+    `updated_at`, `start_date`, `end_date`, `click_count_since`, and the
+    analytics `from`, `to` and `earliestAllowed`) is UTC written as
+    `2026-07-09 14:32:07`: a space between date and time, and no `Z`.
 
     ### Error names
 
@@ -233,7 +260,7 @@ info:
 
     | `error_code` | Status | Meaning |
     | --- | --- | --- |
-    | `https_required` | 403 | The request was not made over HTTPS. |
+    | `https_required` | 403 | A plain HTTP request reached the service. Normally the web server answers `301` first. |
     | `api_disabled` | 503 | The public API is switched off. |
     | `too_many_failed_attempts` | 429 | Too many failed sign-ins from this address. |
     | `key_missing` | 401 | No API key was sent. |
@@ -350,6 +377,8 @@ paths:
         limiting, the response envelope, and request logging all work
         end to end without touching any product data.
       x-required-scope: null
+      parameters:
+        - $ref: "#/components/parameters/FormatParam"
       responses:
         "200":
           description: The framework is reachable and this key is valid.
@@ -384,6 +413,8 @@ paths:
         (a key can never be used to read another user's or another
         organisation's account).
       x-required-scope: account:read
+      parameters:
+        - $ref: "#/components/parameters/FormatParam"
       responses:
         "200":
           description: The authenticated key's own account summary.
@@ -417,6 +448,8 @@ paths:
         anywhere in this endpoint (a key can never be used to read another
         organisation's summary).
       x-required-scope: org:read
+      parameters:
+        - $ref: "#/components/parameters/FormatParam"
       responses:
         "200":
           description: The authenticated key's own organisation summary.
@@ -459,15 +492,13 @@ paths:
           in: query
           required: false
           description: |
-            Maximum number of items to return. Must be a positive integer
-            when supplied. Values above 100 are silently clamped to 100.
-            Defaults to 50 when omitted or when supplied as `0`.
+            How many items to return, as a whole number of `0` or more (anything
+            else is `422`). `0`, or leaving it out, gives 50. A number above
+            100 is accepted and cut to 100.
           schema:
             type: integer
-            minimum: 1
-            maximum: 100
+            minimum: 0
             default: 50
-          example: 25
         - name: after
           in: query
           required: false
@@ -479,7 +510,6 @@ paths:
             type: integer
             minimum: 0
             default: 0
-          example: 1042
         - name: active
           in: query
           required: false
@@ -487,7 +517,6 @@ paths:
           schema:
             type: string
             enum: ["0", "1"]
-          example: "1"
         - name: tag
           in: query
           required: false
@@ -498,7 +527,6 @@ paths:
             an error.
           schema:
             type: string
-          example: campaign-2026
       responses:
         "200":
           description: A page of short URLs.
@@ -582,6 +610,8 @@ paths:
             application/xml:
               schema:
                 $ref: "#/components/schemas/ShortUrlCreateSuccessEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -723,6 +753,8 @@ paths:
             application/xml:
               schema:
                 $ref: "#/components/schemas/ShortUrlSuccessEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -824,6 +856,8 @@ paths:
             application/xml:
               schema:
                 $ref: "#/components/schemas/ShortUrlBulkSuccessEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -859,6 +893,10 @@ paths:
         no client-suppliable identifier on this endpoint. Returns the
         organisation's totals and a top-links ranking over the requested
         date range.
+
+        For a key of the shared `[default]` organisation (people with no
+        organisation of their own), both analytics routes count only the links
+        made by the key's owner.
 
         A "click" is a logged redirect that succeeded — every other outcome
         (`not_found`, `expired`, `inactive`, an error, etc.) is a failed
@@ -977,14 +1015,14 @@ components:
       in: query
       required: false
       description: |
-        Set to `xml` to receive the response as XML instead of JSON (the
-        same effect as sending `Accept: application/xml` or
-        `Accept: text/xml`). JSON is the default for every request that
-        does not explicitly ask for XML.
+        `json` (the default) or `xml`. JSON is the default for every request
+        that does not explicitly ask for XML; any other value here is ignored.
+        Sending `Accept: application/xml` or `Accept: text/xml` also gives XML,
+        even alongside `format=json`.
       schema:
         type: string
-        enum: [xml]
-      example: xml
+        enum: [json, xml]
+        default: json
     AnalyticsFromParam:
       name: from
       in: query
@@ -998,19 +1036,28 @@ components:
         real date while the plan has a window, is moved to the oldest moment
         allowed, and `meta.range.clamped` says so. A range wholly before the
         window returns empty figures, not an error.
+
+        Only the shape is checked (`422` when it is wrong). A date that does not
+        exist, such as `2026-02-31`, is **not** refused: unless the plan's
+        window replaces it, the reply is `200`, the date comes back as sent, and
+        the figures for it should not be relied on. Check dates before sending.
       schema:
         type: string
-      example: "2026-06-01"
     AnalyticsToParam:
       name: to
       in: query
       required: false
       description: |
         Inclusive range end. `YYYY-MM-DD` (expanded to `23:59:59` that
-        day) or `YYYY-MM-DD HH:MM:SS`. Defaults to now (UTC).
+        day) or `YYYY-MM-DD HH:MM:SS`. Defaults to now (UTC). A `from` after
+        `to` is `422`.
+
+        Only the shape is checked. A date that does not exist is not refused as
+        such: `2026-02-31` is accepted and comes back as sent, while one the
+        service cannot read at all, such as `2026-13-45`, is answered `422` with
+        `field: "from"` ("from must not be after to.").
       schema:
         type: string
-      example: "2026-06-30"
     AnalyticsBucketParam:
       name: bucket
       in: query
@@ -1020,7 +1067,6 @@ components:
         type: string
         enum: [day, week, month]
         default: day
-      example: day
     AnalyticsDimensionParam:
       name: dimension
       in: query
@@ -1033,21 +1079,39 @@ components:
       schema:
         type: string
         enum: [browserName, osName, deviceType, requestReferer, scanSource, countryCode]
-      example: browserName
     AnalyticsLimitParam:
       name: limit
       in: query
       required: false
       description: |
         Maximum rows in `top_links` (`/analytics`) or `breakdown.items`
-        (`/analytics/{code}`). Default 10, clamped 1-100.
+        (`/analytics/{code}`, where it is only read when `dimension` is given).
+        A whole number of `0` or more (anything else is `422`). `0`, or leaving
+        it out, gives 10. A number above 100 is accepted and cut to 100.
       schema:
         type: integer
-        minimum: 1
-        maximum: 100
+        minimum: 0
         default: 10
-      example: 10
   responses:
+    BadRequest:
+      description: |
+        The body is not JSON, or is a single value (a string, number, `true`,
+        `false` or `null`) rather than an object or a list. An empty body is
+        not refused here.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            status: error
+            error:
+              code: 400
+              message: "Request body must be valid JSON."
+              field: null
+              error_code: invalid_json
+        application/xml:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
     Unauthorized:
       description: |
         No API key was presented (neither `Authorization: Bearer` nor
@@ -1108,8 +1172,10 @@ components:
     Forbidden:
       description: |
         The organisation's plan does not include API access, or the
-        authenticated key does not carry the scope this endpoint requires.
-        (A request not made over HTTPS is also answered `403`.)
+        authenticated key does not carry the scope this endpoint requires. On
+        `GET /analytics/{code}`, also `dimension=countryCode` on a plan without
+        country figures (`plan_no_country_breakdown`). (A plain HTTP request is
+        not answered here: the web server redirects it with `301`.)
       content:
         application/json:
           schema:
@@ -1160,8 +1226,8 @@ components:
         The request body or a query parameter failed validation. `error.field`
         names the offending field when the failure is attributable to one
         (for example `destination_url`, `title`, `tags`, `custom_code`,
-        `qr_external_id`, `qr_external_uuid`, `items`, `limit`, `after`, or
-        `active`); it is `null` for a whole-body failure such as "at least
+        `qr_external_id`, `qr_external_uuid`, `items`, `limit`, `after`,
+        `active`, `from`, `to`, `bucket` or `dimension`); it is `null` for a whole-body failure such as "at least
         one field must be supplied".
       content:
         application/json:
@@ -1304,8 +1370,11 @@ components:
           example: "2026-07-09T14:32:07Z"
         requestId:
           type: string
-          description: An 8-character base64url token unique to this request, useful for support correlation.
-          example: "aZ3xQ9mK"
+          description: |
+            16 hexadecimal characters, unique to this request; quote it to
+            support. Success replies only: an error reply carries none.
+          pattern: "^[0-9a-f]{16}$"
+          example: "9f2c4a7b1e0d5c36"
         rateLimit:
           $ref: "#/components/schemas/RateLimitMeta"
     AnalyticsResponseMeta:
@@ -1421,7 +1490,9 @@ components:
           const: true
         requestId:
           type: string
-          example: "aZ3xQ9mK"
+          description: The same value as `meta.requestId`.
+          pattern: "^[0-9a-f]{16}$"
+          example: "9f2c4a7b1e0d5c36"
     PingSuccessEnvelope:
       type: object
       required:
@@ -1502,8 +1573,9 @@ components:
           type: string
           example: "Acme Corporation"
         tier_id:
-          type: ["integer", "null"]
-          example: 2
+          type: string
+          description: The plan's short name, such as `free`, `basic`, `premium` or `enterprise`. Text, not a number.
+          example: "premium"
         tier_name:
           type: ["string", "null"]
           example: "Premium"
@@ -1512,8 +1584,9 @@ components:
           example: true
         created_at:
           type: string
-          format: date-time
-          example: "2025-11-02T09:15:00Z"
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`.
+          example: "2025-11-02 09:15:00"
     OrgSuccessEnvelope:
       type: object
       required:
@@ -1584,20 +1657,22 @@ components:
           example: "2026-10-29 00:00:00"
         start_date:
           type: ["string", "null"]
-          format: date-time
-          description: UTC, whatever time zone the owner's profile has.
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`, whatever time zone the owner's profile has.
         end_date:
           type: ["string", "null"]
-          format: date-time
-          description: UTC, whatever time zone the owner's profile has.
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`, whatever time zone the owner's profile has.
         created_at:
           type: string
-          format: date-time
-          example: "2026-06-01T10:00:00Z"
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`.
+          example: "2026-06-01 10:00:00"
         updated_at:
           type: ["string", "null"]
-          format: date-time
-          example: "2026-06-02T08:30:00Z"
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`.
+          example: "2026-06-02 08:30:00"
     ShortUrlSuccessEnvelope:
       type: object
       required:
@@ -1669,12 +1744,14 @@ components:
           example: "2026-10-29 00:00:00"
         created_at:
           type: string
-          format: date-time
-          example: "2026-06-01T10:00:00Z"
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`.
+          example: "2026-06-01 10:00:00"
         updated_at:
           type: ["string", "null"]
-          format: date-time
-          example: "2026-06-02T08:30:00Z"
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
+          description: UTC, `YYYY-MM-DD HH:MM:SS`.
+          example: "2026-06-02 08:30:00"
         url_uid:
           type: integer
           description: Pass as `after` on the next request to fetch the following page.
@@ -1877,6 +1954,10 @@ components:
           example: "page-two"
         title:
           type: string
+          maxLength: 255
+          description: |
+            At most 255 characters. Unlike `POST /urls`, a longer title is not
+            named as the fault: that row fails with `create_failed`.
           example: "Page one"
         tags:
           description: One tag (string) or several (array of strings).
@@ -2031,7 +2112,7 @@ components:
       properties:
         bucket:
           type: string
-          description: The bucket label, formatted per the request's `bucket` parameter (`YYYY-MM-DD`, ISO year-week, or `YYYY-MM`).
+          description: The bucket label, formatted per the request's `bucket` parameter (`YYYY-MM-DD`; for weeks, ISO year and week such as `2026-W23`; or `YYYY-MM`).
           example: "2026-06-01"
         clicks:
           type: integer

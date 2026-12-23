@@ -1,7 +1,7 @@
 # Go2My.Link — API Documentation
 
 > An overview of the public API, written for a person deciding whether and how to use it.
-> **Last checked against the code:** 2026-12-16 (#315); the plan rule was added and checked on 2026-11-28 (#328).
+> **Last checked against the code:** 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
 
 ## 📋 Overview
 
@@ -33,8 +33,10 @@ to look at it. They cannot disagree with each other, because they are all readin
 > counted against that key's allowance and written to the audit log just like any other.
 
 **This page is a plain-English overview, not the authoritative reference.** Where this page and
-the specification disagree, the specification is right. It is written by hand and kept in step
-with the code by hand and by a test that checks every error name in the code appears in it.
+the specification disagree, the specification is right. It is written by hand. Automated tests
+(#429) check it against the code: the routes, scopes and query parameters, and what real calls
+send back. They do not check most of the written explanations, so those are still kept in step
+by hand.
 
 ## 🔑 Proving who you are
 
@@ -210,6 +212,14 @@ In the `meta.rateLimit` block, `limit` is the daily limit that applies to your k
 is the smaller of what is left under the daily and per-minute limits, and `resetAt` is 60
 seconds after the check (not the time the daily allowance frees up).
 
+`meta.requestId` is 16 characters (`0`-`9`, `a`-`f`). Quote it when asking for support. Errors
+have no `meta`, so no request id.
+
+The `meta` times look like `2026-09-08T11:59:00Z`. **Every other date** (`created_at`,
+`updated_at`, `start_date`, `end_date`, `click_count_since`, and the click figures' `from` and
+`to`) is UTC written as `2026-09-08 11:59:00`: a space, and no `Z`. An organisation's `tier_id`
+is text (for example `premium`), not a number.
+
 For XML instead, send `Accept: application/xml` or add `?format=xml` to the address.
 
 An error looks like this. `field` is `null` unless the problem is one specific value you
@@ -257,7 +267,8 @@ describes the key being used.
 | `PUT /api/v1/urls/{code}` | `urls:write` | Change one link |
 | `DELETE /api/v1/urls/{code}` | `urls:delete` | Remove one link |
 
-**Listing** accepts `limit`, `after` (a cursor for paging), `active`, and `tag`.
+**Listing** accepts `limit`, `after` (a cursor for paging), `active` (`0` or `1`), and `tag`.
+`limit` is 50 when left out or `0`, and anything over 100 is cut to 100.
 
 **Creating** takes a JSON body. The fields the code actually reads are:
 
@@ -265,14 +276,15 @@ describes the key being used.
 | --- | --- | --- |
 | `destination_url` | ✅ | Where the link should send people |
 | `custom_code` | ❌ | Your own ending instead of random letters. Refused with `409` when it is taken: on g2my.link each ending is used once across everybody, so one somebody else holds there is taken for you too, unless your organisation has its own verified default short domain, where only your organisation's own endings count (#289) |
-| `title` | ❌ | A label, for your own benefit |
+| `title` | ❌ | A label, for your own benefit. At most 255 characters |
 | `tags` | ❌ | Tags to file it under |
 | `qr_external_id` | ❌ | Only for the QR integration; needs `qr:link` as well |
 | `qr_external_uuid` | ❌ | Only for the QR integration; needs `qr:link` as well |
 
 **Bulk creation** takes `{"items": [ … ]}` with at most 100 entries. Each entry is checked on
 its own, and the reply's `results` array says what happened to each one, so a single bad entry
-does not lose the rest. The link allowance is applied per row.
+does not lose the rest. The link allowance is applied per row. A title over 255 characters is
+not named as the fault there: that row fails with `create_failed`.
 
 **The link allowance** counts switched-on links: your organisation's together, or, for a key
 belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
@@ -307,7 +319,14 @@ in your own organisation, the reply also gives `error.existing_short_code` and
 | `GET /api/v1/analytics` | `analytics:read` | A summary across the organisation, plus its top links |
 | `GET /api/v1/analytics/{code}` | `analytics:read` | One link: totals, clicks over time, scan sources |
 
-The summary takes `from`, `to` and `limit` (1 to 100, default 10).
+The summary takes `from`, `to` and `limit` (default 10, also for `0`; anything over 100 is cut
+to 100).
+
+Dates are `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS` (a `T` also works). Only that shape is checked.
+A date that does not exist, such as `2026-02-31`, is **not** refused with `422`: unless the plan's
+window replaces it, you get `200`, the date comes back as you sent it, and the figures should not
+be relied on. (A `to` the service cannot read at all, such as `2026-13-45`, does give `422`, but
+the message names `from`.)
 
 ### 🗓️ How far back the figures go
 
@@ -359,9 +378,9 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | --- | --- |
 | ✅ 200 | It worked |
 | ✨ 201 | Created — a new link, or a bulk batch |
-| ⚠️ 400 | The JSON body could not be read |
+| ⚠️ 400 | On `POST` and `PUT`: the body is not JSON, or is a single value instead of an object or list (`invalid_json`) |
 | 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
-| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs. Also returned if the request is not over HTTPS |
+| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached. (A plain HTTP request is not answered `403`: it is redirected with `301`) |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
@@ -382,7 +401,9 @@ Every call runs the same gauntlet, and every outcome is written to the audit log
 succeeded or not. The one exception: when the database cannot be reached, the call is answered
 `503` with `Retry-After: 120` before any of these steps, and cannot be logged there.
 
-1. HTTPS is required (outside local development) — otherwise `403`.
+1. HTTPS. The web server answers a plain HTTP request with a `301` redirect to HTTPS before the
+   API sees it, so use the `https://` address (a followed redirect can turn a `POST` into a
+   `GET`). The service would answer `403` itself only if a plain request got past that.
 2. An unrecognised or malformed route is treated as `404`, never as a more specific error.
 3. The master switch `api.public_enabled` — `503` when the operator has switched the API off, or
    when the settings, and so the switch, cannot be read.

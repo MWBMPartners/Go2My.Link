@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📖 The API description now matches the code (#436)
+
+- Only the descriptions changed (`openapi.yaml` and `docs/API.md`); the API itself replies as before.
+- Corrected: `tier_id` is text; stored dates are `YYYY-MM-DD HH:MM:SS`; `requestId` is 16 hex characters and
+  errors carry none; errors include `error_code`; `POST` and `PUT` can answer `400`; plain HTTP gets a `301`;
+  `limit` accepts 0 and large numbers; a date that does not exist is not refused.
+- The "Try it out" console no longer fills in example filters, so it asks for JSON unless you choose XML.
+
 ### 🔍 CodeQL code security scan (#444, D-167)
 
 - GitHub's CodeQL now scans the JavaScript and workflow files on pushes and pull requests to `main`, `alpha`,
