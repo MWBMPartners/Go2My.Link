@@ -69,8 +69,14 @@ function g2ml_apiHandleAccount(array $keyRow, array $context): array
         [$userUID]
     );
 
-    // No row or a database failure: the owner cannot be shown, so fail (the front controller turns this into a generic 500).
-    if ($userRow === false || $userRow === null)
+    // A failed read: 503, try again (#434).
+    if ($userRow === false)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // No row: the owner cannot be shown, so fail (the front controller turns this into a generic 500).
+    if ($userRow === null)
     {
         throw new RuntimeException('Account owner could not be loaded.');
     }

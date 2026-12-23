@@ -67,7 +67,27 @@ function g2ml_apiHandleOrgRead(array $keyRow, array $context): array
 {
     $orgHandle = (string) $keyRow['orgHandle']; // The key's own organisation, from the verified key row.
 
-    $org = getOrganisation($orgHandle); // Load that organisation.
+    $failedReads = dbFailedReadCount(); // Before asking.
+
+    try
+    {
+        $org = getOrganisation($orgHandle); // Load that organisation.
+    }
+    catch (TypeError $loadError) // A failed read makes it answer false, which its return type refuses.
+    {
+        if (dbFailedReadCount() !== $failedReads) // The read failed: 503, try again (#434).
+        {
+            throw g2ml_apiUnreadableError();
+        }
+
+        // Any other type fault is a real fault.
+        throw $loadError;
+    }
+
+    if ($org === null && dbFailedReadCount() !== $failedReads) // The same, if it ever answers null instead.
+    {
+        throw g2ml_apiUnreadableError();
+    }
 
     // No organisation came back, so fail (the front controller turns this into a generic 500).
     if ($org === null)

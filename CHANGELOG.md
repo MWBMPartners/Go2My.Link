@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🩹 The API says "try again" when it cannot read the database (#434)
+
+- Every `/api/v1` route now answers `503` with `Retry-After: 60` and `error_code` `service_unavailable` when a read
+  fails. Before, it could answer with an empty list, "not found", zero clicks, a wrong or missing short address, or
+  "invalid API key" (which also counted towards the failed-attempt guard).
+- If the request log cannot be read, so the rate limit cannot be checked, the call is refused with `503` rather than
+  let through uncounted.
+- The dashboard shows what it showed before.
+
 ### 🔒 API test console rebuilt with a fixed DOMPurify (D-162)
 
 - 🔒 The console at `/api/docs/swagger/` is still Swagger UI 5.36.0, but its JavaScript file is now built by us

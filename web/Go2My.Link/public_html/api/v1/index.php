@@ -188,6 +188,34 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
     g2ml_apiRespond($envelope, $statusCode);
 }
 
+/**
+ * Refuse with 503 because the database could not be read (#434). The answer is
+ * logged like any other, but it is not a 401, so it never counts as a failed
+ * sign-in.
+ *
+ * @param  int|null $apiKeyUID   The key, when it is already known.
+ * @param  string   $endpoint    The endpoint path being logged.
+ * @param  string   $httpMethod  The HTTP method being logged.
+ * @param  float    $startTime   When the request started.
+ * @return never
+ */
+function g2mlApiV1FinishUnreadable(?int $apiKeyUID, string $endpoint, string $httpMethod, float $startTime): never
+{
+    $unreadable = g2ml_apiUnreadableError(); // The one message and name for this.
+
+    // Log the call and answer 503 with a wait time.
+    g2mlApiV1FinishRequest(
+        g2ml_apiErrorBody(503, $unreadable->getMessage(), null, $unreadable->getErrorCode()),
+        503,
+        $apiKeyUID,
+        $endpoint,
+        $httpMethod,
+        $startTime,
+        null,
+        ['Retry-After' => (string) G2ML_API_UNAVAILABLE_RETRY_SECONDS]
+    );
+}
+
 // ============================================================================
 // 🌐 Step 4: Resolve request basics
 // ============================================================================
@@ -291,6 +319,12 @@ if ($g2mlApiPublicEnabled === false)
 $g2mlApiClientIP       = g2ml_getClientIP();
 $g2mlApiPreAuthBackoff = g2ml_apiCheckPreAuthBackoff($g2mlApiClientIP);
 
+// The failed sign-ins could not be counted: 503, not 429 (#434).
+if (isset($g2mlApiPreAuthBackoff['unreadable']))
+{
+    g2mlApiV1FinishUnreadable(null, $g2mlApiEndpointForLog, $g2mlApiMethod, $g2mlApiRequestStart);
+}
+
 // This address has had too many failed API-key checks recently: refuse with 429 and say when to try again.
 if ($g2mlApiPreAuthBackoff['allowed'] === false)
 {
@@ -356,6 +390,12 @@ $g2mlApiRefusedKeyUID = null;
 
 // Check the key.
 $g2mlApiKeyRow = g2ml_apiVerifyKey($g2mlApiPresentedKey, $g2mlApiRefusalReason, $g2mlApiRefusedKeyUID);
+
+// The key could not be checked at all: 503, so the caller keeps its key and tries again (#434).
+if ($g2mlApiKeyRow === null && $g2mlApiRefusalReason === 'check_failed')
+{
+    g2mlApiV1FinishUnreadable(null, $g2mlApiEndpointForLog, $g2mlApiMethod, $g2mlApiRequestStart);
+}
 
 // Refuse a key that did not pass.
 if ($g2mlApiKeyRow === null)
@@ -425,6 +465,12 @@ $g2mlApiKeyUID = (int) $g2mlApiKeyRow['apiKeyUID'];
 // ⏳ Step 8: Rate limit
 // ============================================================================
 $g2mlApiRateLimit = g2ml_apiCheckRateLimit($g2mlApiKeyRow);
+
+// The request log could not be read: 503 (#434).
+if (isset($g2mlApiRateLimit['unreadable']))
+{
+    g2mlApiV1FinishUnreadable($g2mlApiKeyUID, $g2mlApiEndpointForLog, $g2mlApiMethod, $g2mlApiRequestStart);
+}
 
 if ($g2mlApiRateLimit['allowed'] === false)
 {
@@ -734,6 +780,13 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
     // An EXPECTED client-facing error (404/409/422/etc.) — the handler chose
     // this status and message deliberately, so it is safe to send verbatim
     // (unlike the generic 500 path below, which never leaks its cause).
+    $g2mlApiErrorHeaders = null; // No extra headers for most errors.
+
+    if ($g2mlApiHandlerException->getHttpStatusCode() === 503) // "Try again": say when (#434).
+    {
+        $g2mlApiErrorHeaders = ['Retry-After' => (string) G2ML_API_UNAVAILABLE_RETRY_SECONDS];
+    }
+
     g2mlApiV1FinishRequest(
         g2ml_apiErrorBody(
             $g2mlApiHandlerException->getHttpStatusCode(),
@@ -747,7 +800,8 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
         $g2mlApiEndpointForLog,
         $g2mlApiMethod,
         $g2mlApiRequestStart,
-        $g2mlApiDecodedBody
+        $g2mlApiDecodedBody,
+        $g2mlApiErrorHeaders
     );
 }
 catch (Throwable $g2mlApiHandlerError)

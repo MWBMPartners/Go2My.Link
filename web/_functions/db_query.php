@@ -73,6 +73,38 @@ $GLOBALS['_g2ml_query_log'] = [];
 // MySQLi error number from the most recent write (dbInsert/dbUpdate); 0 when none.
 $GLOBALS['_g2ml_last_errno'] = 0;
 
+// How many SELECTs have failed during this request (#434).
+$GLOBALS['_g2ml_failed_reads'] = 0;
+
+/**
+ * How many reads have failed so far in this request (#434).
+ *
+ * A helper such as getDefaultShortDomain() answers with a fallback when its
+ * read fails, so its caller cannot tell. Take this number before the call and
+ * compare it afterwards.
+ *
+ * @return int
+ */
+function dbFailedReadCount(): int
+{
+    if (!isset($GLOBALS['_g2ml_failed_reads'])) // Loaded from inside a function, so nothing set it yet.
+    {
+        return 0; // No failure has been counted.
+    }
+
+    return (int) $GLOBALS['_g2ml_failed_reads']; // The count so far.
+}
+
+/**
+ * Count one failed read (#434).
+ *
+ * @return void
+ */
+function _g2ml_noteFailedRead(): void
+{
+    $GLOBALS['_g2ml_failed_reads'] = dbFailedReadCount() + 1; // One more.
+}
+
 /**
  * Return the MySQLi error number from the most recent write operation.
  *
@@ -145,6 +177,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
     if ($db === null)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: dbSelect failed — no database connection.');
+        _g2ml_noteFailedRead(); // Callers that fall back can still find out (#434).
         return false;
     }
 
@@ -162,6 +195,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
         {
             g2ml_serverLog('[Go2My.Link] ERROR: dbSelect prepare failed: ' . $db->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
+            _g2ml_noteFailedRead(); // Callers that fall back can still find out (#434).
             return false;
         }
 
@@ -186,6 +220,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
             g2ml_serverLog('[Go2My.Link] ERROR: dbSelect get_result failed: ' . $stmt->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             $stmt->close();
+            _g2ml_noteFailedRead(); // Callers that fall back can still find out (#434).
             return false;
         }
 
@@ -207,6 +242,7 @@ function dbSelect(string $sql, string $types = '', array $params = []): array|fa
     {
         g2ml_serverLog('[Go2My.Link] ERROR: dbSelect exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
+        _g2ml_noteFailedRead(); // Callers that fall back can still find out (#434).
         return false;
     }
 }

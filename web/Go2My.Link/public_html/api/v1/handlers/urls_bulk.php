@@ -244,7 +244,19 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
     }
 
     // Try to create the short URL for the trimmed destination.
-    $created = createShortURL(trim($item['destination_url']), $createOptions);
+    $failedReads = dbFailedReadCount();
+    $created     = createShortURL(trim($item['destination_url']), $createOptions);
+
+    // Nothing was made and a read failed on the way: this row can be sent again (#434).
+    if ($created['success'] !== true && dbFailedReadCount() !== $failedReads)
+    {
+        return [
+            'input_index' => $inputIndex,
+            'success'     => false,
+            'error'       => g2ml_apiUnreadableError()->getMessage(),
+            'error_code'  => 'service_unavailable', // Stable name (#360).
+        ];
+    }
 
     // The creation worked: report the new short code and URL.
     if ($created['success'] === true)

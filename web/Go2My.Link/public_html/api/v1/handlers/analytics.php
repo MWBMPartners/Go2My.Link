@@ -438,14 +438,30 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         );
     }
 
-    // No row or a database failure: answer 404, the same as for a code in another account.
-    if ($existing === null || $existing === false)
+    // A failed read is not "no such link" (#434).
+    if ($existing === false)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // No row: answer 404, the same as for a code in another account.
+    if ($existing === null)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
 
+    // Remember how many reads had failed, so a new failure can be told apart (#434).
+    $failedReads      = dbFailedReadCount();
+    $unreadableBefore = g2ml_analyticsUnreadableCount();
+
     // Work out the date range and shorten it to the plan's statistics window.
     $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
+
+    // The plan could not be read, so the range shown would be a guess.
+    if (dbFailedReadCount() !== $failedReads)
+    {
+        throw g2ml_apiUnreadableError();
+    }
 
     // Start with no bucket given.
     $rawBucket = null;
@@ -483,6 +499,12 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     // Country figures only on a plan that includes them (#259, D-046).
     if ($dimension === 'countryCode' && !g2ml_analyticsCountryAllowed($orgHandle, (int) $keyRowUserUID))
     {
+        if (dbFailedReadCount() !== $failedReads) // The plan could not be read (#434).
+        {
+            throw g2ml_apiUnreadableError();
+        }
+
+        // The plan was read and does not include it: refuse with 403.
         throw new G2mlApiHandlerException(403, 'Country breakdown is not included in this plan.', 'dimension', 'plan_no_country_breakdown');
     }
 
@@ -563,6 +585,12 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
         ];
     }
 
+    // Any figure that could not be read makes the whole answer untrue (#434).
+    if (g2ml_analyticsUnreadableCount() !== $unreadableBefore)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
     return $result;
 }
 
@@ -606,8 +634,18 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
         $apiUserScope = (int) $keyRowUserUID; // Limit this key to its own user's links.
     }
 
+    // Remember how many reads had failed (#434).
+    $failedReads      = dbFailedReadCount();
+    $unreadableBefore = g2ml_analyticsUnreadableCount();
+
     // Work out the date range and shorten it to the plan's statistics window.
     $range = _g2ml_apiAnalyticsApplyWindow(_g2ml_apiAnalyticsResolveRange(), $keyRow);
+
+    // The plan could not be read, so the range shown would be a guess.
+    if (dbFailedReadCount() !== $failedReads)
+    {
+        throw g2ml_apiUnreadableError();
+    }
 
     // Start with no limit given.
     $rawLimit = null;
@@ -624,6 +662,12 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
     // Fetch the totals and the most clicked links.
     $totals   = g2ml_analyticsTotals($orgHandle, null, $range['from'], $range['to'], $apiUserScope);
     $topLinks = g2ml_analyticsTopLinks($orgHandle, $range['from'], $range['to'], $limit, $apiUserScope);
+
+    // Zeros or an empty ranking from a failed read are not an answer (#434).
+    if (g2ml_analyticsUnreadableCount() !== $unreadableBefore)
+    {
+        throw g2ml_apiUnreadableError();
+    }
 
     // Rename the top links into the API's field names.
     $formattedTopLinks = [];

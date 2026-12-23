@@ -680,3 +680,17 @@ function g2ml_apiSanitiseRoute(string $rawRoute): ?string
 
     return $trimmedRoute;
 }
+
+// How long a caller is told to wait before trying again after a 503 (#434).
+const G2ML_API_UNAVAILABLE_RETRY_SECONDS = 60;
+
+/**
+ * The answer for data that could not be read (#434): 503, so that a caller
+ * tries again instead of believing there is no data.
+ *
+ * @return G2mlApiHandlerException
+ */
+function g2ml_apiUnreadableError(): G2mlApiHandlerException
+{
+    return new G2mlApiHandlerException(503, 'The data could not be read just now. Please try again shortly.', null, 'service_unavailable'); // Never says why.
+}

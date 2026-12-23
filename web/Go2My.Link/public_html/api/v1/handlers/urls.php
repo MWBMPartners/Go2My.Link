@@ -153,7 +153,15 @@ function _g2ml_apiUrlsApplyStatisticsWindow(array $rows, array $keyRow): array
     }
 
     // Look up how many days of statistics this key's plan allows.
-    $windowDays = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) $keyRowUserUID);
+    $failedReads = dbFailedReadCount();
+    $windowDays  = g2ml_analyticsWindowDays((string) $keyRow['orgHandle'], (int) $keyRowUserUID);
+
+    if (dbFailedReadCount() !== $failedReads) // The plan could not be read (#434).
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // Work out where the window starts; no counts yet.
     $since      = g2ml_analyticsEarliestAllowed($windowDays, time());
     $counts     = [];
 
@@ -161,6 +169,11 @@ function _g2ml_apiUrlsApplyStatisticsWindow(array $rows, array $keyRow): array
     if ($since !== null)
     {
         $counts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($rows, 'urlUID')), $since);
+
+        if ($counts === null) // The clicks could not be read: never report zero (#434).
+        {
+            throw g2ml_apiUnreadableError();
+        }
     }
 
     // Record the window start on every row and swap in the windowed count where there is one.
@@ -219,6 +232,29 @@ function g2ml_apiShortAddress(string $shortCode, bool $isShared, string $orgHand
     }
 
     return 'https://' . $orgDomain . '/' . $shortCode; // The organisation's own domain.
+}
+
+/**
+ * The organisation's default short domain, or 503 when it cannot be read
+ * (#434). getDefaultShortDomain() answers g2my.link in that case, which would
+ * give a caller a wrong address, or none.
+ *
+ * @param  string $orgHandle
+ * @return string
+ *
+ * @throws G2mlApiHandlerException  503.
+ */
+function _g2ml_apiUrlsOrgDomain(string $orgHandle): string
+{
+    $failedReads = dbFailedReadCount(); // Before asking.
+    $orgDomain   = getDefaultShortDomain($orgHandle); // The domain, or the fallback.
+
+    if (dbFailedReadCount() !== $failedReads) // The read failed.
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    return $orgDomain;
 }
 
 /**
@@ -575,11 +611,19 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     }
 
     // Try to create the short URL.
-    $created = createShortURL($destinationURL, $createOptions);
+    $failedReads = dbFailedReadCount();
+    $created     = createShortURL($destinationURL, $createOptions);
 
     // The create failed: turn its answer into the right error reply.
     if ($created['success'] !== true)
     {
+        // Nothing was made and a read failed on the way: "try again" (#434).
+        if (dbFailedReadCount() !== $failedReads)
+        {
+            throw g2ml_apiUnreadableError();
+        }
+
+        // The words to use when the create gave none.
         $errorMessage = 'Failed to create the short URL.';
 
         // Use the create function's own error text when it gave a string; the default message is set just above.
@@ -806,10 +850,10 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
         $listParams
     );
 
-    // A failed query is treated as an empty list.
+    // A failed query is not an empty list (#434).
     if ($rows === false)
     {
-        $rows = [];
+        throw g2ml_apiUnreadableError();
     }
 
     // No next page unless there is an extra row.
@@ -824,7 +868,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     }
 
     $items     = [];
-    $orgDomain = getDefaultShortDomain($orgHandle); // Asked once for the whole page.
+    $orgDomain = _g2ml_apiUrlsOrgDomain($orgHandle); // Asked once for the whole page.
 
     // Format each row for the reply, adding its id.
     foreach (_g2ml_apiUrlsApplyStatisticsWindow($rows, $keyRow) as $row)
@@ -872,13 +916,19 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
-    // No row or a database failure: answer 404, the same as for a code in another account.
-    if ($row === null || $row === false)
+    // A failed read is not "no such link" (#434).
+    if ($row === false)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // No row: answer 404, the same as for a code in another account.
+    if ($row === null)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
 
-    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$row], $keyRow)[0], $orgHandle, getDefaultShortDomain($orgHandle));
+    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$row], $keyRow)[0], $orgHandle, _g2ml_apiUrlsOrgDomain($orgHandle));
 }
 
 // ============================================================================
@@ -917,8 +967,14 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
-    // No row or a database failure: answer 404, the same as for a code in another account.
-    if ($existing === null || $existing === false)
+    // A failed read is not "no such link" (#434).
+    if ($existing === false)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // No row: answer 404, the same as for a code in another account.
+    if ($existing === null)
     {
         throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
     }
@@ -1031,13 +1087,19 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         [$code, $orgHandle]
     );
 
-    // No row or a database failure on reload is a server fault.
-    if ($updatedRow === null || $updatedRow === false)
+    // The change is saved but cannot be read back: 503, and sending it again is harmless (#434).
+    if ($updatedRow === false)
+    {
+        throw g2ml_apiUnreadableError();
+    }
+
+    // No row on reload is a server fault.
+    if ($updatedRow === null)
     {
         throw new RuntimeException('Updated short URL row could not be reloaded.');
     }
 
-    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$updatedRow], $keyRow)[0], $orgHandle, getDefaultShortDomain($orgHandle));
+    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$updatedRow], $keyRow)[0], $orgHandle, _g2ml_apiUrlsOrgDomain($orgHandle));
 }
 
 // ============================================================================
@@ -1089,8 +1151,14 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
             [$code, $orgHandle]
         );
 
-        // No row or a database failure: answer 404, the same as for a code in another account.
-        if ($existing === null || $existing === false)
+        // A failed read is not "no such link" (#434).
+        if ($existing === false)
+        {
+            throw g2ml_apiUnreadableError();
+        }
+
+        // No row: answer 404, the same as for a code in another account.
+        if ($existing === null)
         {
             throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found');
         }

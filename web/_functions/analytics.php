@@ -378,6 +378,39 @@ function _g2ml_analyticsDailyReadFailed(string $where): void
 }
 
 // ============================================================================
+// 🚫 Unreadable figures (#434)
+// ============================================================================
+// The query functions below answer zeros or an empty list when the database
+// cannot be read, which the dashboard relies on. The API must not pass that off
+// as "no clicks", so each such answer is also counted here.
+// ============================================================================
+
+/**
+ * How many figures have been answered as zero or empty because a read failed.
+ *
+ * @return int
+ */
+function g2ml_analyticsUnreadableCount(): int
+{
+    if (!isset($GLOBALS['_g2ml_analytics_unreadable'])) // Nothing has failed yet.
+    {
+        return 0;
+    }
+
+    return (int) $GLOBALS['_g2ml_analytics_unreadable']; // The count so far.
+}
+
+/**
+ * Count one figure that could not be read.
+ *
+ * @return void
+ */
+function _g2ml_analyticsNoteUnreadable(): void
+{
+    $GLOBALS['_g2ml_analytics_unreadable'] = g2ml_analyticsUnreadableCount() + 1; // One more.
+}
+
+// ============================================================================
 // ➕ g2ml_analyticsCountUnloggedClick() — the redirect's daily count (#256)
 // ============================================================================
 
@@ -501,6 +534,7 @@ function g2ml_analyticsClicksOverTime(string $orgHandle, ?string $shortCode, str
     // If that read failed as well, there is nothing to show.
     if ($rows === false)
     {
+        _g2ml_analyticsNoteUnreadable(); // The API answers 503 rather than an empty list (#434).
         return [];
     }
 
@@ -591,6 +625,12 @@ function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $fro
     // If no row came back or the database failed, report zero for everything.
     if ($row === null || $row === false)
     {
+        if ($row === false) // A read failure, not an empty range.
+        {
+            _g2ml_analyticsNoteUnreadable(); // The API answers 503 rather than zeros (#434).
+        }
+
+        // Every figure is zero.
         return [
             'totalClicks'     => 0,
             'uniqueIPs'       => 0,
@@ -698,6 +738,7 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
     // If that failed as well, there is no ranking.
     if ($rows === false)
     {
+        _g2ml_analyticsNoteUnreadable(); // The API answers 503 rather than an empty list (#434).
         return [];
     }
 
@@ -770,6 +811,7 @@ function g2ml_analyticsBreakdown(string $orgHandle, ?string $shortCode, string $
     // On a database failure there is nothing to show.
     if ($rows === false)
     {
+        _g2ml_analyticsNoteUnreadable(); // The API answers 503 rather than an empty list (#434).
         return [];
     }
 
@@ -824,6 +866,7 @@ function g2ml_analyticsScanSources(string $orgHandle, ?string $shortCode, string
     // On a database failure there is nothing to show.
     if ($rows === false)
     {
+        _g2ml_analyticsNoteUnreadable(); // The API answers 503 rather than an empty list (#434).
         return [];
     }
 

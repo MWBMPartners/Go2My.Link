@@ -351,8 +351,13 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
 | ⏱️ 429 | Too many requests. Check `Retry-After` |
-| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
+| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), something needed for the answer could not be read (`Retry-After: 60`, `service_unavailable`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
 | 💥 500 | Something went wrong at our end. The cause is never revealed to the caller |
+
+**A failed read is never shown as missing data.** If the service cannot read its database while
+answering, you get `503` with `Retry-After: 60`, not an empty list, "not found", "invalid key" or
+zero clicks. Wait and send the call again; keep your key and anything you have stored. In a bulk
+create, a row that was not made for this reason has the `error_code` `service_unavailable`.
 
 ## 🔒 What happens before your request reaches a route
 

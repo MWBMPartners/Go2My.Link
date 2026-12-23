@@ -131,6 +131,23 @@ function g2ml_apiKeyMinuteLimit(int $apiKeyUID): ?int
 }
 
 /**
+ * The rate-limit answer when the request log cannot be read (#434).
+ *
+ * @return array  The same keys as g2ml_apiCheckRateLimit(), plus 'unreadable'.
+ */
+function _g2ml_apiRateLimitUnreadable(): array
+{
+    return [
+        'allowed'    => false, // Not let through.
+        'unreadable' => true,  // The front controller answers 503, not 429.
+        'limit'      => 0,
+        'remaining'  => 0,
+        'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
+        'retryAfter' => 60,
+    ];
+}
+
+/**
  * Check a verified key against its daily and per-minute (burst) rate limits.
  *
  * The daily limit is resolved in this priority order (#146):
@@ -260,15 +277,13 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         );
     }
 
-    // Take the number of requests in the last day, or zero when no row came back or the database failed.
-    if ($dailyRow !== null && $dailyRow !== false)
+    // The log could not be read, so the allowance cannot be checked (#434).
+    if (!is_array($dailyRow))
     {
-        $dailyCount = (int) $dailyRow['cnt'];
+        return _g2ml_apiRateLimitUnreadable(); // Refuse with 503, never let through uncounted.
     }
-    else
-    {
-        $dailyCount = 0;
-    }
+
+    $dailyCount = (int) $dailyRow['cnt']; // Requests in the last day.
 
     $burstRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
@@ -277,15 +292,13 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         [$apiKeyUID]
     );
 
-    // Take the number of requests in the last 60 seconds, or zero when no row came back or the database failed.
-    if ($burstRow !== null && $burstRow !== false)
+    // The same for the per-minute count (#434).
+    if (!is_array($burstRow))
     {
-        $burstCount = (int) $burstRow['cnt'];
+        return _g2ml_apiRateLimitUnreadable(); // Refuse with 503.
     }
-    else
-    {
-        $burstCount = 0;
-    }
+
+    $burstCount = (int) $burstRow['cnt']; // Requests in the last 60 seconds.
 
     // Compare the counts with the limits.
     $dailyExceeded = $dailyCount >= $dailyLimit;
@@ -399,15 +412,17 @@ function g2ml_apiCheckPreAuthBackoff(string $ipAddress): array
         [$ipAddress]
     );
 
-    // Use the count, or zero when no row came back or the database failed.
-    if ($failRow !== null && $failRow !== false)
+    // The log could not be read, so failed sign-ins cannot be counted (#434).
+    if (!is_array($failRow))
     {
-        $failCount = (int) $failRow['cnt'];
+        return [
+            'allowed'    => false, // Not let through unchecked.
+            'unreadable' => true,  // The front controller answers 503, not 429.
+            'retryAfter' => 60,
+        ];
     }
-    else
-    {
-        $failCount = 0;
-    }
+
+    $failCount = (int) $failRow['cnt']; // Failed sign-ins in the last 60 seconds.
 
     if ($failCount >= $failLimit)
     {

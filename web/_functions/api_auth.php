@@ -787,7 +787,8 @@ function g2ml_apiKeyTermsMessage(): string
  * able to distinguish "unknown prefix" from "wrong secret" from "expired" from
  * timing or response shape, so a caller cannot enumerate valid prefixes. The
  * one exception is $refusalReason, which is set only after the whole key has
- * matched and every other check has passed.
+ * matched and every other check has passed. ('check_failed', meaning the
+ * database could not be read, is set as soon as a read fails, #434.)
  *
  * On success, `lastUsedAt` is refreshed but throttled: it is only written when
  * the stored value is more than 60 seconds stale, so a burst of requests from
@@ -803,7 +804,9 @@ function g2ml_apiKeyTermsMessage(): string
  *                             password (#344, D-060), 'terms_pending' until
  *                             its owner accepts the Terms (#365, D-095),
  *                             'test_copy' when the owner may not use this test
- *                             copy (#357); otherwise null.
+ *                             copy (#357). Also 'check_failed' when the key
+ *                             could not be checked because the database could
+ *                             not be read (#434); otherwise null.
  * @param  int|null $refusedKeyUID  Set with $refusalReason to the paused key's
  *                             number (never the key), for the request log (#351).
  * @return array|null          The key row (permissions decoded to an array),
@@ -881,7 +884,16 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
     // Hash the presented key so it can be compared with the stored hash.
     $presentedHash = hash('sha256', $presented);
 
-    if ($row === false || $row === null)
+    // The database could not be asked, so the key is neither good nor bad (#434).
+    if ($row === false)
+    {
+        $refusalReason = 'check_failed'; // The API answers 503, not 401.
+
+        // Refuse, without having judged the key.
+        return null;
+    }
+
+    if ($row === null)
     {
         // No matching prefix. Still perform a dummy constant-time compare so
         // the CPU cost of "unknown prefix" and "known prefix, wrong secret"
@@ -931,8 +943,17 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
         [(int) $row['userUID']]
     );
 
+    // The owner could not be read (#434).
+    if ($ownerRow === false)
+    {
+        $refusalReason = 'check_failed'; // The API answers 503, not 401.
+
+        // Refuse, without having judged the key.
+        return null;
+    }
+
     // The key's owner cannot be found, so refuse.
-    if ($ownerRow === false || $ownerRow === null)
+    if ($ownerRow === null)
     {
         return null;
     }
@@ -960,8 +981,17 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
         [(string) $row['orgHandle']]
     );
 
+    // The organisation could not be read (#434).
+    if ($orgRow === false)
+    {
+        $refusalReason = 'check_failed'; // The API answers 503, not 401.
+
+        // Refuse, without having judged the key.
+        return null;
+    }
+
     // The organisation cannot be found, so refuse.
-    if ($orgRow === false || $orgRow === null)
+    if ($orgRow === null)
     {
         return null;
     }
