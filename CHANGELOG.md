@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 📈 Enterprise gets 75,000 API requests a day (D-169)
+
+- Enterprise was seeded with no daily limit of its own, so it got the standard 5,000, less than Premium's 50,000.
+  It now has 75,000. Its links, domains and LinksPages stay unlimited.
+- The plan's description no longer says "Unlimited everything".
+- Existing database: run migration `063`. A number somebody has already chosen is kept.
+
 ### 🩹 Follow-ups to the "try again" work (#450)
 
 - When the settings cannot be read, `/api/v1` answers `503` (`service_unavailable`). Before, the API's off switch read

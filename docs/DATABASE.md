@@ -447,6 +447,13 @@ UPDATE tblTierFeatures
 
 A change takes effect on the next page view: the checks run when a setting is saved **and** again when the public page is shown, so a customer who moves to a cheaper plan loses the extra straight away, with no clean-up job.
 
+### 📈 API requests a day per plan
+
+Free 100, Basic 5,000, Premium 50,000, Enterprise 75,000 (D-169). The number is held twice: in
+`tblSubscriptionTiers.maxAPIRequestsPerDay` and in the plan's `api.requests_per_day` row of `tblTierFeatures`.
+Keep the two the same when you change one. Fresh installs get them from seeds `001` and `018`; an existing
+database gets the Enterprise number from migration `063`.
+
 ### 🔌 Works with the pricing engine off or on
 
 The registry tables belong to the pricing engine (`web/_sql/schema/036_pricing_engine.sql`), whose master switch `billing.pricing_engine_enabled` ships **off**. The two new functions give the **same answer either way**:

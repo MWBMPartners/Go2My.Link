@@ -5078,6 +5078,43 @@
             "note": "Adds tblAPIKeys.perMinuteLimitOverride (#359), only when missing. Before or after the code. Apply seed 128 with it. Its undo file (migrations_undo/062_api_key_minute_limit.sql) is not a step."
         },
         {
+            "file": "migrations/063_enterprise_api_daily_limit.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "Each UPDATE matches only the seeded value or words, and neither number changes once somebody has chosen one, so a second run changes nothing.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "update"
+            ],
+            "allowsBecause": "update: gives the Enterprise plan 75,000 API requests a day (D-169) and corrects its seeded description.",
+            "probe": [
+                {
+                    "check": "noRow",
+                    "table": "tblSubscriptionTiers",
+                    "where": {
+                        "tierID": "enterprise",
+                        "maxAPIRequestsPerDay": null
+                    }
+                }
+            ],
+            "probeBecause": "Enterprise has a number of its own, from this file or from somebody since. If somebody set unlimited again on purpose, this looks as if the file never ran; running it then changes no number.",
+            "touches": [
+                "tblSubscriptionTiers",
+                "tblTierFeatures",
+                "tblFeatures"
+            ],
+            "after": [
+                "migrations/020_pricing_engine.sql"
+            ],
+            "note": "Gives the Enterprise plan 75,000 API requests a day (D-169) in tblSubscriptionTiers and tblTierFeatures; a number somebody has chosen is kept. NOT sharedSafe: it changes the limit live customers have. Its undo file (migrations_undo/063_enterprise_api_daily_limit.sql) is not a step."
+        },
+        {
             "file": "dry_run.sql",
             "kind": "data-move",
             "when": "both",

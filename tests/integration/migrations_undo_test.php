@@ -194,7 +194,7 @@ function g2ml_undo_snapshot(): array
     }
 
     // The tier rows hold change times, which differ from run to run.
-    $snapshot['tiers'] = g2ml_undo_query('SELECT `tierID` FROM `tblSubscriptionTiers` ORDER BY 1');
+    $snapshot['tiers'] = g2ml_undo_query('SELECT `tierID`, `maxAPIRequestsPerDay`, `tierDescription` FROM `tblSubscriptionTiers` ORDER BY 1');
 
     // Custom HTML values, while that column exists.
     if (g2ml_undo_value("SELECT COUNT(*) FROM `information_schema`.`COLUMNS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblSubscriptionTiers' AND `COLUMN_NAME` = 'hasCustomHTML'") === '1')
@@ -335,10 +335,10 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 062: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 063: undo and run again, newest first', function (): void
 {
     // Empty tables and untouched columns.
-    foreach (['062', '061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
+    foreach (['063', '062', '061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
         // The full circle.
         g2ml_undo_round_trip($number);
@@ -355,6 +355,115 @@ test('undo (#340) 042, 043, 045 to 062: undo and run again, newest first', funct
     g2ml_undo_round_trip('049');
     // The clean-up switch goes on and off.
     g2ml_undo_round_trip('052');
+});
+
+/**
+ * The Enterprise plan's daily API limit as each of the three places holds it,
+ * and its description (D-169).
+ *
+ * @return array{0: string, 1: string, 2: string, 3: string}  Fixed column, plan value, view, description.
+ */
+function g2ml_undo_enterpriseLimit(): array
+{
+    // The fixed column and the description.
+    $tier = g2ml_undo_query("SELECT `maxAPIRequestsPerDay`, `tierDescription` FROM `tblSubscriptionTiers` WHERE `tierID` = 'enterprise'")[0];
+    // The plan value row, as number or "unlimited".
+    $value = g2ml_undo_value("SELECT IF(`t`.`isUnlimited` = 1, 'unlimited', `t`.`valueInt`) FROM `tblTierFeatures` AS `t` INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID` WHERE `t`.`tierID` = 'enterprise' AND `f`.`featureSlug` = 'api.requests_per_day'");
+    // The view over the plan values.
+    $view = g2ml_undo_query("SELECT `maxAPIRequestsPerDay` FROM `vwSubscriptionTierEntitlements` WHERE `tierID` = 'enterprise'")[0][0];
+
+    // The column and the view hold NULL for unlimited.
+    $column = $tier[0];
+
+    // Say it in words.
+    if ($column === null)
+    {
+        // The column is unlimited.
+        $column = 'unlimited';
+    }
+
+    // The same for the view.
+    if ($view === null)
+    {
+        // The view is unlimited.
+        $view = 'unlimited';
+    }
+
+    // All four.
+    return [(string) $column, $value, (string) $view, (string) $tier[1]];
+}
+
+/**
+ * Put the Enterprise plan back to how it was seeded before D-169, without
+ * marking the plan value as edited.
+ *
+ * @return void
+ */
+function g2ml_undo_enterpriseOldSeed(): void
+{
+    // The fixed column and the old words.
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = NULL, `tierDescription` = 'Unlimited everything with dedicated support. For large organisations.' WHERE `tierID` = 'enterprise'");
+    // The plan value: unlimited, and its change time equal to its creation time, as a seeded row has.
+    g2ml_undo_query("UPDATE `tblTierFeatures` AS `t` INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID` SET `t`.`valueInt` = NULL, `t`.`isUnlimited` = 1, `t`.`updatedAt` = `t`.`createdAt` WHERE `t`.`tierID` = 'enterprise' AND `f`.`featureSlug` = 'api.requests_per_day'");
+}
+
+test('D-169: a new site gives Enterprise 75,000 API requests a day, everywhere it is held', function (): void
+{
+    // The words no longer promise unlimited requests.
+    assert_same(['75000', '75000', '75000', 'Unlimited links, domains and pages with dedicated support. For large organisations.'], g2ml_undo_enterpriseLimit());
+});
+
+test('D-169: migration 063 changes a seeded Enterprise plan, and can run twice', function (): void
+{
+    // How a site installed before the change looks.
+    g2ml_undo_enterpriseOldSeed();
+    // Twice.
+    g2ml_undo_run('migrations', '063');
+    g2ml_undo_run('migrations', '063');
+    // The new number in all three places.
+    assert_same(['75000', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+    // The plan value still looks as seeded, so later undo files do not take it for a person's edit.
+    assert_same('0', g2ml_undo_value("SELECT COUNT(*) FROM `tblTierFeatures` WHERE `tierID` = 'enterprise' AND NOT (`updatedAt` <=> `createdAt`)"));
+});
+
+test('D-169: migration 063 keeps a number an administrator chose, in either place', function (): void
+{
+    // Where the plan value row is.
+    $row = "UPDATE `tblTierFeatures` AS `t` INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID` SET %s WHERE `t`.`tierID` = 'enterprise' AND `f`.`featureSlug` = 'api.requests_per_day'";
+
+    // A number in the fixed column: neither copy is changed.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = 12345 WHERE `tierID` = 'enterprise'");
+    g2ml_undo_run('migrations', '063');
+    assert_same(['12345', 'unlimited', 'unlimited'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // A number in the plan value: neither copy is changed.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_query(sprintf($row, '`t`.`valueInt` = 200000, `t`.`isUnlimited` = 0'));
+    g2ml_undo_run('migrations', '063');
+    assert_same(['unlimited', '200000', '200000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // Unlimited set again by hand (the row was edited): neither copy is changed.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_query(sprintf($row, '`t`.`updatedAt` = DATE_ADD(`t`.`createdAt`, INTERVAL 1 DAY)'));
+    g2ml_undo_run('migrations', '063');
+    assert_same(['unlimited', 'unlimited', 'unlimited'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // Words somebody rewrote are kept too.
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `tierDescription` = 'Invented words' WHERE `tierID` = 'enterprise'");
+    g2ml_undo_run('migrations', '063');
+    assert_same('Invented words', g2ml_undo_enterpriseLimit()[3]);
+
+    // The undo keeps a number chosen after the migration.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_run('migrations', '063');
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = 80000 WHERE `tierID` = 'enterprise'");
+    g2ml_undo_run('migrations_undo', '063');
+    assert_same(['80000', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // Put the plan back as a new site has it, for the tests below.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_run('migrations', '063');
 });
 
 test('undo (#340) 044 and 009 to 019: undo and run again, newest first', function (): void

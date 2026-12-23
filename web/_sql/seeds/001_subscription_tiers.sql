@@ -61,11 +61,11 @@ INSERT INTO `tblSubscriptionTiers` (
 ),
 -- Enterprise tier
 (
-    'enterprise', 'Enterprise', 'Unlimited everything with dedicated support. For large organisations.',
+    'enterprise', 'Enterprise', 'Unlimited links, domains and pages with dedicated support. For large organisations.',
     49.99, 499.99, 'GBP',
     NULL,  -- unlimited links
     NULL,  -- unlimited custom domains (treated as unlimited when NULL)
-    NULL,  -- unlimited API requests
+    75000, -- maxAPIRequestsPerDay (D-169: the one Enterprise limit that is not unlimited)
     NULL,  -- unlimited LinksPages
     1, 1, 1, 1, 1, 1,  -- all features incl. custom HTML (Component C.6, #49)
     4, 1

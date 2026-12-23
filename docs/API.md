@@ -162,7 +162,7 @@ from the organisation's tier:
 | Free | 100 in the plan data, but Free has no API access (see above) |
 | Basic | 5,000 |
 | Premium | 50,000 |
-| Enterprise | no limit |
+| Enterprise | 75,000 |
 
 If the tier does not set a figure, the site-wide default `api.default_daily_limit` is used
 (5,000 as shipped).

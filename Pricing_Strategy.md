@@ -92,7 +92,8 @@ stable keys where possible, display names change.
 Granular feature slugs match the **feature registry** seeded by
 [`web/_sql/seeds/018_pricing_feature_registry.sql`](web/_sql/seeds/018_pricing_feature_registry.sql).
 `∞` = unlimited (NULL). Existing seed values are kept where sensible so current orgs see no
-regression.
+regression. (Since D-169 the plan seeded today as Enterprise has 75,000 API requests a day, not `∞`;
+the draft figures for plans above Premium would need looking at again before they are used.)
 
 | Feature (registry slug) | Type | Free | Starter | Pro | Business | Enterprise |
 |---|---|---|---|---|---|---|
@@ -108,7 +109,7 @@ regression.
 | `analytics.export_csv` | boolean | ❌ | ❌ | ✅ | ✅ | ✅ |
 | `analytics.geo_country` (MaxMind) | boolean | ❌ | ❌ | ✅ | ✅ | ✅ |
 | `api.access` | boolean | ❌ | ✅ | ✅ | ✅ | ✅ |
-| `api.requests_per_day` | quota | 100 | 5,000 | 50,000 | 250,000 | ∞ |
+| `api.requests_per_day` | quota | 100 | 5,000 | 50,000 | 250,000 | 75,000 today (D-169) |
 | `api.bulk_endpoints` | boolean | ❌ | ❌ | ✅ | ✅ | ✅ |
 | `qr.dynamic` (CueRCode) | boolean | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `qr.scan_attribution` | boolean | ❌ | ✅ | ✅ | ✅ | ✅ |

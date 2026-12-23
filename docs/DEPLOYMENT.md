@@ -2007,6 +2007,16 @@ installs already have the wider columns (`web/_sql/schema/030_analytics.sql`). I
 staff page `/staff/api-key-limits` says the migration is needed. Fresh installs already have the
 column. Running it again changes nothing. Its undo file refuses while any key has its own number.
 
+#### 📈 Migration `063` — Enterprise gets 75,000 API requests a day (D-169)
+
+`web/_sql/migrations/063_enterprise_api_daily_limit.sql` gives the Enterprise plan 75,000 API requests a day,
+both in `tblSubscriptionTiers` and in the plan's `api.requests_per_day` value, and replaces the seeded
+description "Unlimited everything…", which was no longer true. It may run before or after the upload and
+running it again changes nothing. **A number somebody has already chosen is kept:** if either place holds
+something else, neither number is changed, so check the plan afterwards
+(`SELECT maxAPIRequestsPerDay FROM tblSubscriptionTiers WHERE tierID = 'enterprise';`). Fresh installs do not
+need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2810,8 +2820,9 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
    "Create & edit short links" and "Link dynamic QR codes (CueRCode)" (`urls:read`, `urls:write`, `qr:link`; add
    `analytics:read` only if CueRCode reads the statistics routes). The key is shown once. Hand it over
    privately; never put it in a file in this repository.
-4. **How often it may call.** Enterprise sets no daily limit, so the site-wide `api.default_daily_limit`
-   (5,000 as shipped) applies to the whole organisation. For a busy service, raise the per-minute limit on
+4. **How often it may call.** Enterprise allows 75,000 requests a day, shared by the whole organisation
+   (D-169; on an existing database run migration `063`, or the site-wide `api.default_daily_limit`, 5,000 as
+   shipped, still applies). For a busy service, raise the per-minute limit on
    `/staff/api-key-limits`. A daily figure for one key has no screen:
 
    ```sql
