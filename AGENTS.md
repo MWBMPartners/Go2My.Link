@@ -1,6 +1,9 @@
 # 🤖 AGENTS.md — how Codex works in this repository
 
 This file is for **Codex** (OpenAI's coding assistant) and any other tool that reads `AGENTS.md`.
+**Every other AI system** (opencode, Grok, Kimi, DeepSeek, local models run through Ollama and the
+rest) should start here too: if a tool does not load this file by itself, tell it to read it first.
+`GEMINI.md` and `QWEN.md` point here.
 Codex reads `AGENTS.md` files automatically — the machine-wide `~/.codex/AGENTS.md`, then this one
 at the repository root — and nothing else unless asked. Claude Code gets the same project context
 through the root `CLAUDE.md` and `.claude/`. **Both tools are meant to work by the same rules.**

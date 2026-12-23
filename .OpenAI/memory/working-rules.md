@@ -6,7 +6,8 @@
 > `~/.claude/CLAUDE.md` (which `~/.codex/AGENTS.md` links to), but that file only exists on the
 > owner's own computers. This copy travels with the code, so the rules still apply on a fresh
 > clone, a cloud session, or another tool.
-> **Last revised:** 2026-11-18, rule 4 (the three tiers, each with a model and an effort level —
+> **Last revised:** 2026-12-23, rules 10 to 12 (questions while work carries on; the
+> `work-in-progress` branch; one update pull request per branch). Before that: 2026-11-18, rule 4 (the three tiers, each with a model and an effort level —
 > gather, plan, implement). Before that: 2026-11-02, rule 14 (the polish check the owner asked for
 > on 2026-10-05, #288), with one-line additions to rules 7 and 8. Before that: 2026-09-22, for owner decisions 16–19 (#243) — parallel fact-gathering (rule 4),
 > the handoff's move to `.github/HANDOFF.md` (rule 3), the dev-team plugin's code-writing skills
@@ -358,6 +359,10 @@ owner. When it is, ask **at the start**, in one numbered block: what is being as
 the recommended answer, and what will be done meanwhile — worded as simply as possible. Then carry on
 with everything that is not blocked. A decision the owner has already taken is final.
 
+*(2026-12-23, asked for by the owner.)* Put every question and decision through the tool's question
+feature (in Claude Code, "Claude Questions" cards). While an answer is awaited, keep other work going
+in the background, so waiting never stops the queue.
+
 ## 11. 📊 Progress tables
 
 Give frequent updates as a table of the queued tasks, one row per task:
@@ -369,10 +374,15 @@ Give frequent updates as a table of the queued tasks, one row per task:
 Status words: **Queued · In progress · In review · Blocked (say on what) · Done (say the commit) ·
 Dropped (say why)**. Show it at least after each finished piece and whenever the queue changes.
 
+*(2026-12-23, asked for by the owner.)* Showing a table is never a pause: carry straight on.
+
 ## 12. 🌿 One working branch, one pull request, never stacked
 
 - All work goes to **one working branch** cut from `alpha`. Commit and push each finished piece
-  there.
+  there. *(2026-12-23:)* from the merge of pull request #432 onwards that branch is
+  **`work-in-progress`**; do not open others.
+- **Dependency and security updates: one pull request per target branch** (D-146), holding every
+  update for that branch, so updates do not race each other to merge.
 - **One pull request to `alpha`, opened later, when the owner says so.** Never open a second pull
   request against the same base while one is open, and never build a pull request on top of another
   pull request's branch — two open pull requests race each other: the moment one merges, the other is
