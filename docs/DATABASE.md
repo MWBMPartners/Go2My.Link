@@ -431,7 +431,7 @@ The registry feature `analytics.retention_days` says how many days of statistics
 - Read by `g2ml_analyticsWindowDays()` in `web/_functions/analytics.php`, the same with the pricing engine off or on. People in no organisation get Free's window. Global administrators have no limit.
 - Applied to the Analytics page, the CSV download, both API analytics routes, `click_count` in the API's link replies, the click figures on the dashboard home, My Links and the edit page, and the click counts in a person's own data export (D-048, still to be confirmed by the legal review). The staff screen is not limited.
 - Country figures (D-046) are left off the Analytics page, and the CSV download and the API answer `403`, unless the plan includes them.
-- If the plan cannot be read, 30 days are shown and country figures are hidden, and the error log says so (D-045). This is the opposite of the limits on creating things.
+- If the plan cannot be read, the dashboard shows 30 days and hides country figures, and the error log says so (D-045). This is the opposite of the limits on creating things. The API answers `503` instead, so that a program does not take the shorter window as the truth (#434).
 - Windowed counts add `tblActivityLog` rows to `tblDailyClickCounts` (#256, see "Daily click counts" below), so they include Do Not Track and Global Privacy Control visits and times when `analytics.log_activity` was off. Such visits made before migration `050` were never dated and are only in the all-time counter.
 - A new page or route that shows statistics must apply it itself: the query functions do not.
 

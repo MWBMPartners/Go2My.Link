@@ -661,6 +661,14 @@ function g2ml_getOrgTier(string $orgHandle): array
         return $GLOBALS['g2ml_entitlements_org_tier_cache'][$orgHandle];
     }
 
+    $countsReads = function_exists('dbFailedReadCount'); // Not there in tests with no database layer.
+    $failedReads = 0; // Reads that had failed before this question.
+
+    if ($countsReads) // The database layer is loaded.
+    {
+        $failedReads = dbFailedReadCount(); // Before asking.
+    }
+
     if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
     {
         $read = function () use ($orgHandle): array // The ordinary resolution.
@@ -673,6 +681,13 @@ function g2ml_getOrgTier(string $orgHandle): array
     else // Live, unmarked, or nothing changed.
     {
         $tier = _g2ml_resolveOrgTier($orgHandle); // Once.
+    }
+
+    // A read failed on the way, so this answer is a guess: give it, but do not
+    // keep it, so that the next question asks the database again (#434).
+    if ($countsReads && dbFailedReadCount() !== $failedReads)
+    {
+        return $tier;
     }
 
     // Keep the answer for the rest of this request.
@@ -1083,10 +1098,8 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
  *
  * The cache lives in $GLOBALS['g2ml_feature_values_cache'][$orgHandle], and
  * g2ml_clearOrgTierCache() clears it together with the tier cache. A system
- * error (false) is cached too, deliberately: g2ml_getOrgTier() already caches
- * its own fail-open sentinel for the rest of the request, so retrying here
- * could not succeed, and it would repeat the same failed queries and log
- * lines for every feature checked on the page.
+ * error (false) is cached too, deliberately, so that a page checking many
+ * features does not repeat the same failed queries and log lines for each one.
  *
  * @param  string $orgHandle
  * @return array|false  See _g2ml_resolveFeatureValuesUncached().

@@ -56,8 +56,14 @@ info:
     refused with `503`, `error_code` `service_unavailable` and
     `Retry-After: 60` (`120` when the database cannot be reached at all).
     A read failure is not shown as an empty list, "not found", "invalid
-    key" or zero clicks. Wait and send the call again; keep the key and
-    anything you have stored. In a bulk create, a row that was not made for
+    key" or zero clicks. This includes the rate limits: if a plan, a limit
+    or the request log cannot be read, the call is refused rather than
+    judged on a guess. Nor is anything saved on a guess: when our own short
+    domains, or the organisation's short domain, cannot be read,
+    `POST /urls` and `PUT /urls/{code}` save nothing. A new link the
+    database cannot save is also `503`, with `error_code` `create_failed`
+    or `code_generation_failed`. Wait and send the call again; keep the key
+    and anything you have stored. In a bulk create, a row that was not made for
     this reason carries `service_unavailable`.
 
     ### Authentication
@@ -119,7 +125,9 @@ info:
     owned by a platform administrator are not limited by plan.
 
     If the plan cannot be checked, the request is refused with `503` and
-    `Retry-After: 60`.
+    `Retry-After: 60`. The `error_code` is `service_unavailable` when the
+    rate limit, which is checked first, could not read the plan, and
+    `plan_check_failed` when the plan check itself could not.
 
     A key works only while its owner is an administrator of the key's
     organisation (platform administrators excepted). If the owner leaves or
@@ -250,8 +258,8 @@ info:
     | `destination_invalid` | 422 | The destination is not a usable web address. |
     | `destination_own_domain` | 422 | The destination points at this service. |
     | `destination_blocked` | 422 | The destination is not a public address. |
-    | `code_generation_failed` | 422 | No short code could be made. Try again. |
-    | `create_failed` | 422 | The link could not be saved. Try again. |
+    | `code_generation_failed` | 422 or 503 | No short code could be made. Try again. `503` when the database failed. |
+    | `create_failed` | 422 or 503 | The link could not be saved. Try again. `503` when the database failed. |
     | `plan_no_country_breakdown` | 403 | The plan has no country figures. |
     | `service_unavailable` | 503 | The service cannot answer just now. |
     | `maintenance` | 503 | The service is in maintenance. |
@@ -1209,7 +1217,9 @@ components:
         data needed for the answer could not be read. The second case sends
         `Retry-After: 60`, the third `Retry-After: 120`, maintenance sends
         between 60 and 1800, and an unreadable read sends `Retry-After: 60`
-        (as does "the link limit could not be checked").
+        (as do "the link limit could not be checked" and a new link the
+        database could not save, `error_code` `create_failed` or
+        `code_generation_failed`).
       headers:
         Retry-After:
           description: Sent with every 503 except when the API is switched off. Seconds to wait before retrying.

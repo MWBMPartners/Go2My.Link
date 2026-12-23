@@ -168,9 +168,11 @@ function _g2ml_apiUrlsApplyStatisticsWindow(array $rows, array $keyRow): array
     // A plan with a window: count the clicks inside it for all these links at once.
     if ($since !== null)
     {
-        $counts = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($rows, 'urlUID')), $since);
+        $unreadableBefore = g2ml_analyticsUnreadableCount(); // Before counting.
+        $counts           = g2ml_analyticsLinkClicksSince(array_map('intval', array_column($rows, 'urlUID')), $since);
 
-        if ($counts === null) // The clicks could not be read: never report zero (#434).
+        // No counts, or counts without the daily totals: never pass them on (#434).
+        if ($counts === null || g2ml_analyticsUnreadableCount() !== $unreadableBefore)
         {
             throw g2ml_apiUnreadableError();
         }
@@ -500,7 +502,8 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
  *
  * @throws G2mlApiHandlerException  403 (QR kill-switch off / missing qr:link scope),
  *                                   409 (alias OR qr_external_uuid collision),
- *                                   422 on validation failure.
+ *                                   422 on validation failure, 503 when the
+ *                                   database cannot be read or cannot save.
  */
 function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
 {
@@ -630,6 +633,13 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         if (isset($created['error']) && is_string($created['error']))
         {
             $errorMessage = $created['error'];
+        }
+
+        // The database could not save it: "try again", under the same stable
+        // name as before (#434).
+        if (isset($created['databaseFault']) && $created['databaseFault'] === true)
+        {
+            throw new G2mlApiHandlerException(503, $errorMessage, null, g2ml_apiCreateErrorCode($created));
         }
 
         // The limit on switched-on links was reached (#146, #327 —
@@ -952,7 +962,8 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
  * @param  array $context  Carries routeParams.code and the decoded body.
  * @return array
  *
- * @throws G2mlApiHandlerException  404 (not in this org), 422 (validation).
+ * @throws G2mlApiHandlerException  404 (not in this org), 422 (validation),
+ *                                   503 (the database cannot be read).
  */
 function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 {
@@ -962,7 +973,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 
     // Check the link exists in this key's organisation before changing anything.
     $existing = dbSelectOne(
-        'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? LIMIT 1',
+        'SELECT urlUID, clickCount FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? LIMIT 1',
         'ss',
         [$code, $orgHandle]
     );
@@ -993,7 +1004,15 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         }
 
         // Run the shared destination check (the same one create and the dashboard use).
+        $failedReads      = dbFailedReadCount();
         $destinationCheck = g2ml_validateLinkDestination(trim($body['destination_url']));
+
+        // Our own short domains could not all be read, so an address that
+        // points at one might get through: refuse before saving (#434).
+        if (dbFailedReadCount() !== $failedReads)
+        {
+            throw g2ml_apiUnreadableError();
+        }
 
         if ($destinationCheck['ok'] === false)
         {
@@ -1040,6 +1059,11 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     {
         throw new G2mlApiHandlerException(422, 'At least one of destination_url, title, or tags must be supplied.');
     }
+
+    // Everything the reply needs, apart from the row itself, is read before
+    // anything is saved, so that a failed read saves nothing (#434).
+    $orgDomain = _g2ml_apiUrlsOrgDomain($orgHandle);
+    $windowed  = _g2ml_apiUrlsApplyStatisticsWindow([$existing], $keyRow)[0];
 
     // Run the UPDATE only when a field changed.
     if (count($setClauses) > 0)
@@ -1099,7 +1123,15 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         throw new RuntimeException('Updated short URL row could not be reloaded.');
     }
 
-    return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$updatedRow], $keyRow)[0], $orgHandle, _g2ml_apiUrlsOrgDomain($orgHandle));
+    // Put the click figure read before the save onto the row as stored now.
+    $updatedRow['clickCountSince'] = $windowed['clickCountSince'];
+
+    if ($windowed['clickCountSince'] !== null) // The plan shows a window of days.
+    {
+        $updatedRow['clickCount'] = $windowed['clickCount']; // The clicks inside it.
+    }
+
+    return _g2ml_apiUrlsFormatRow($updatedRow, $orgHandle, $orgDomain);
 }
 
 // ============================================================================

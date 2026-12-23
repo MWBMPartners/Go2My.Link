@@ -1055,6 +1055,15 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
     // Nothing changes on the live copy.
     if (!g2ml_testGateApiKeyAllowed((int) $row['userUID']))
     {
+        // The check could not be made: 503, not a bad key counted by the sign-in guard (#434).
+        if (g2ml_testGateApiKeyUnchecked())
+        {
+            $refusalReason = 'check_failed';
+
+            // Refuse, without having judged the key.
+            return null;
+        }
+
         // Tell the caller why this key was refused.
         $refusalReason = 'test_copy';
         // Name the key in the request log, by its number only (#351).

@@ -280,6 +280,13 @@ other creates for the same person or organisation are in progress for more than 
 `POST /urls` replies `503` and a bulk row fails with a "try again" message. The API cannot switch
 a deactivated link back on.
 
+**Nothing is saved on a guess** (#434). If our own short domains, or your organisation's short
+domain, cannot be read, `POST /urls` and `PUT /urls/{code}` reply `503` without saving anything,
+and a bulk row has the `error_code` `service_unavailable`. If the database cannot save a new
+link, `POST /urls` replies `503` with `Retry-After: 60` and the `error_code` `create_failed` or
+`code_generation_failed`. The same two names come with `422` when the cause was not a database
+failure.
+
 **A code belonging to another organisation gives exactly the same `404` as a code that does not
 exist**, so the API never reveals whether somebody else's link exists.
 
@@ -305,7 +312,8 @@ The summary takes `from`, `to` and `limit` (1 to 100, default 10).
 Each plan shows only its **statistics window** (#259): on the seeded plans, Free
 30 days, Basic 90, Premium 365, Enterprise no limit. A global administrator's
 key has no limit. The window starts at midnight UTC that many days ago.
-Everything is still stored. If the plan cannot be read, the window is 30 days.
+Everything is still stored. If the plan cannot be read, the API replies `503`
+(`service_unavailable`); the dashboard shows 30 days.
 
 - Both routes above shorten an older (or, with a window, not real) `from` to the
   oldest moment allowed. This is never an error. A range wholly before the
@@ -329,8 +337,8 @@ Everything is still stored. If the plan cannot be read, the window is 30 days.
   breakdown, because nothing else is known about those visits.
 - `dimension=countryCode` is answered only on a plan with country figures (on
   the seeded plans: Basic, Premium and Enterprise, not Free), or for a global
-  administrator's key. Otherwise, including when the plan cannot be read, the
-  reply is `403` "Country breakdown is not included in this plan."
+  administrator's key. Otherwise the reply is `403` "Country breakdown is not
+  included in this plan." If the plan cannot be read, the reply is `503`.
 
 The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `limit`, and
 `dimension`. Setting `dimension` adds a `breakdown` to the reply and may be one of
@@ -356,12 +364,14 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
 | ⏱️ 429 | Too many requests. Check `Retry-After` |
-| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), something needed for the answer could not be read (`Retry-After: 60`, `service_unavailable`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
+| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), something needed for the answer could not be read (`Retry-After: 60`, `service_unavailable`), a new link could not be saved (`Retry-After: 60`, `create_failed` or `code_generation_failed`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
 | 💥 500 | Something went wrong at our end. The cause is never revealed to the caller |
 
 **A failed read is never shown as missing data.** If the service cannot read its database while
 answering, you get `503` with `Retry-After: 60`, not an empty list, "not found", "invalid key" or
-zero clicks. Wait and send the call again; keep your key and anything you have stored. In a bulk
+zero clicks. This includes the rate limits: if a plan, a limit or the request log cannot be read,
+the call is refused with `503` rather than judged on a guess. Wait and send the call again; keep
+your key and anything you have stored. In a bulk
 create, a row that was not made for this reason has the `error_code` `service_unavailable`.
 
 ## 🔒 What happens before your request reaches a route

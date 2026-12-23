@@ -595,10 +595,10 @@ function g2ml_validateLinkDestination(string $rawURL): array
 
         // dbSelect() only ever returns array|false, so once false is
         // eliminated the remaining value is guaranteed to be an array — no
-        // separate is_array() check is needed. A read failure here keeps
-        // today's behaviour (the built-in list only) rather than blocking
-        // every destination check outright; logged once so a real database
-        // problem is not silent.
+        // separate is_array() check is needed. A read failure here carries on
+        // with the built-in list only, rather than blocking every destination
+        // check on the website and dashboard; it is logged so that it is not
+        // silent. The API refuses instead: it sees that a read failed (#434).
         if ($customDomains === false)
         {
             g2ml_serverLog('[Go2My.Link] WARNING: g2ml_validateLinkDestination could not read tblOrgShortDomains; checking against the built-in short domains only.');
@@ -766,6 +766,23 @@ function createShortURL(string $longURL, array $options = []): array
     // policy and why this now lives in one place shared with the dashboard
     // edit page and the API's PUT handler.
     // ========================================================================
+    // A link made through the API is refused rather than made on a guess (#434).
+    $isMadeByAPI = false; // The website and dashboard.
+
+    if (isset($options['createdVia']) && ($options['createdVia'] === 'api' || $options['createdVia'] === 'cuercode')) // Either API route.
+    {
+        $isMadeByAPI = true;
+    }
+
+    // The answer for that refusal. The API's handlers see the failed read and say "try again".
+    $notMade = [
+        'success'   => false,
+        'shortCode' => null,
+        'shortURL'  => null,
+        'error'     => 'Failed to create the short URL. Please try again.',
+    ];
+
+    $failedReads      = dbFailedReadCount(); // Before the check reads our own domains.
     $destinationCheck = g2ml_validateLinkDestination($longURL);
 
     // Pass on the refusal from the destination check.
@@ -778,6 +795,13 @@ function createShortURL(string $longURL, array $options = []): array
             'error'     => $destinationCheck['error'],
             'errorCode' => $destinationCheck['errorCode'],
         ];
+    }
+
+    // Our own short domains could not all be read, so this address was only
+    // checked against the built-in ones (#434).
+    if ($isMadeByAPI === true && dbFailedReadCount() !== $failedReads)
+    {
+        return $notMade;
     }
 
     // Use the cleaned address from here on.
@@ -1058,7 +1082,17 @@ function createShortURL(string $longURL, array $options = []): array
     // 📖 Reference: g2ml_linkUsesSharedShortCodes() below
     // 📖 Reference: web/_sql/schema/020_shorturls_categories_tags.sql (sharedShortCode)
     // ========================================================================
+    $failedReads          = dbFailedReadCount();
     $shortDomain          = getDefaultShortDomain($orgHandle);
+
+    // The fallback g2my.link would put the link on the wrong set of codes and
+    // give a wrong address, so stop before anything is saved (#434).
+    if ($isMadeByAPI === true && dbFailedReadCount() !== $failedReads)
+    {
+        return $notMade;
+    }
+
+    // Which set of codes the link goes into (Step 3d).
     $usesSharedShortCodes = g2ml_linkUsesSharedShortCodes($orgHandle, $shortDomain);
 
     // ========================================================================
@@ -1087,6 +1121,7 @@ function createShortURL(string $longURL, array $options = []): array
     $shortCode            = null;
     $insertResult         = false;
     $generationFailed     = false;
+    $databaseFault        = false; // True when the database itself failed, so trying again can work (#434).
     $customCodeTaken      = false;
     $qrUuidTaken          = false;
 
@@ -1192,6 +1227,7 @@ function createShortURL(string $longURL, array $options = []): array
             {
                 g2ml_serverLog('[Go2My.Link] ERROR: sp_generateShortCode — database error while generating a code for org ' . $orgHandle . ' (the MySQL message is in the dbCallProcedure line just before this one).');
                 $generationFailed = true;
+                $databaseFault    = true; // Not a shortage of codes.
                 break;
             }
 
@@ -1359,6 +1395,14 @@ function createShortURL(string $longURL, array $options = []): array
             continue;
         }
 
+        // Error numbers that mean the database refused a value itself (empty,
+        // out of range, cut short, wrong kind, too long). Those would fail
+        // every time; any other failure is the database's own (#434).
+        if (!in_array(dbLastErrno(), [1048, 1264, 1265, 1292, 1366, 1406], true))
+        {
+            $databaseFault = true;
+        }
+
         // Any other insert failure ends the attempts.
         g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
         break;
@@ -1410,6 +1454,7 @@ function createShortURL(string $longURL, array $options = []): array
             'shortURL'  => null,
             'error'     => 'Failed to generate a unique short code. Please try again.',
             'errorCode' => 'code_generation_failed',
+            'databaseFault' => $databaseFault, // The API answers 503 when true (#434).
         ];
     }
 
@@ -1424,6 +1469,7 @@ function createShortURL(string $longURL, array $options = []): array
             'shortCode' => null,
             'shortURL'  => null,
             'error'     => 'Failed to create the short URL. Please try again.',
+            'databaseFault' => $databaseFault, // The API answers 503 when true (#434).
         ];
     }
 

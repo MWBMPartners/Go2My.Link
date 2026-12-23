@@ -620,14 +620,33 @@ function g2ml_testGateApiKeyAllowed(int $ownerUserUID): bool
 {
     $copy = g2ml_testGateCurrentCopy(); // Which copy, if gated.
 
+    $GLOBALS['_g2ml_test_gate_key_unchecked'] = false; // Nothing has failed for this key yet.
+
     if ($copy === null) // Not gated.
     {
         return true; // Every key works as before.
     }
 
-    $lookup = g2ml_testGateAccountLookup($ownerUserUID, $copy, null); // Who owns the key.
+    $lookup  = g2ml_testGateAccountLookup($ownerUserUID, $copy, null); // Who owns the key.
+    $verdict = g2ml_testGateVerdict($copy, $ownerUserUID, $lookup); // The answer.
 
-    return (g2ml_testGateVerdict($copy, $ownerUserUID, $lookup) === 'allowed'); // Only an allowed owner.
+    if ($verdict === 'unavailable') // The database could not say (#434).
+    {
+        $GLOBALS['_g2ml_test_gate_key_unchecked'] = true; // Not the same as "no".
+    }
+
+    return ($verdict === 'allowed'); // Only an allowed owner.
+}
+
+/**
+ * Did the last g2ml_testGateApiKeyAllowed() answer no only because the database
+ * could not be read (#434)?
+ *
+ * @return bool
+ */
+function g2ml_testGateApiKeyUnchecked(): bool
+{
+    return (isset($GLOBALS['_g2ml_test_gate_key_unchecked']) && $GLOBALS['_g2ml_test_gate_key_unchecked'] === true); // Set just above.
 }
 
 // ============================================================================

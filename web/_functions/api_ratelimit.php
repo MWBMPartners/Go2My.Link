@@ -161,9 +161,10 @@ function _g2ml_apiRateLimitUnreadable(): array
  * @param  string $dailyFrom   The FROM and WHERE of the counting query.
  * @param  string $types       Its parameter types.
  * @param  array  $params      Its parameters.
- * @return int                 Between 1 and 86400.
+ * @return int|null            Between 1 and 86400, or null when the log could
+ *                             not be read (#434).
  */
-function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dailyFrom, string $types, array $params): int
+function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dailyFrom, string $types, array $params): ?int
 {
     $excess  = (int) $dailyRow['cnt'] - $dailyLimit; // How many beyond the limit.
     $freesIn = null; // Not known yet.
@@ -180,13 +181,18 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
             $params
         );
 
+        if ($row === false) // The read failed: any wait given now would be a guess.
+        {
+            return null; // The caller answers 503.
+        }
+
         if (is_array($row)) // Read it.
         {
             $freesIn = $row['freesIn'];
         }
     }
 
-    if ($freesIn === null) // A limit of zero, or it could not be read: the longest wait.
+    if ($freesIn === null) // A limit of zero, or no such call is left: the longest wait.
     {
         return 86400;
     }
@@ -255,6 +261,9 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $keyOrgHandle = $keyRow['orgHandle'];
     }
 
+    // Remember how many reads had failed before any limit is looked up (#434).
+    $failedReads = dbFailedReadCount();
+
     // Assume the daily limit is shared across the organisation until the key proves it has its own.
     $dailyLimitIsPerKeyOverride = false;
 
@@ -293,9 +302,16 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $burstLimit = $ownBurstLimit; // It replaces the shared limit, for this key only.
     }
 
-    // The per-minute count comes first (#435). When it already refuses, the much
-    // longer 24-hour count is not run, so a caller flooding the API with refused
-    // calls only ever costs a look at the last 60 seconds of the log.
+    // A plan or a limit that could not be read would be a guess, often a far
+    // looser one, so refuse with 503 instead (#434).
+    if (dbFailedReadCount() !== $failedReads)
+    {
+        return _g2ml_apiRateLimitUnreadable(); // Try again shortly.
+    }
+
+    // The per-minute count comes first (#435). When it refuses, the 24-hour count
+    // is not run. That only helps a caller refused by the per-minute limit: once
+    // the daily allowance is used up, every retry still runs the 24-hour count.
     $burstRow = dbSelectOne(
         'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
         . 'WHERE apiKeyUID = ? AND `responseCode` NOT IN (401, 429) AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys (#351) and refused calls (#435) use no allowance.
@@ -381,6 +397,11 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         }
 
         $retryAfter = _g2ml_apiDailyRetryAfter($dailyRow, $dailyLimit, $dailyFrom, $dailyTypes, $dailyParams); // The time really left.
+
+        if ($retryAfter === null) // The wait could not be worked out (#434).
+        {
+            return _g2ml_apiRateLimitUnreadable(); // 503, never a made-up 24 hours.
+        }
 
         return [
             'allowed'    => false,

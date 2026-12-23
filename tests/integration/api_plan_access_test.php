@@ -486,6 +486,9 @@ test('API plan (#328): over HTTP, a plan that cannot be read answers 503 with Re
     g2mlApiPlanTest_org('plan328http', $g2mlApiPlanPaid);
     $userUID = g2mlApiPlanTest_user('plan328http', 'Admin');
     $created = g2ml_apiGenerateKey($userUID, 'plan328http', 'Broken lookup', ['urls:read'], null);
+    // A daily limit of the key's own, so the rate limit does not need the plan and
+    // the plan check is what answers (without one, the rate limit says 503 first, #434).
+    dbUpdate('UPDATE `tblAPIKeys` SET `rateLimitOverride` = 100 WHERE `apiKeyUID` = ?', 'i', [$created['apiKeyUID']]);
 
     // Make the pricing engine fail for real: switch it on and hide one of the
     // tables it reads. Both are put back whatever happens.

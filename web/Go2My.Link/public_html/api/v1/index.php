@@ -26,13 +26,18 @@
  *   5. Bearer/X-API-Key extraction   -> 401 (missing)
  *   6. g2ml_apiVerifyKey()           -> 401 (invalid/expired/revoked/suspended,
  *                                       or paused until a new password, #344)
- *   7. g2ml_apiCheckRateLimit()      -> 429 + Retry-After
+ *   7. g2ml_apiCheckRateLimit()      -> 429 + Retry-After /
+ *                                       503 + Retry-After (not readable, #434)
  *   8. g2ml_apiPlanAccess()          -> 403 (plan has no API access, #328) /
  *                                       503 + Retry-After (plan not readable)
  *   9. Route + scope dispatch        -> 404 (unknown) / 403 (missing scope)
  *  10. Request body decode (POST/PUT)-> 400 (malformed JSON)
- *  11. Handler invocation (try/catch)-> expected 4xx via G2mlApiHandlerException,
- *                                       else 500 (never leaks the underlying cause)
+ *  11. Handler invocation (try/catch)-> expected 4xx, or 503 when the database
+ *                                       cannot be read or cannot save (#434),
+ *                                       via G2mlApiHandlerException, else 500
+ *                                       (never leaks the underlying cause)
+ *
+ * Steps 4 and 6 also answer 503 when the database cannot be read (#434).
  *
  * #38 shipped ONLY the framework and two exerciser endpoints (ping, account).
  * #39 adds the full urls CRUD/bulk surface, org read, the {code} route

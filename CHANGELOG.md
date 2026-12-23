@@ -12,15 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A call refused with `429` counts towards neither the per-minute limit nor the daily allowance, so a program that
   keeps retrying gets back in. It is still recorded in the request log.
 - The daily refusal's `Retry-After` is now the time really left, not always 24 hours.
-- The per-minute limit is checked first, so a flood of refused calls does not run the 24-hour count each time.
+- The per-minute limit is checked first, so a call it refuses does not run the 24-hour count. Once the daily
+  allowance is used up, every retry still runs that count.
 
 ### 🩹 The API says "try again" when it cannot read the database (#434)
 
 - Every `/api/v1` route now answers `503` with `Retry-After: 60` and `error_code` `service_unavailable` when a read
   fails. Before, it could answer with an empty list, "not found", zero clicks, a wrong or missing short address, or
   "invalid API key" (which also counted towards the failed-attempt guard).
-- If the request log cannot be read, so the rate limit cannot be checked, the call is refused with `503` rather than
-  let through uncounted.
+- If the request log, a plan or a limit cannot be read, so the rate limit cannot be checked, the call is refused
+  with `503` rather than let through uncounted or judged on a guessed plan. A guessed plan is no longer remembered
+  for the rest of the request.
+- Clicks that cannot be counted in full (the daily totals cannot be read) are `503`, not a lower figure.
+- `POST /urls` and `PUT /urls/{code}` save nothing when a short domain cannot be read.
+- A new link the database cannot save is `503`, still named `create_failed` or `code_generation_failed`.
 - The dashboard shows what it showed before.
 
 ### 🔒 API test console rebuilt with a fixed DOMPurify (D-162)

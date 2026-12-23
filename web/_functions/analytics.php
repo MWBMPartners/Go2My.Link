@@ -367,7 +367,8 @@ function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string
 
 /**
  * Write one line to the error log when the daily counts cannot be read, so a
- * count that has quietly fallen back to the log rows alone is visible.
+ * count that has quietly fallen back to the log rows alone is visible. The
+ * figure is also counted as unreadable, so the API does not give it (#434).
  *
  * @param  string $where  Which function was reading.
  * @return void
@@ -375,6 +376,7 @@ function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string
 function _g2ml_analyticsDailyReadFailed(string $where): void
 {
     g2ml_serverLog('[Go2My.Link] ERROR: ' . $where . ' could not read tblDailyClickCounts, so clicks from visitors who asked not to be tracked were left out of this count. Has migration 050 been run?');
+    _g2ml_analyticsNoteUnreadable(); // Incomplete: the API answers 503, the dashboard shows it (#434).
 }
 
 // ============================================================================
