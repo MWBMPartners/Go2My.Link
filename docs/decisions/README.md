@@ -65,7 +65,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-042](D-042-fix-captcha-before-launch.md) | 2026-11-28 | The CAPTCHA is fixed before launch, allowing the provider's addresses | In force |
 | [D-043](D-043-free-click-counts-30-days.md) | 2026-11-28 | Free click counts show the last 30 days | In force |
 | [D-044](D-044-dated-tallies-for-no-tracking-visits.md) | 2026-11-28 | Visits that ask not to be tracked are counted in dated daily totals | In force |
-| [D-045](D-045-plan-fault-shows-30-days.md) | 2026-11-28 | If the plan cannot be read, only 30 days of statistics are shown | In force |
+| [D-045](D-045-plan-fault-shows-30-days.md) | 2026-11-28 | If the plan cannot be read, only 30 days of statistics are shown | In force; narrowed by D-168 for the API |
 | [D-046](D-046-hide-countries-on-free-before-launch.md) | 2026-11-28 | Country figures are hidden from Free accounts before launch | In force |
 | [D-047](D-047-undeliverable-question-retry-then-erase.md) | 2026-11-28 | If the organisation question cannot be e-mailed, retry, then erase anyway | In force |
 | [D-048](D-048-export-click-counts-30-days-on-free.md) | 2026-11-28 | A Free person's data download shows 30-day click counts | In force |
@@ -162,7 +162,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-139](D-139-build-numbers-count-up-for-ever.md) | 2026-12-14 | Build numbers count up for ever and are never reset | In force |
 | [D-140](D-140-ownerless-organisation-links-go-to-its-administrator.md) | 2026-12-14 | Moved links with an organisation but no person go to that organisation's administrator | In force |
 | [D-141](D-141-site-stays-closed-until-the-import-check-passes.md) | 2026-12-14 | Finishing set-up does not open the site while an import has not passed its check | In force |
-| [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force; "stays private" superseded by D-153 |
+| [D-142](D-142-private-repository-free-security-tools-only.md) | 2026-12-14 | The repository stays private and uses free security tools only | In force; "stays private" superseded by D-153, "no CodeQL workflow" by D-167 |
 | [D-143](D-143-dependabot-pull-requests-merge-themselves.md) | 2026-12-14 | Dependabot update pull requests merge themselves on all four branches once every check has passed | In force |
 | [D-144](D-144-a-later-administrator-takes-over-unedited-links.md) | 2026-12-14 | An administrator who arrives on a later run takes over the unedited links | In force |
 | [D-145](D-145-github-security-trial-is-switched-on.md) | 2026-12-14 | GitHub's paid security features are used during a 30-day trial | In force |
@@ -187,3 +187,5 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-164](D-164-keep-todays-api-request-limits.md) | 2026-12-23 | The API request limits stay as they are | In force |
 | [D-165](D-165-apps-may-erase-links-with-their-own-permission.md) | 2026-12-23 | Apps may erase links, with a permission of its own | In force |
 | [D-166](D-166-check-link-destinations-with-google-web-risk.md) | 2026-12-23 | Link destinations are checked with Google Web Risk | In force |
+| [D-167](D-167-add-a-codeql-workflow-while-public.md) | 2026-12-23 | A CodeQL workflow is added, and runs only while the repository is public | In force |
+| [D-168](D-168-api-says-try-again-when-the-plan-cannot-be-read.md) | 2026-12-23 | The API says "try again" when a plan cannot be read | In force |

@@ -1,0 +1,68 @@
+# Copyright (c) 2024–2026 MWBM Partners Ltd (MWservices).
+# All rights reserved.
+#
+# This source code is proprietary and confidential.
+# Unauthorised copying, modification, or distribution is strictly prohibited.
+
+# =============================================================================
+# Go2My.Link — CodeQL code security scan (only while the repository is public)
+# =============================================================================
+#
+# CodeQL is GitHub's own code security scan. It is free on a public repository
+# and costs extra on a private one. The repository is public only for a while
+# (D-167), so every job here is skipped once it is private again.
+#
+# It reads the JavaScript and the workflow files of main, alpha, beta and
+# release-candidate. It cannot read PHP: Semgrep does that (see standards.yml
+# and security-scan.yml).
+#
+# GitHub's "default setup" for CodeQL must be switched OFF in the repository's
+# settings, or GitHub refuses the results this workflow sends.
+#
+# @package    Go2My.Link
+# @author     MWBM Partners Ltd (MWservices)
+# @since      D-167
+# @see        https://docs.github.com/en/code-security/code-scanning
+# =============================================================================
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main, alpha, beta, release-candidate]
+  pull_request:
+    branches: [main, alpha, beta, release-candidate]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyse:
+    name: CodeQL (${{ matrix.language }})
+    # Skipped on a private repository, where this scan is not free.
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # needed to send the results to GitHub
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

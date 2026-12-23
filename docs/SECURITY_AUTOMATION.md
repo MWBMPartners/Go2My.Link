@@ -89,7 +89,10 @@ GitHub reads `dependabot.yml`, the merge workflow's trigger and the weekly sched
 
 From about **2026-12-14**, these are switched on as a **free 30-day trial**: **GitHub Code Security**,
 **secret scanning** with **push protection**, **non-provider patterns** and **validity checks**, and **CodeQL
-default setup** (for GitHub Actions workflows and JavaScript/TypeScript, with the extended queries). The exact
+default setup** (for GitHub Actions workflows and JavaScript/TypeScript, with the extended queries). Default setup
+is replaced by our own workflow, `.github/workflows/codeql.yml` (D-167): **switch default setup off** (step 1
+below), or GitHub refuses the workflow's results. CodeQL itself is free while the repository is public; the
+workflow skips itself on a private repository. The exact
 end date is on the organisation's **Settings → Billing and licensing** page; put a reminder in your calendar a
 week before it.
 
@@ -111,11 +114,11 @@ What each adds while it is on, and what covers the same ground once it is off:
 | Paid feature | What it adds | Lasting free cover |
 |---|---|---|
 | Secret scanning and push protection | Spots secrets on every push and can **stop** a push that contains one. | gitleaks on every pull request and push (`standards.yml`) and weekly on each branch. It cannot stop a push; it reports afterwards. |
-| CodeQL default setup | Code scanning of the workflow files and the JavaScript, shown on the Security tab and as checks on pull requests. **CodeQL does not read PHP.** | Semgrep (reads PHP and JavaScript) on every pull request (warning only, `quality.yml`) and weekly on each branch; actionlint for the workflow files. |
+| CodeQL (`codeql.yml`) | Code scanning of the workflow files and the JavaScript, shown on the Security tab and as checks on pull requests. **CodeQL does not read PHP.** | Semgrep (reads PHP and JavaScript) on every pull request (warning only, `quality.yml`) and weekly on each branch; actionlint for the workflow files. |
 | Code Security (other parts, such as dependency review) | Not used by any workflow here. | Dependabot alerts and security updates (free). |
 
-**Nothing added here depends on the paid features.** There is no `codeql.yml` (it would clash with default
-setup) and no dependency review step. While CodeQL is on, its checks on a Dependabot pull request must finish
+**Nothing added here depends on the paid features.** `codeql.yml` is skipped on a private repository, and there
+is no dependency review step. While CodeQL is on, its checks on a Dependabot pull request must finish
 and pass like any other (rules 4 and 5); once it is off they simply do not appear, and nothing fails because of
 that.
 
