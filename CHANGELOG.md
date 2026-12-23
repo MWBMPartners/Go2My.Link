@@ -13,12 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`sh scripts/swagger-ui-build/build.sh`) so that it carries DOMPurify 3.5.2 (the part that cleans text before it
   is shown) instead of 3.4.17, which has two known faults (GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j). We go back
   to the official file once a Swagger UI release carries a fixed copy.
+- Some other packages inside the file are also newer than in the official one, because it is built from today's
+  locked versions.
 - Every package inside the file is now listed with its version and licence, with the licence texts beside it.
 
 ### 🔒 API reference manual updated to Redoc 3.4.2
 
 - 🔒 The reference manual at `/api/docs/` now uses Redoc 3.4.2, which no longer carries DOMPurify (the tool
-  with known faults accepted in D-151; the Swagger UI console still carries it). Redoc now cleans text with its
+  with known faults accepted in D-151; the console's copy is fixed by D-162, above). Redoc now cleans text with its
   own list of allowed tags, and only when asked to; this page does not ask, as before, because the only text shown
   is our own specification file.
 - ♿ The open and close buttons in the examples are 24 pixels square again after Redoc renamed them. The script that

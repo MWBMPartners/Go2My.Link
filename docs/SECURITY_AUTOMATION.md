@@ -276,8 +276,10 @@ people's pull requests; it does not change the merge workflow.
 
 `web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js` is built from the locked packages in
 `scripts/swagger-ui-build/` (decision D-162), because the official file carries a DOMPurify with known faults.
-**Nobody updates it for us:** Dependabot does not look at that folder (it is set up for GitHub Actions only), so the
-weekly scan of `.github/lint/copied-libraries.json` is what reports a fault.
+**Nobody rebuilds it for us.** Dependabot is set up to offer new versions for GitHub Actions only, but GitHub's
+security updates can still propose a change to this folder's lock file once it reaches `main` (#445). Such a change does
+nothing until the file is rebuilt with `build.sh`. The weekly scan of `.github/lint/copied-libraries.json` reports
+faults in what is actually shipped.
 
 To update it:
 
@@ -289,9 +291,10 @@ To update it:
 4. Change the `?v=` on the script line in `api/docs/swagger/index.php` (browsers keep the file for a year).
 5. Try the console in a browser: endpoints open, **Authorize**, and **Try it out** with a GET and a POST.
 
-The build leaves two packages out because their licences are not on B14's list: `tslib` (0BSD; `autolinker`'s own
-ready-made file is used instead) and `minimatch` (BlueOak-1.0.0; a small stand-in of ours, as nothing on the page
-calls it). Check both again after an update.
+Two packages have licences that are not on B14's list. `minimatch` (BlueOak-1.0.0) is left out and replaced by a
+small stand-in of ours, as nothing on the page calls it. `tslib` (0BSD) is not pulled in as a package, but a few of its
+small helper functions are written inside `autolinker`'s own ready-made file, so they are in our file. 0BSD asks for no
+credit; accepting it formally is waiting on the owner (#445). Check both again after an update.
 
 ## 🔎 Known findings (2026-12-14)
 
