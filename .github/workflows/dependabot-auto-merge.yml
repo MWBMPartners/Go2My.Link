@@ -31,12 +31,12 @@
 #       pull requests to be up to date;
 #     - CI, Standards, Quality and Lint Workflows ran on the newest commit as
 #       a pull request and passed, the named blocking checks each passed, and
-#       EVERY other run and check on that commit (push runs, CodeQL while it
-#       is switched on, any other app) has finished and passed. No checks is
+#       EVERY other run and check on that commit (push runs, CodeQL, any
+#       other app) has finished and passed (a skipped one counts). No checks is
 #       NOT a pass, so on a branch that does not have these workflows yet
 #       nothing merges.
-#   When the only obstacle is something still running (for example CodeQL,
-#   which is not in the list because GitHub runs it itself), it asks again
+#   When the only obstacle is something still running (for example a check
+#   from another app, or a run that started late), it asks again
 #   every minute for up to 20 minutes, then gives up without merging; the next
 #   finishing workflow starts a fresh decision.
 #   When the ONLY obstacle is that the branch has moved on (the pull request
@@ -81,9 +81,9 @@ name: Dependabot auto-merge
 
 on:
   workflow_run:
-    # Every workflow that can run on a Dependabot commit. "CodeQL" is
-    # GitHub's own code scanning while it is switched on; if GitHub does not
-    # start this file for it, the wait in "Decide" covers it.
+    # Every workflow that can run on a Dependabot commit. "CodeQL" is our
+    # own codeql.yml (D-167); if GitHub does not start this file for it, the
+    # wait in "Decide" covers it.
     workflows:
       - CI
       - Standards

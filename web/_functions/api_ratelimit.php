@@ -186,10 +186,12 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
             return null; // The caller answers 503.
         }
 
-        if (is_array($row)) // Read it.
+        if ($row === null) // The extra calls have aged out since they were counted: there is room now.
         {
-            $freesIn = $row['freesIn'];
+            return 1; // The shortest wait there is.
         }
+
+        $freesIn = $row['freesIn']; // When that call ages out.
     }
 
     if ($freesIn === null) // A limit of zero, or no such call is left: the longest wait.
@@ -227,8 +229,9 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
  * org pool would mean one heavily-used override key could exhaust every
  * OTHER regular key's shared budget.
  *
- * Calls answered 401 or 429 use up neither allowance (#351, #435); they are
- * still logged.
+ * Calls answered 401 or 429 use up neither allowance (#351, #435). Calls
+ * answered 503, which are our own "try again" refusals, count towards the
+ * per-minute limit and not the daily one. All of them are still logged.
  *
  * The burst limit is `api.default_per_minute`, or the key's own
  * `perMinuteLimitOverride` when staff set one (#359), counted PER-KEY
@@ -371,8 +374,8 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         $dailyParams = [$keyOrgHandle];
     }
 
-    // Which rows use up the daily allowance: the last 24 hours, without refused keys (#351) or refused calls (#435).
-    $dailyFrom .= 'AND rl.`responseCode` NOT IN (401, 429) AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)';
+    // Which rows use up the daily allowance: the last 24 hours, without refused keys (#351), refused calls (#435), or calls we could not serve (503): a fault of ours must not cost the caller their day.
+    $dailyFrom .= 'AND rl.`responseCode` NOT IN (401, 429, 503) AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)';
 
     // The count, and how long until the oldest of those rows is 24 hours old.
     $dailyRow = dbSelectOne(

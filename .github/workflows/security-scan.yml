@@ -30,9 +30,9 @@
 # A branch without the checks' files yet (for example no library list) fails
 # its check with a plain message: the files reach each branch by pull request.
 #
-# FREE TOOLS ONLY (D-142): the repository is private, so GitHub's own secret
-# scanning and CodeQL code scanning cost extra (they are on only for a 30-day
-# trial, D-145); these free tools are the lasting cover. Scheduled workflows only run from the default
+# FREE TOOLS ONLY (D-142): on a private repository GitHub's own secret
+# scanning and CodeQL code scanning cost extra. The repository is public for
+# now, but only for a while (D-167), so these free tools are the lasting cover. Scheduled workflows only run from the default
 # branch, so this does nothing until this file is on main.
 # Plain-English guide: docs/SECURITY_AUTOMATION.md.
 #

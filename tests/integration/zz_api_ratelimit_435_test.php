@@ -158,3 +158,34 @@ test('#435: the shared organisation allowance ignores refusals and gives the rea
     // Now full: the wait is until the older call ages out.
     assert_true($retryAfter >= 3590 && $retryAfter <= 3601, 'Expected about an hour, got ' . $retryAfter);
 });
+
+// Test: our own "try again" answers use up none of the daily allowance, but still slow a program down
+test('#435: calls we answered with 503 count towards the per-minute allowance and not the daily one', function () use ($db): void
+{
+    $keyRow = g2mlLimit435_key($db, 2); // Two calls a day.
+    g2mlLimit435_log($db, $keyRow, 200, 7200);
+    g2mlLimit435_log($db, $keyRow, 503, 3600, 5); // Our own faults, an hour ago.
+
+    // There is still room for one more today.
+    $answer = g2ml_apiCheckRateLimit($keyRow);
+    assert_true($answer['allowed'], 'A 503 of ours must not use up the day');
+    assert_same(1, $answer['remaining']);
+
+    // A minute full of 503s is still a full minute.
+    $busy = g2mlLimit435_key($db, null);
+    g2mlLimit435_log($db, $busy, 503, 10, 60);
+    $refused = g2ml_apiCheckRateLimit($busy);
+    assert_false($refused['allowed']);
+    assert_same('minute', $refused['window']);
+});
+
+// Test: the extra calls can age out between the count and the second read
+test('#435: when the extra calls have aged out by the second read, the daily wait is one second', function () use ($db): void
+{
+    $keyRow = g2mlLimit435_key($db, 1);
+    $from   = 'FROM tblAPIRequestLog rl WHERE rl.apiKeyUID = ? AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 1 DAY)';
+
+    // The count said three calls, and none of them is left.
+    $wait = _g2ml_apiDailyRetryAfter(array('cnt' => 3, 'freesIn' => 100), 1, $from, 'i', array($keyRow['apiKeyUID']));
+    assert_same(1, $wait);
+});

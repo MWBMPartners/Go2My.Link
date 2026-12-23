@@ -21,7 +21,8 @@
  *
  *   1. HTTPS enforcement            -> 403
  *   2. Route sanitisation            -> 404 (malformed route treated as unknown)
- *   3. api.public_enabled gate       -> 503
+ *   3. api.public_enabled gate       -> 503 (also when the settings, and so
+ *                                       the switch, cannot be read, #450)
  *   4. Pre-auth IP failed-auth backoff -> 429 (#39 — BEFORE key verification)
  *   5. Bearer/X-API-Key extraction   -> 401 (missing)
  *   6. g2ml_apiVerifyKey()           -> 401 (invalid/expired/revoked/suspended,
@@ -294,7 +295,15 @@ if (!$g2mlApiIsSecure && g2ml_getEnvironment() !== 'local')
 
 // ============================================================================
 // 🧯 Step 6: api.public_enabled master switch
+// The switch is a setting. When the settings cannot be read, nobody can know
+// whether it is off, so the call is refused with 503 rather than let in (#450).
 // ============================================================================
+if (!g2ml_settingsReadNow()) // Tried once more, and still unreadable.
+{
+    g2mlApiV1FinishUnreadable(null, $g2mlApiEndpointForLog, $g2mlApiMethod, $g2mlApiRequestStart); // "Try again".
+}
+
+// The settings are read, so the switch can be trusted; it is on unless it says off.
 $g2mlApiPublicEnabled = getSetting('api.public_enabled', true);
 
 // The master switch is off: refuse every call with 503.

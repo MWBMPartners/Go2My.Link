@@ -107,7 +107,8 @@ not clicked through for this guide.
    **Secret Protection** (this covers all four). If they appear as separate switches, switch each off.
 3. **Code Security:** same page → switch off **Code Security**.
 4. **Check:** the organisation's **Settings → Billing and licensing** shows no paid security licences in use
-   for this repository; the repository's **Security** tab no longer offers code or secret scanning.
+   for this repository; the repository's **Security** tab no longer offers secret scanning. While the
+   repository is public, code scanning stays there: it shows the results of `codeql.yml`, which is free.
 
 What each adds while it is on, and what covers the same ground once it is off:
 
@@ -118,9 +119,9 @@ What each adds while it is on, and what covers the same ground once it is off:
 | Code Security (other parts, such as dependency review) | Not used by any workflow here. | Dependabot alerts and security updates (free). |
 
 **Nothing added here depends on the paid features.** `codeql.yml` is skipped on a private repository, and there
-is no dependency review step. While CodeQL is on, its checks on a Dependabot pull request must finish
-and pass like any other (rules 4 and 5); once it is off they simply do not appear, and nothing fails because of
-that.
+is no dependency review step. While the repository is public, CodeQL's checks on a Dependabot pull request must
+finish and pass like any other (rules 4 and 5). On a private repository the scan's check still appears, marked
+"skipped", and the merge rules accept that, so nothing fails because of it.
 
 Private vulnerability reporting is a separate, free feature. On 2026-12-15 GitHub showed it as switched on for
 this public repository (D-153). `.github/SECURITY.md` still points people at the contact page; see #419 about

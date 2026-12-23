@@ -24,11 +24,12 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 1. Second review of everything on `work-in-progress`; fix; push.
 2. #436 (correct the API description), #429 (check it matches the code), then #437 to #442, #447, #448.
 3. #446: tests to bring changed-code coverage from 79.7% to 80%.
-4. Smaller follow-ups: #449, #450, #451.
+4. Smaller follow-ups: #449, #451. (#450 is fixed on `work-in-progress`, with follow-ups from the same review.)
 
 ## Waiting on the owner
 
-**Switch off CodeQL "default setup"** in the repository's settings when `codeql.yml` lands (D-167).
+**Switch off CodeQL "default setup"** in the repository's settings **before** `codeql.yml` reaches `alpha` or `main`
+(D-167).
 Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-149); signing key and
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.

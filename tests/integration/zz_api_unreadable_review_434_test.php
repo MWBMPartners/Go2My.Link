@@ -529,17 +529,21 @@ test('#434 review: a create the database could not save answers 503, keeping cre
     });
 
     // A value the database refuses is not "try again": it would fail every time.
-    g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_review_refuse` BEFORE INSERT ON `tblShortURLs` FOR EACH ROW SIGNAL SQLSTATE '22001' SET MYSQL_ERRNO = 1406");
+    // Each of the error numbers that mean this is made to happen in turn.
+    foreach (array(1048, 1264, 1265, 1292, 1366, 1406) as $number)
+    {
+        g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_review_refuse` BEFORE INSERT ON `tblShortURLs` FOR EACH ROW SIGNAL SQLSTATE '22001' SET MYSQL_ERRNO = " . $number);
 
-    // Always remove the trigger.
-    try
-    {
-        $refused = $create(array('custom_code' => 'rev-too-long'));
-        assert_same(array(422, 'create_failed'), array($refused['status'], $refused['code']));
-    }
-    finally
-    {
-        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_review_refuse`');
+        // Always remove the trigger.
+        try
+        {
+            $refused = $create(array('custom_code' => 'rev-bad-' . $number));
+            assert_same(array(422, 'create_failed'), array($refused['status'], $refused['code']), 'Error ' . $number);
+        }
+        finally
+        {
+            g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_review_refuse`');
+        }
     }
 });
 
@@ -557,4 +561,19 @@ test('#434 review: a fault in the test-copy access check gives check_failed, not
 
     // With the list readable, the same key is simply not allowed there.
     assert_same('test_copy', g2mlGateTest_verifyKey('alpha', 'alpha.go2my.link', $made['key']));
+});
+
+// Test: with the settings unreadable, nobody can know whether the API is switched off (#450)
+test('#450: with the settings unreadable the API answers 503, not as if it were switched on', function () use ($db): void
+{
+    $fixture = g2mlUnreadable_fixture($db); // Owner, key and link.
+
+    // With the settings there, ping answers.
+    assert_same(200, g2mlUnreadable_call($fixture['key'], 'GET', 'ping')['status']);
+
+    // Hide the settings, where the off switch lives.
+    g2mlUnreadable_withoutTable($db, 'tblSettings', function () use ($fixture): void
+    {
+        g2mlUnreadable_assert503(g2mlUnreadable_call($fixture['key'], 'GET', 'ping'), 'ping without tblSettings');
+    });
 });

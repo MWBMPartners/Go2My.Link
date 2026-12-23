@@ -10,11 +10,14 @@
 #
 # CodeQL is GitHub's own code security scan. It is free on a public repository
 # and costs extra on a private one. The repository is public only for a while
-# (D-167), so every job here is skipped once it is private again.
+# (D-167), so the scan is skipped once it is private again. A first small job
+# asks GitHub whether the repository is public, because a timed (scheduled) run
+# may not say so itself.
 #
 # It reads the JavaScript and the workflow files of main, alpha, beta and
-# release-candidate. It cannot read PHP: Semgrep does that (see standards.yml
-# and security-scan.yml).
+# release-candidate. It cannot read PHP: Semgrep does that (see quality.yml
+# and security-scan.yml). It also runs every Monday, so that new scan rules
+# reach code nobody is changing; a timed run only scans main.
 #
 # GitHub's "default setup" for CodeQL must be switched OFF in the repository's
 # settings, or GitHub refuses the results this workflow sends.
@@ -32,6 +35,8 @@ on:
     branches: [main, alpha, beta, release-candidate]
   pull_request:
     branches: [main, alpha, beta, release-candidate]
+  schedule:
+    - cron: '23 4 * * 1'   # Mondays at 04:23 UTC, main only
   workflow_dispatch:
 
 permissions:
@@ -42,10 +47,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  visibility:
+    name: Is the repository public?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}   # reading the repository's own basic details needs nothing more
+    outputs:
+      visibility: ${{ steps.ask.outputs.visibility }}
+    steps:
+      - name: Ask GitHub
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A failure here stops the step, so nothing is scanned on a guess.
+          visibility="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .visibility)"
+          echo "The repository is: ${visibility}"
+          echo "visibility=${visibility}" >> "${GITHUB_OUTPUT}"
+
   analyse:
     name: CodeQL (${{ matrix.language }})
+    needs: visibility
     # Skipped on a private repository, where this scan is not free.
-    if: github.event.repository.visibility == 'public'
+    if: needs.visibility.outputs.visibility == 'public'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

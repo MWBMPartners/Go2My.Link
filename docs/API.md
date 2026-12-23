@@ -183,7 +183,8 @@ per-minute limit that is 60 seconds; for the daily allowance it is the time unti
 calls are 24 hours old. If both are used up, you are told about the per-minute one first.
 
 Calls refused with `429` use up neither allowance (they are still recorded in the log), so a
-program that waits and tries again gets back in.
+program that waits and tries again gets back in. Calls answered `503` count towards the
+per-minute limit but not the daily one, so a fault on our side does not use up your day.
 
 ## 📄 What a reply looks like
 
@@ -285,7 +286,8 @@ domain, cannot be read, `POST /urls` and `PUT /urls/{code}` reply `503` without 
 and a bulk row has the `error_code` `service_unavailable`. If the database cannot save a new
 link, `POST /urls` replies `503` with `Retry-After: 60` and the `error_code` `create_failed` or
 `code_generation_failed`. The same two names come with `422` when the cause was not a database
-failure.
+failure. The one exception (decision D-037): if the link allowance itself cannot be checked, the
+link is allowed and the fault is recorded.
 
 **A code belonging to another organisation gives exactly the same `404` as a code that does not
 exist**, so the API never reveals whether somebody else's link exists.
@@ -382,13 +384,18 @@ succeeded or not. The one exception: when the database cannot be reached, the ca
 
 1. HTTPS is required (outside local development) — otherwise `403`.
 2. An unrecognised or malformed route is treated as `404`, never as a more specific error.
-3. The master switch `api.public_enabled` — `503` when the operator has switched the API off.
-4. The failed-attempt guard, by address, before any key is looked at — `429`.
+3. The master switch `api.public_enabled` — `503` when the operator has switched the API off, or
+   when the settings, and so the switch, cannot be read.
+4. The failed-attempt guard, by address, before any key is looked at — `429`, or `503` when the
+   failed attempts cannot be counted.
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
 6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
    organisation is inactive, its owner is no longer an administrator of the organisation, or
    the key is paused until its owner confirms their email address, sets a new password or accepts the Terms.
-7. The rate limits — `429` with `Retry-After`.
+   `503` if the key cannot be checked.
+7. The rate limits — `429` with `Retry-After`, or `503` if a limit, the plan or the request log
+   cannot be read. So when the plan cannot be read, a key with no daily limit of its own is told
+   `service_unavailable` here, not `plan_check_failed` at the next step.
 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
 9. Route and permission — `404` for an unknown route, `403` for a missing permission.
 10. For `POST` and `PUT`, the JSON body is read — `400` if it cannot be. An empty body is

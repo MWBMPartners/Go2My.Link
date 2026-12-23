@@ -23,17 +23,18 @@ info:
     2. Route sanitisation (an unrecognised or malformed route is treated as
        `404`, never as a different error).
     3. The public API on/off switch (`503` when the API has been switched
-       off entirely).
+       off entirely, or when the settings, and so the switch, cannot be read).
     4. Pre-authentication IP failed-auth backoff (`429` — see "Rate limiting
-       and backoff" below).
+       and backoff" below; `503` when the failures cannot be counted).
     5. Bearer / `X-API-Key` extraction (`401` when neither header carries a
        key).
     6. Key verification (`401` when the key is invalid, expired, revoked,
        suspended, its owning user/organisation is inactive, its owner is no
        longer an administrator of that organisation, or the key is paused
        until its owner confirms their email address, sets a new password or
-       accepts the Terms).
-    7. Rate limiting (`429` with `Retry-After`).
+       accepts the Terms; `503` when the key cannot be checked).
+    7. Rate limiting (`429` with `Retry-After`; `503` when a limit, the plan
+       or the request log cannot be read).
     8. Plan check (`403` when the organisation's plan does not include API
        access; `503` with `Retry-After` when that cannot be checked — see
        "Which plans include API access" below).
@@ -60,7 +61,9 @@ info:
     or the request log cannot be read, the call is refused rather than
     judged on a guess. Nor is anything saved on a guess: when our own short
     domains, or the organisation's short domain, cannot be read,
-    `POST /urls` and `PUT /urls/{code}` save nothing. A new link the
+    `POST /urls` and `PUT /urls/{code}` save nothing. The one exception: if
+    the limit on switched-on links cannot be checked, the link is allowed
+    and the fault is recorded. A new link the
     database cannot save is also `503`, with `error_code` `create_failed`
     or `code_generation_failed`. Wait and send the call again; keep the key
     and anything you have stored. In a bulk create, a row that was not made for
@@ -184,7 +187,9 @@ info:
       separately, regardless of any daily limit of its own.
 
     Calls refused with `429` use up neither allowance (they are still
-    logged), so a program that waits and tries again gets back in.
+    logged), so a program that waits and tries again gets back in. Calls
+    answered `503` count towards the per-minute limit but not the daily
+    one, so a fault on our side does not use up your day.
 
     Exceeding either window returns `429` with a `Retry-After` header: `60`
     seconds for the burst window; for the daily window, the seconds until

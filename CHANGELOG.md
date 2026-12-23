@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🩹 Follow-ups to the "try again" work (#450)
+
+- When the settings cannot be read, `/api/v1` answers `503` (`service_unavailable`). Before, the API's off switch read
+  as "on" then, so a switched-off API answered calls.
+- Calls answered `503` no longer use up the daily allowance. They still count towards the per-minute limit.
+- When calls age out while the daily wait is being worked out, `Retry-After` is 1 second, not 24 hours.
+
 ### 🩹 Refused calls no longer use up the API allowance (#435)
 
 - A call refused with `429` counts towards neither the per-minute limit nor the daily allowance, so a program that

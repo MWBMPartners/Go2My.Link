@@ -360,8 +360,8 @@ jobs:
           export G2ML_TOOLS_DIR="${RUNNER_TEMP}/page-tools"
           php scripts/ci-rendered-pages.php "${RUNNER_TEMP}/pages" sh scripts/ci-page-checks.sh
 
-  # A PHP-capable security scanner. CodeQL does not read PHP, and is left to the
-  # repository's "default setup" (docs/CI_CHECKS.md).
+  # A PHP-capable security scanner. CodeQL does not read PHP; it has its own
+  # workflow, codeql.yml (D-167).
   php-security-scan:
     name: PHP security scan (warning only)
     # Semgrep 1.99.0 needs pkg_resources, which setuptools 81 and later no
