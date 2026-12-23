@@ -352,3 +352,32 @@ test('page builder: every address it asks for has a page, and without a database
     assert_same(2, $result[0], $result[1]);
     assert_contains('No test database', $result[1]);
 });
+
+// A process stopped while saving must not leave a file the report would read.
+test('coverage data is saved whole, under a .json name only when finished (#341)', function (): void
+{
+    $folder = sys_get_temp_dir() . '/g2ml-coverage-' . bin2hex(random_bytes(8));
+    mkdir($folder, 0700, true);
+    $lines = array('web/a.php' => array(3 => 1));
+
+    // Save once, then look at what is in the folder, and always clean up.
+    try
+    {
+        assert_true(g2mlCoverage_save($folder, $lines), 'The data was not saved');
+
+        $saved = glob($folder . '/*.json');
+        assert_same(1, count($saved));
+        assert_same(0, count(glob($folder . '/*.part')));
+        assert_same(json_encode($lines), file_get_contents($saved[0]));
+    }
+    finally
+    {
+        // Remove every file the test made, then the folder.
+        foreach (glob($folder . '/*') as $file)
+        {
+            unlink($file);
+        }
+
+        rmdir($folder);
+    }
+});

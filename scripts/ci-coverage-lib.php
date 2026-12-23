@@ -98,6 +98,32 @@ function g2mlCoverage_mapToRepository(array $collected, string $root): array
 }
 
 /**
+ * Save one process's recorded lines in the data folder.
+ *
+ * The file is written under a ".part" name first and then renamed. Tests stop
+ * some of their web servers part-way, and a process stopped while writing used
+ * to leave half a ".json" file, which made the whole report unreadable. The
+ * report reads only ".json" files, so half a file is now never read.
+ * https://www.php.net/manual/en/function.rename.php
+ *
+ * @param  string                         $folder Where the data goes.
+ * @param  array<string, array<int, int>> $kept   From g2mlCoverage_mapToRepository().
+ * @return bool True when the file is in place.
+ */
+function g2mlCoverage_save(string $folder, array $kept): bool
+{
+    $name = $folder . DIRECTORY_SEPARATOR . bin2hex(random_bytes(16)); // A new name each time.
+    $text = (string) json_encode($kept); // The recorded lines.
+
+    if (file_put_contents($name . '.part', $text) !== strlen($text)) // Not all of it was written.
+    {
+        return false; // Leave the part file, which is never read.
+    }
+
+    return rename($name . '.part', $name . '.json'); // Appear all at once.
+}
+
+/**
  * The lines a diff adds or alters, read from "git diff --unified=0" output.
  * https://git-scm.com/docs/git-diff#_generating_patch_text_with_p
  *

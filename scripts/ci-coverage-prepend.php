@@ -50,8 +50,7 @@ if (extension_loaded('pcov') && getenv('G2ML_COVERAGE_DIR') !== false && getenv(
                 return; // Nothing to write.
             }
 
-            $file = getenv('G2ML_COVERAGE_DIR') . DIRECTORY_SEPARATOR . bin2hex(random_bytes(16)) . '.json'; // A new name each time.
-            file_put_contents($file, (string) json_encode($kept)); // Save for the report.
+            g2mlCoverage_save((string) getenv('G2ML_COVERAGE_DIR'), $kept); // Save for the report.
         });
     });
 }
