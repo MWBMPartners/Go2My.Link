@@ -9,12 +9,12 @@
 
 /**
  * ============================================================================
- * 📖 Go2My.Link — Public API Documentation (Redoc 3.3.0, #75, #421)
+ * 📖 Go2My.Link — Public API Documentation (Redoc 3.4.2, #75, #421)
  * ============================================================================
  *
  * Self-hosted, unauthenticated static documentation page for the versioned
  * public API (/api/v1/*). Renders web/Go2My.Link/public_html/api/openapi.yaml
- * with a copy of Redoc 3.3.0 kept on this site — vendor/redoc.standalone.js,
+ * with a copy of Redoc 3.4.2 kept on this site — vendor/redoc.standalone.js,
  * loaded by init.js as a JavaScript module (D-151) — so this page has NO
  * dependency on any external CDN for its scripts, styles, pictures or data: it
  * makes no outside request at all (D-152).
@@ -25,8 +25,7 @@
  * session without changing it, and is never stored. Its colours are in
  * redoc-theme.css, which sets Redoc's own colour names directly. That sheet
  * also holds the accessibility fixes for the viewer (#337): the focus ring and
- * the 24 pixel expand buttons. init.js gives Redoc's drop-down buttons names
- * that include their visible words, lets the search box be reached with the
+ * the 24 pixel expand buttons. init.js lets the search box be reached with the
  * keyboard, keeps Redoc's saved settings in memory rather than in the browser
  * (the cookie policy promises nothing is stored there) and turns off Redoc's
  * usage reporting.

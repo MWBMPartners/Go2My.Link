@@ -67,12 +67,12 @@
         {
             "name": "redoc",
             "ecosystem": "npm",
-            "version": "3.3.0",
+            "version": "3.4.2",
             "licence": "MIT",
-            "note": "Version taken from the text inside the bundle. The licence file is the package's own LICENSE; the bundle keeps the licence notices of the libraries inside it.",
+            "note": "Version taken from the text inside the bundle. The licence file is the package's own LICENSE; the bundle keeps some of the licence notices of the libraries inside it. The bundled libraries listed below were each looked for in the bundle; their versions are the ones locked by Redoc's own release (package-lock.json at the tag redoc@3.4.2).",
             "files": {
                 "web/Go2My.Link/public_html/api/docs/vendor/redoc.LICENSE.txt": "02c01d2ca84c2e845a48602cbb51c82b4fa25120b30b7e85045d940db50d15eb",
-                "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js": "c27c560ea76b4ce81a5731b15fdf7d83c10643640b3929cb719e66807f464524"
+                "web/Go2My.Link/public_html/api/docs/vendor/redoc.standalone.js": "a60dc97315cf40eec8edbcd52a2798c157761ca26cbaa253f22bac8d9c9c2b5a"
             }
         },
         {
@@ -104,7 +104,7 @@
             "ecosystem": "npm",
             "version": "3.4.17",
             "licence": "Apache-2.0",
-            "note": "Inside the swagger-ui and redoc bundles. DOMPurify is offered under Apache-2.0 or MPL-2.0 (a choice); the project takes Apache-2.0."
+            "note": "Inside the swagger-ui bundle only (Redoc 3.4.2 no longer carries it). DOMPurify is offered under Apache-2.0 or MPL-2.0 (a choice); the project takes Apache-2.0."
         },
         {
             "name": "react",
@@ -145,6 +145,209 @@
             "name": "punycode",
             "ecosystem": "npm",
             "version": "2.3.1",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "scheduler",
+            "ecosystem": "npm",
+            "version": "0.27.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "react-router",
+            "ecosystem": "npm",
+            "version": "8.5.3",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "styled-components",
+            "ecosystem": "npm",
+            "version": "6.5.3",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "stylis",
+            "ecosystem": "npm",
+            "version": "4.3.6",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/openapi-core",
+            "ecosystem": "npm",
+            "version": "2.97.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/config",
+            "ecosystem": "npm",
+            "version": "0.92.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/theme",
+            "ecosystem": "npm",
+            "version": "0.74.0-next.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/markdoc",
+            "ecosystem": "npm",
+            "version": "0.7.4",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/redoc-opentelemetry",
+            "ecosystem": "npm",
+            "version": "0.8.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "ulid",
+            "ecosystem": "npm",
+            "version": "3.0.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@redocly/allof-merge",
+            "ecosystem": "npm",
+            "version": "0.6.14",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "json-crawl",
+            "ecosystem": "npm",
+            "version": "0.5.3",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "jotai",
+            "ecosystem": "npm",
+            "version": "2.20.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "jotai-family",
+            "ecosystem": "npm",
+            "version": "1.1.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "json-pointer",
+            "ecosystem": "npm",
+            "version": "0.6.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "foreach",
+            "ecosystem": "npm",
+            "version": "2.0.6",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "openapi-sampler",
+            "ecosystem": "npm",
+            "version": "1.8.0",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "js-yaml",
+            "ecosystem": "npm",
+            "version": "5.4.3",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "fast-xml-parser",
+            "ecosystem": "npm",
+            "version": "5.12.1",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "fast-xml-builder",
+            "ecosystem": "npm",
+            "version": "1.3.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "path-expression-matcher",
+            "ecosystem": "npm",
+            "version": "1.6.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "xml-naming",
+            "ecosystem": "npm",
+            "version": "0.3.1",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "graphql",
+            "ecosystem": "npm",
+            "version": "16.14.2",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "protobufjs",
+            "ecosystem": "npm",
+            "version": "7.6.6",
+            "licence": "BSD-3-Clause",
+            "note": "Inside the redoc bundle, with its own small @protobufjs helper packages."
+        },
+        {
+            "name": "long",
+            "ecosystem": "npm",
+            "version": "5.3.2",
+            "licence": "Apache-2.0",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "path-browserify",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "slugify",
+            "ecosystem": "npm",
+            "version": "1.6.9",
+            "licence": "MIT",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "web-vitals",
+            "ecosystem": "npm",
+            "version": "6.2.1",
+            "licence": "Apache-2.0",
+            "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@tanstack/highlight",
+            "ecosystem": "npm",
+            "version": "0.0.10",
             "licence": "MIT",
             "note": "Inside the redoc bundle."
         }

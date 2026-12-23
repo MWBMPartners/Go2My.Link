@@ -11,7 +11,7 @@
  * 📖 Go2My.Link — API Docs Bootstrap (Redoc 3, #75, #421)
  * ============================================================================
  *
- * Starts the copy of Redoc 3.3.0 kept on this site (vendor/redoc.standalone.js)
+ * Starts the copy of Redoc 3.4.2 kept on this site (vendor/redoc.standalone.js)
  * on the published OpenAPI specification at /api/openapi.yaml.
  *
  * Redoc 3 is a JavaScript module: it has no "Redoc" global as version 2 had,
@@ -29,10 +29,8 @@
  *     only for a visitor who chose light or dark; for "same as my device"
  *     this file writes data-theme from the device, and again whenever the
  *     device changes, so Redoc and redoc-theme.css always agree.
- *   - Makes the name a screen reader hears for Redoc's drop-down buttons
- *     include the words shown on them (#337, WCAG 2.5.3).
  *   - Lets the search box be reached and opened with the keyboard (Tab, then
- *     Enter or Space); Redoc 3.3.0 only opens it with a click or Ctrl/⌘ K.
+ *     Enter or Space); Redoc 3.4.2 only opens it with a click or Ctrl/⌘ K.
  *   - Keeps the settings Redoc saves (which panels are open and so on) in
  *     memory for this visit only. Redoc would otherwise write them to the
  *     browser's local and session storage on every visit, and the site's
@@ -65,7 +63,7 @@
  * which kept the old copy (the folder's files are kept for a week) fetches
  * the new one at once after an upgrade.
  */
-var g2mlRedocAddress = '/api/docs/vendor/redoc.standalone.js?v=3.3.0'; // The copy on this site.
+var g2mlRedocAddress = '/api/docs/vendor/redoc.standalone.js?v=3.4.2'; // The copy on this site.
 
 /** What is said when the manual cannot be shown. */
 var g2mlLoadProblem = 'The API documentation viewer failed to load. Please use an up-to-date web browser and refresh the page, or contact support@go2my.link. The API specification itself is at /api/openapi.yaml.'; // Plain words.
@@ -229,72 +227,6 @@ function g2mlFollowDeviceScheme() // Light or dark for Redoc.
 }
 
 /**
- * Redoc names some drop-down buttons by what they choose ("Example",
- * "Response media type") while showing the current choice on the button
- * ("application/json"). A person using voice control says what they see, so
- * the name must contain the words shown (#337, WCAG 2.5.3). Each such button
- * is named "<what it chooses>: <what is shown>", again whenever its words
- * change.
- *
- * @param  {Element} container  Where Redoc draws.
- * @return {void}
- */
-function g2mlNameButtonsByTheirWords(container) // Label in name.
-{
-    // Name one button, if it needs it.
-    function nameOne(button) // One button.
-    {
-        var shown = button.textContent.trim(); // The words on it.
-        var name  = button.getAttribute('aria-label'); // The name it has.
-        var what  = button.getAttribute('data-g2ml-label'); // What it chooses, once saved.
-
-        if (shown === '' || name === null) // Nothing shown, or no name to mend.
-        {
-            return; // Its name is its words already, or it has none to mend.
-        }
-
-        if (what !== null && name.indexOf(what + ': ') !== 0) // Redoc has named it afresh since.
-        {
-            what = null; // Start again from Redoc's new name.
-        }
-
-        if (what === null) // Not seen before.
-        {
-            if (name.toLowerCase().indexOf(shown.toLowerCase()) !== -1) // The name already holds the words.
-            {
-                return; // Nothing to mend.
-            }
-
-            what = name; // Redoc's name says what it chooses.
-            button.setAttribute('data-g2ml-label', what); // Kept, for when the words change.
-        }
-
-        if (name !== what + ': ' + shown) // Not already right.
-        {
-            button.setAttribute('aria-label', what + ': ' + shown); // Both parts.
-        }
-    }
-
-    // Look at every named button in the viewer.
-    function nameAll() // After every change.
-    {
-        container.querySelectorAll('button[aria-label]').forEach(nameOne); // Each named button.
-    }
-
-    if (!window.MutationObserver) // A very old browser.
-    {
-        return; // The buttons keep Redoc's names.
-    }
-
-    nameAll(); // Anything already drawn.
-
-    // Redoc draws parts of the page late and changes the words on a button
-    // when the reader picks another choice, so watch for both.
-    // Reference: https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
-    new window.MutationObserver(nameAll).observe(container, { childList: true, subtree: true, characterData: true }); // Every change inside the viewer.
-}
-
-/**
  * Redoc 3 draws its search box as a plain box that opens the search window
  * when clicked. It cannot be reached with the Tab key, and a screen reader is
  * not told what it is; only a key combination (Ctrl or Cmd with K) opens it
@@ -402,8 +334,7 @@ function g2mlStartManual() // Once the page is read.
             navigation: { actions: { hide: true } } // No Copy / "More actions" menu (D-152).
         };
 
-        g2mlNameButtonsByTheirWords(container); // Started before Redoc draws.
-        g2mlExplainLoadFailure(container); // Also started before Redoc draws.
+        g2mlExplainLoadFailure(container); // Started before Redoc draws.
         g2mlMakeSearchReachable(container); // And this.
 
         // Started inside a promise, so that an error thrown at once and a

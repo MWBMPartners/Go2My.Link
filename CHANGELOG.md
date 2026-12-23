@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 API reference manual updated to Redoc 3.4.2
+
+- 🔒 The reference manual at `/api/docs/` now uses Redoc 3.4.2, which no longer carries DOMPurify (the tool
+  with known faults accepted in D-151; the Swagger UI console still carries it). Redoc now cleans text with its
+  own list of allowed tags, and only when asked to; this page does not ask, as before, because the only text shown
+  is our own specification file.
+- ♿ The open and close buttons in the examples are 24 pixels square again after Redoc renamed them. The script that
+  renamed Redoc's drop-down buttons was removed, as Redoc now names them with their visible words.
+
 ### Added
 
 - The list of third-party libraries copied into `web/` (`.github/lint/copied-libraries.json`), so the weekly security scan can check them (#341, #420).

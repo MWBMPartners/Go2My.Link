@@ -9,7 +9,7 @@
 # =============================================================================
 #
 # The site-wide Content-Security-Policy (public_html/.htaccess) is correct
-# for every other page on this component, but the self-hosted Redoc 3.3.0
+# for every other page on this component, but the self-hosted Redoc 3.4.2
 # bundle powering THIS directory's docs UI (#421, D-151) needs things the
 # site-wide policy does not grant, and the site-wide policy grants things this
 # page does not need. The policy below was checked in a browser against the
@@ -35,7 +35,7 @@
 # component via a relative path. Redoc's own usage reports are switched off
 # in init.js, and connect-src 'self' would block them in any case.
 #
-#   3. No outside address is allowed (D-152). Redoc 3.3.0 tries to draw its
+#   3. No outside address is allowed (D-152). Redoc 3.4.2 tries to draw its
 #      own logo from Redocly's server next to the "API docs by" link at the
 #      foot of the left-hand menu, and no option turns that off. img-src does
 #      not allow that server, so nothing is fetched: the browser refuses it and

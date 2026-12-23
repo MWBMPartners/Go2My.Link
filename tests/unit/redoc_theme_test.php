@@ -332,11 +332,10 @@ test('redoc #354: every colour Redoc fixes in its own code has been looked at', 
     // sets. These are the few written into its code as fixed values.
     // "property: value" => [how often, the words in redoc-theme.css that replace it, or '' with the reason beside it].
     $known = array(
-        'background: #0044d4' => array(1, ''), // The "Redoc 3.3.0" note Redoc writes to the browser's console, not the page.
+        'background: #0044d4' => array(1, ''), // The "Redoc 3.4.2" note Redoc writes to the browser's console, not the page.
         'background: #ffffff' => array(1, ''), // The same console note.
         'color: #0044d4'      => array(1, ''), // The same console note.
         'color: #fff'         => array(1, ''), // The same console note.
-        'color: #999'         => array(1, ''), // The credit line of Redoc's diagram drawer, which our specification never uses.
         'color: #ffffff'      => array(1, ''), // The button on the page Redoc shows if it crashes while drawing; never seen in use.
         'color: grey'         => array(1, ''), // Line numbers with code colours switched off, which this page does not do.
     );

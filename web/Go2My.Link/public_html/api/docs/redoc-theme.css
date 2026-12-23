@@ -8,7 +8,7 @@
 
 /**
  * ============================================================================
- * 🎨 Go2My.Link — Colours of the API reference page (Redoc 3.3.0, D-097, D-151)
+ * 🎨 Go2My.Link — Colours of the API reference page (Redoc 3.4.2, D-097, D-151)
  * ============================================================================
  *
  * The page follows the visitor's Display settings and, where they say "same as
@@ -87,6 +87,159 @@
     --g2ml-redoc-nav-text: #ffffff; /* Words in the top bar. */
     --g2ml-redoc-ring: #0a58ca; /* The focus ring. */
     --g2ml-redoc-scheme: light; /* Whether the browser's own parts (scroll bars, lists) are light or dark. */
+
+    /* ==========================================================================
+       3. Redoc's own colour names, set from ours.
+
+       Redoc 3 takes every colour from CSS custom properties ("tokens"), declared
+       on the page element with no weight at all (":where(:root)"), with a second
+       set for dark. A rule on ":root" therefore always wins, in light and dark
+       alike, and anything Redoc works out from these names follows them. The
+       names were read from the 3.3.0 bundle and all are still in 3.4.2; an upgrade may rename some, which
+       the browser check in tests/unit/redoc_theme_test.php's notes describes.
+       ========================================================================== */
+    /* The grey steps most of Redoc's other names are built from: 1 is the
+       palest surface, 11 the strongest words, in light and dark alike. */
+    --color-white: var(--g2ml-redoc-page); /* Redoc's "white" is the page, in dark too. */
+    --color-black: var(--g2ml-redoc-text); /* And its "black" is the words. */
+    --color-warm-grey-1: var(--g2ml-redoc-nested); /* Raised boxes. */
+    --color-warm-grey-2: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --color-warm-grey-3: var(--g2ml-redoc-hover); /* Fills: Redoc uses steps 3 and 4 behind words as well as for faint lines, */
+    --color-warm-grey-4: var(--g2ml-redoc-menu-active); /* so they are fills here; the lines that matter are set below by name. */
+    --color-warm-grey-5: var(--g2ml-redoc-line); /* Lines that must be seen. */
+    --color-warm-grey-6: var(--g2ml-redoc-text-muted); /* Hints. */
+    --color-warm-grey-7: var(--g2ml-redoc-text-muted); /* Descriptions. */
+    --color-warm-grey-8: var(--g2ml-redoc-text); /* Words. */
+    --color-warm-grey-9: var(--g2ml-redoc-text); /* Words. */
+    --color-warm-grey-10: var(--g2ml-redoc-text); /* Words. */
+    --color-warm-grey-11: var(--g2ml-redoc-text); /* Words. */
+    --color-hover-base: var(--g2ml-redoc-hover); /* Under the pointer. */
+
+    /* Surfaces. */
+    --bg-color: var(--g2ml-redoc-page); /* The page. */
+    --bg-color-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --bg-color-active: var(--g2ml-redoc-menu-active); /* Pressed or chosen. */
+    --bg-color-tonal: var(--g2ml-redoc-nested); /* The search box and other tinted boxes. */
+    --bg-color-tonal-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --bg-color-tonal-active: var(--g2ml-redoc-menu-active); /* Pressed. */
+    --bg-color-raised: var(--g2ml-redoc-page); /* Drop-down menus and pop-ups. */
+    --layer-color: var(--g2ml-redoc-nested); /* The example boxes. */
+    --layer-color-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --layer-color-active: var(--g2ml-redoc-menu-active); /* Pressed. */
+    --layer-color-ontonal: var(--g2ml-redoc-page); /* A box inside a tinted box. */
+    --layer-color-ontonal-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --layer-color-raised: var(--g2ml-redoc-page); /* A raised box. */
+
+    /* Words. */
+    --text-color-primary: var(--g2ml-redoc-text); /* Headings and names. */
+    --text-color-secondary: var(--g2ml-redoc-text); /* Most of the words. */
+    --text-color-description: var(--g2ml-redoc-text-muted); /* Descriptions. */
+    --text-color-helper: var(--g2ml-redoc-text-muted); /* Hints. */
+    --text-color-disabled: var(--g2ml-redoc-text-muted); /* Greyed out, still readable. */
+    --text-color-inverse: var(--g2ml-redoc-page); /* Words on a filled box. */
+    --text-color-on-color: var(--g2ml-redoc-on-link); /* Words on the accent colour. */
+    --input-content-placeholder-color: var(--g2ml-redoc-text-muted); /* The hint in the search box. */
+    --input-content-color-active: var(--g2ml-redoc-text); /* What is typed. */
+    --tooltip-bg-color: var(--g2ml-redoc-text); /* A small pop-up note. */
+    --tooltip-text-color: var(--g2ml-redoc-page); /* Its words. */
+
+    /* Lines. */
+    --border-color-primary: var(--g2ml-redoc-line); /* Edges that must be seen. */
+    --border-color-secondary: var(--g2ml-redoc-border); /* Other lines. */
+    --button-border-color-focused: var(--g2ml-redoc-ring); /* Redoc's own focus edge. */
+
+    /* Links and the accent colour. */
+    --link-color-primary: var(--g2ml-redoc-link); /* Links. */
+    --link-color-primary-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
+    --link-color-primary-pressed: var(--g2ml-redoc-link-hover); /* Pressed. */
+    --link-color-visited: var(--g2ml-redoc-link); /* Visited links look the same. */
+    --color-primary-base: var(--g2ml-redoc-link); /* Filled buttons and underlines. */
+    --color-primary-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
+    --color-primary-active: var(--g2ml-redoc-link-hover); /* Pressed. */
+    --color-primary-text: var(--g2ml-redoc-menu-accent); /* The current menu row's words. */
+    --color-primary-text-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
+    --color-primary-text-active: var(--g2ml-redoc-link-hover); /* Pressed. */
+    --color-primary-bg: var(--g2ml-redoc-menu-active); /* The current menu row. */
+    --color-primary-bg-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
+    --color-primary-border: var(--g2ml-redoc-line); /* An accent edge. */
+    --color-primary-border-hover: var(--g2ml-redoc-link); /* Under the pointer. */
+
+    /* Answers and notes: success, warning, error, information. */
+    --color-success-base: var(--g2ml-redoc-success); /* Words and marks. */
+    --color-success-hover: var(--g2ml-redoc-success); /* Under the pointer. */
+    --color-success-active: var(--g2ml-redoc-success); /* Pressed. */
+    --color-success-text: var(--g2ml-redoc-success); /* Words. */
+    --color-success-text-hover: var(--g2ml-redoc-success); /* Under the pointer. */
+    --color-success-text-active: var(--g2ml-redoc-success); /* Pressed. */
+    --color-success-bg: var(--g2ml-redoc-success-back); /* Behind. */
+    --color-success-bg-hover: var(--g2ml-redoc-success-back); /* Behind, under the pointer. */
+    --color-success-border: var(--g2ml-redoc-success); /* Edge. */
+    --color-success-border-hover: var(--g2ml-redoc-success); /* Edge under the pointer. */
+    --color-warning-base: var(--g2ml-redoc-warning); /* Words and marks. */
+    --color-warning-hover: var(--g2ml-redoc-warning); /* Under the pointer. */
+    --color-warning-active: var(--g2ml-redoc-warning); /* Pressed. */
+    --color-warning-text: var(--g2ml-redoc-warning); /* Words. */
+    --color-warning-text-hover: var(--g2ml-redoc-warning); /* Under the pointer. */
+    --color-warning-text-active: var(--g2ml-redoc-warning); /* Pressed. */
+    --color-warning-bg: var(--g2ml-redoc-warning-back); /* Behind. */
+    --color-warning-bg-hover: var(--g2ml-redoc-warning-back); /* Behind, under the pointer. */
+    --color-warning-border: var(--g2ml-redoc-warning); /* Edge. */
+    --color-warning-border-hover: var(--g2ml-redoc-warning); /* Edge under the pointer. */
+    --color-error-base: var(--g2ml-redoc-error); /* Words and marks, and "required". */
+    --color-error-hover: var(--g2ml-redoc-error); /* Under the pointer. */
+    --color-error-active: var(--g2ml-redoc-error); /* Pressed. */
+    --color-error-text: var(--g2ml-redoc-error); /* Words. */
+    --color-error-text-hover: var(--g2ml-redoc-error); /* Under the pointer. */
+    --color-error-text-active: var(--g2ml-redoc-error); /* Pressed. */
+    --color-error-bg: var(--g2ml-redoc-error-back); /* Behind. */
+    --color-error-bg-hover: var(--g2ml-redoc-error-back); /* Behind, under the pointer. */
+    --color-error-border: var(--g2ml-redoc-error); /* Edge. */
+    --color-error-border-hover: var(--g2ml-redoc-error); /* Edge under the pointer. */
+    --color-info-base: var(--g2ml-redoc-info); /* Words and marks. */
+    --color-info-hover: var(--g2ml-redoc-info); /* Under the pointer. */
+    --color-info-active: var(--g2ml-redoc-info); /* Pressed. */
+    --color-info-text: var(--g2ml-redoc-info); /* Words. */
+    --color-info-text-hover: var(--g2ml-redoc-info); /* Under the pointer. */
+    --color-info-text-active: var(--g2ml-redoc-info); /* Pressed. */
+    --color-info-bg: var(--g2ml-redoc-info-back); /* Behind. */
+    --color-info-bg-hover: var(--g2ml-redoc-info-back); /* Behind, under the pointer. */
+    --color-info-border: var(--g2ml-redoc-info); /* Edge. */
+    --color-info-border-hover: var(--g2ml-redoc-info); /* Edge under the pointer. */
+
+    /* Code inside a sentence, and examples. */
+    --inline-code-text-color: var(--g2ml-redoc-code); /* Code inside a sentence. */
+    --inline-code-bg-color: var(--g2ml-redoc-code-back); /* Behind it. */
+    --inline-code-border-color: var(--g2ml-redoc-border); /* Its edge. */
+    --schema-inline-bg-color: var(--g2ml-redoc-code-back); /* Behind an example value, a default or a choice (Redoc paints these with a line colour). */
+    --schema-inline-border-color: var(--g2ml-redoc-border); /* Their edge. */
+    --schema-inline-code-text-color: var(--g2ml-redoc-text); /* Their words. */
+    --code-block-text-color: var(--g2ml-redoc-text); /* An example's words. */
+    --code-block-tokens-default-color: var(--g2ml-redoc-text); /* Plain parts of an example. */
+    --code-block-tokens-comment-color: var(--g2ml-redoc-text-muted); /* Notes in an example. */
+    --code-block-tokens-boolean-color: var(--g2ml-redoc-token-boolean); /* True and false. */
+    --code-block-tokens-string-color: var(--g2ml-redoc-token-string); /* Text values. */
+    --code-block-tokens-property-string-color: var(--g2ml-redoc-token-key); /* Names. */
+    --code-block-tokens-link-color: var(--g2ml-redoc-link); /* Links. */
+    --code-block-tokens-operator-color: var(--g2ml-redoc-token-other); /* Signs. */
+    --code-block-tokens-keyword-color: var(--g2ml-redoc-token-other); /* Keywords. */
+    --code-block-tokens-regex-color: var(--g2ml-redoc-token-other); /* Patterns. */
+    --code-block-tokens-regex-char-escape-color: var(--g2ml-redoc-token-other); /* Inside patterns. */
+    --code-block-tokens-deleted-color: var(--g2ml-redoc-token-boolean); /* Removed lines. */
+    --code-block-tokens-class-name-color: var(--g2ml-redoc-token-other); /* Names of kinds. */
+    --code-block-tokens-function-color: var(--g2ml-redoc-token-other); /* Names of actions. */
+    --code-block-tokens-invalid-color: var(--g2ml-redoc-error); /* Mistakes. */
+    --code-block-tokens-markup-foreground-color: var(--g2ml-redoc-token-string); /* Marked-up words. */
+    --code-block-tokens-markup-quote-color: var(--g2ml-redoc-token-string); /* Quotes. */
+    --code-block-tokens-warm-foreground-color: var(--g2ml-redoc-text); /* Plain marked-up words. */
+
+    /* The left-hand menu. */
+    --sidebar-bg-color: var(--g2ml-redoc-menu); /* The menu. */
+    --sidebar-text-color: var(--g2ml-redoc-menu-text); /* Its words. */
+    --tree-content-color-default: var(--g2ml-redoc-menu-text); /* Its words. */
+    --tree-content-color-hover: var(--g2ml-redoc-menu-text); /* Under the pointer. */
+    --menu-item-color-active: var(--g2ml-redoc-menu-accent); /* The current row's words. */
+    --menu-item-bg-color-active: var(--g2ml-redoc-menu-active); /* The current row. */
+    --menu-item-bg-color-hover: var(--g2ml-redoc-hover); /* A row under the pointer. */
 }
 
 /* The device asks for dark, and light was not chosen. */
@@ -674,163 +827,6 @@ a[href="https://redocly.com/redoc/"]:empty::after
     outline-offset: 2px; /* Clear of the words. */
 }
 
-/* ==========================================================================
-   3. Redoc's own colour names, set from ours.
-
-   Redoc 3 takes every colour from CSS custom properties ("tokens"), declared
-   on the page element with no weight at all (":where(:root)"), with a second
-   set for dark. A rule on ":root" therefore always wins, in light and dark
-   alike, and anything Redoc works out from these names follows them. The
-   names were read from the 3.3.0 bundle; an upgrade may rename some, which
-   the browser check in tests/unit/redoc_theme_test.php's notes describes.
-   ========================================================================== */
-
-:root
-{
-    /* The grey steps most of Redoc's other names are built from: 1 is the
-       palest surface, 11 the strongest words, in light and dark alike. */
-    --color-white: var(--g2ml-redoc-page); /* Redoc's "white" is the page, in dark too. */
-    --color-black: var(--g2ml-redoc-text); /* And its "black" is the words. */
-    --color-warm-grey-1: var(--g2ml-redoc-nested); /* Raised boxes. */
-    --color-warm-grey-2: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --color-warm-grey-3: var(--g2ml-redoc-hover); /* Fills: Redoc uses steps 3 and 4 behind words as well as for faint lines, */
-    --color-warm-grey-4: var(--g2ml-redoc-menu-active); /* so they are fills here; the lines that matter are set below by name. */
-    --color-warm-grey-5: var(--g2ml-redoc-line); /* Lines that must be seen. */
-    --color-warm-grey-6: var(--g2ml-redoc-text-muted); /* Hints. */
-    --color-warm-grey-7: var(--g2ml-redoc-text-muted); /* Descriptions. */
-    --color-warm-grey-8: var(--g2ml-redoc-text); /* Words. */
-    --color-warm-grey-9: var(--g2ml-redoc-text); /* Words. */
-    --color-warm-grey-10: var(--g2ml-redoc-text); /* Words. */
-    --color-warm-grey-11: var(--g2ml-redoc-text); /* Words. */
-    --color-hover-base: var(--g2ml-redoc-hover); /* Under the pointer. */
-
-    /* Surfaces. */
-    --bg-color: var(--g2ml-redoc-page); /* The page. */
-    --bg-color-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --bg-color-active: var(--g2ml-redoc-menu-active); /* Pressed or chosen. */
-    --bg-color-tonal: var(--g2ml-redoc-nested); /* The search box and other tinted boxes. */
-    --bg-color-tonal-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --bg-color-tonal-active: var(--g2ml-redoc-menu-active); /* Pressed. */
-    --bg-color-raised: var(--g2ml-redoc-page); /* Drop-down menus and pop-ups. */
-    --layer-color: var(--g2ml-redoc-nested); /* The example boxes. */
-    --layer-color-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --layer-color-active: var(--g2ml-redoc-menu-active); /* Pressed. */
-    --layer-color-ontonal: var(--g2ml-redoc-page); /* A box inside a tinted box. */
-    --layer-color-ontonal-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --layer-color-raised: var(--g2ml-redoc-page); /* A raised box. */
-
-    /* Words. */
-    --text-color-primary: var(--g2ml-redoc-text); /* Headings and names. */
-    --text-color-secondary: var(--g2ml-redoc-text); /* Most of the words. */
-    --text-color-description: var(--g2ml-redoc-text-muted); /* Descriptions. */
-    --text-color-helper: var(--g2ml-redoc-text-muted); /* Hints. */
-    --text-color-disabled: var(--g2ml-redoc-text-muted); /* Greyed out, still readable. */
-    --text-color-inverse: var(--g2ml-redoc-page); /* Words on a filled box. */
-    --text-color-on-color: var(--g2ml-redoc-on-link); /* Words on the accent colour. */
-    --input-content-placeholder-color: var(--g2ml-redoc-text-muted); /* The hint in the search box. */
-    --input-content-color-active: var(--g2ml-redoc-text); /* What is typed. */
-    --tooltip-bg-color: var(--g2ml-redoc-text); /* A small pop-up note. */
-    --tooltip-text-color: var(--g2ml-redoc-page); /* Its words. */
-
-    /* Lines. */
-    --border-color-primary: var(--g2ml-redoc-line); /* Edges that must be seen. */
-    --border-color-secondary: var(--g2ml-redoc-border); /* Other lines. */
-    --button-border-color-focused: var(--g2ml-redoc-ring); /* Redoc's own focus edge. */
-
-    /* Links and the accent colour. */
-    --link-color-primary: var(--g2ml-redoc-link); /* Links. */
-    --link-color-primary-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
-    --link-color-primary-pressed: var(--g2ml-redoc-link-hover); /* Pressed. */
-    --link-color-visited: var(--g2ml-redoc-link); /* Visited links look the same. */
-    --color-primary-base: var(--g2ml-redoc-link); /* Filled buttons and underlines. */
-    --color-primary-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
-    --color-primary-active: var(--g2ml-redoc-link-hover); /* Pressed. */
-    --color-primary-text: var(--g2ml-redoc-menu-accent); /* The current menu row's words. */
-    --color-primary-text-hover: var(--g2ml-redoc-link-hover); /* Under the pointer. */
-    --color-primary-text-active: var(--g2ml-redoc-link-hover); /* Pressed. */
-    --color-primary-bg: var(--g2ml-redoc-menu-active); /* The current menu row. */
-    --color-primary-bg-hover: var(--g2ml-redoc-hover); /* Under the pointer. */
-    --color-primary-border: var(--g2ml-redoc-line); /* An accent edge. */
-    --color-primary-border-hover: var(--g2ml-redoc-link); /* Under the pointer. */
-
-    /* Answers and notes: success, warning, error, information. */
-    --color-success-base: var(--g2ml-redoc-success); /* Words and marks. */
-    --color-success-hover: var(--g2ml-redoc-success); /* Under the pointer. */
-    --color-success-active: var(--g2ml-redoc-success); /* Pressed. */
-    --color-success-text: var(--g2ml-redoc-success); /* Words. */
-    --color-success-text-hover: var(--g2ml-redoc-success); /* Under the pointer. */
-    --color-success-text-active: var(--g2ml-redoc-success); /* Pressed. */
-    --color-success-bg: var(--g2ml-redoc-success-back); /* Behind. */
-    --color-success-bg-hover: var(--g2ml-redoc-success-back); /* Behind, under the pointer. */
-    --color-success-border: var(--g2ml-redoc-success); /* Edge. */
-    --color-success-border-hover: var(--g2ml-redoc-success); /* Edge under the pointer. */
-    --color-warning-base: var(--g2ml-redoc-warning); /* Words and marks. */
-    --color-warning-hover: var(--g2ml-redoc-warning); /* Under the pointer. */
-    --color-warning-active: var(--g2ml-redoc-warning); /* Pressed. */
-    --color-warning-text: var(--g2ml-redoc-warning); /* Words. */
-    --color-warning-text-hover: var(--g2ml-redoc-warning); /* Under the pointer. */
-    --color-warning-text-active: var(--g2ml-redoc-warning); /* Pressed. */
-    --color-warning-bg: var(--g2ml-redoc-warning-back); /* Behind. */
-    --color-warning-bg-hover: var(--g2ml-redoc-warning-back); /* Behind, under the pointer. */
-    --color-warning-border: var(--g2ml-redoc-warning); /* Edge. */
-    --color-warning-border-hover: var(--g2ml-redoc-warning); /* Edge under the pointer. */
-    --color-error-base: var(--g2ml-redoc-error); /* Words and marks, and "required". */
-    --color-error-hover: var(--g2ml-redoc-error); /* Under the pointer. */
-    --color-error-active: var(--g2ml-redoc-error); /* Pressed. */
-    --color-error-text: var(--g2ml-redoc-error); /* Words. */
-    --color-error-text-hover: var(--g2ml-redoc-error); /* Under the pointer. */
-    --color-error-text-active: var(--g2ml-redoc-error); /* Pressed. */
-    --color-error-bg: var(--g2ml-redoc-error-back); /* Behind. */
-    --color-error-bg-hover: var(--g2ml-redoc-error-back); /* Behind, under the pointer. */
-    --color-error-border: var(--g2ml-redoc-error); /* Edge. */
-    --color-error-border-hover: var(--g2ml-redoc-error); /* Edge under the pointer. */
-    --color-info-base: var(--g2ml-redoc-info); /* Words and marks. */
-    --color-info-hover: var(--g2ml-redoc-info); /* Under the pointer. */
-    --color-info-active: var(--g2ml-redoc-info); /* Pressed. */
-    --color-info-text: var(--g2ml-redoc-info); /* Words. */
-    --color-info-text-hover: var(--g2ml-redoc-info); /* Under the pointer. */
-    --color-info-text-active: var(--g2ml-redoc-info); /* Pressed. */
-    --color-info-bg: var(--g2ml-redoc-info-back); /* Behind. */
-    --color-info-bg-hover: var(--g2ml-redoc-info-back); /* Behind, under the pointer. */
-    --color-info-border: var(--g2ml-redoc-info); /* Edge. */
-    --color-info-border-hover: var(--g2ml-redoc-info); /* Edge under the pointer. */
-
-    /* Code inside a sentence, and examples. */
-    --inline-code-text-color: var(--g2ml-redoc-code); /* Code inside a sentence. */
-    --inline-code-bg-color: var(--g2ml-redoc-code-back); /* Behind it. */
-    --inline-code-border-color: var(--g2ml-redoc-border); /* Its edge. */
-    --schema-inline-bg-color: var(--g2ml-redoc-code-back); /* Behind an example value, a default or a choice (Redoc paints these with a line colour). */
-    --schema-inline-border-color: var(--g2ml-redoc-border); /* Their edge. */
-    --schema-inline-code-text-color: var(--g2ml-redoc-text); /* Their words. */
-    --code-block-text-color: var(--g2ml-redoc-text); /* An example's words. */
-    --code-block-tokens-default-color: var(--g2ml-redoc-text); /* Plain parts of an example. */
-    --code-block-tokens-comment-color: var(--g2ml-redoc-text-muted); /* Notes in an example. */
-    --code-block-tokens-boolean-color: var(--g2ml-redoc-token-boolean); /* True and false. */
-    --code-block-tokens-string-color: var(--g2ml-redoc-token-string); /* Text values. */
-    --code-block-tokens-property-string-color: var(--g2ml-redoc-token-key); /* Names. */
-    --code-block-tokens-link-color: var(--g2ml-redoc-link); /* Links. */
-    --code-block-tokens-operator-color: var(--g2ml-redoc-token-other); /* Signs. */
-    --code-block-tokens-keyword-color: var(--g2ml-redoc-token-other); /* Keywords. */
-    --code-block-tokens-regex-color: var(--g2ml-redoc-token-other); /* Patterns. */
-    --code-block-tokens-regex-char-escape-color: var(--g2ml-redoc-token-other); /* Inside patterns. */
-    --code-block-tokens-deleted-color: var(--g2ml-redoc-token-boolean); /* Removed lines. */
-    --code-block-tokens-class-name-color: var(--g2ml-redoc-token-other); /* Names of kinds. */
-    --code-block-tokens-function-color: var(--g2ml-redoc-token-other); /* Names of actions. */
-    --code-block-tokens-invalid-color: var(--g2ml-redoc-error); /* Mistakes. */
-    --code-block-tokens-markup-foreground-color: var(--g2ml-redoc-token-string); /* Marked-up words. */
-    --code-block-tokens-markup-quote-color: var(--g2ml-redoc-token-string); /* Quotes. */
-    --code-block-tokens-warm-foreground-color: var(--g2ml-redoc-text); /* Plain marked-up words. */
-
-    /* The left-hand menu. */
-    --sidebar-bg-color: var(--g2ml-redoc-menu); /* The menu. */
-    --sidebar-text-color: var(--g2ml-redoc-menu-text); /* Its words. */
-    --tree-content-color-default: var(--g2ml-redoc-menu-text); /* Its words. */
-    --tree-content-color-hover: var(--g2ml-redoc-menu-text); /* Under the pointer. */
-    --menu-item-color-active: var(--g2ml-redoc-menu-accent); /* The current row's words. */
-    --menu-item-bg-color-active: var(--g2ml-redoc-menu-active); /* The current row. */
-    --menu-item-bg-color-hover: var(--g2ml-redoc-hover); /* A row under the pointer. */
-}
-
 /* Method labels: white words on a dark fill of the method's colour, as before.
    Redoc sets these per label, so they are set on the labels too. */
 #g2ml-api-docs-container .tag-get
@@ -922,12 +918,38 @@ a[href="https://redocly.com/redoc/"]:empty::after
 }
 
 /* ==========================================================================
+   7. Reduced movement: chosen on the Display page, or asked by the device.
+   ========================================================================== */
+
+:root[data-g2ml-motion="reduce"] *,
+:root[data-g2ml-motion="reduce"] *::before,
+:root[data-g2ml-motion="reduce"] *::after
+{
+    animation-duration: 0.01ms !important; /* Over at once. */
+    animation-iteration-count: 1 !important; /* Once only. */
+    transition-duration: 0.01ms !important; /* Changes happen at once. */
+    scroll-behavior: auto !important; /* No gliding. */
+}
+
+@media (prefers-reduced-motion: reduce)
+{
+    *,
+    *::before,
+    *::after
+    {
+        animation-duration: 0.01ms !important; /* Over at once. */
+        animation-iteration-count: 1 !important; /* Once only. */
+        transition-duration: 0.01ms !important; /* Changes happen at once. */
+        scroll-behavior: auto !important; /* No gliding. */
+    }
+}
+
+/* ==========================================================================
    5. Accessibility fixes (#337).
    ========================================================================== */
 
 /* The open and close buttons in the examples are 24 pixels square (2.5.8). */
-#g2ml-api-docs-container button[aria-label="collapse"],
-#g2ml-api-docs-container button[aria-label="expand"]
+#g2ml-api-docs-container button.json-fold-toggle
 {
     min-width: 24px !important; /* The smallest width allowed. */
     min-height: 24px !important; /* The smallest height allowed. */
@@ -966,33 +988,6 @@ a[href="https://redocly.com/redoc/"]:empty::after
     :root[data-g2ml-contrast="auto"] #g2ml-api-docs-container [data-component-name="Markdown/Markdown"] a
     {
         text-decoration: underline !important; /* Underlined. */
-    }
-}
-
-/* ==========================================================================
-   7. Reduced movement: chosen on the Display page, or asked by the device.
-   ========================================================================== */
-
-:root[data-g2ml-motion="reduce"] *,
-:root[data-g2ml-motion="reduce"] *::before,
-:root[data-g2ml-motion="reduce"] *::after
-{
-    animation-duration: 0.01ms !important; /* Over at once. */
-    animation-iteration-count: 1 !important; /* Once only. */
-    transition-duration: 0.01ms !important; /* Changes happen at once. */
-    scroll-behavior: auto !important; /* No gliding. */
-}
-
-@media (prefers-reduced-motion: reduce)
-{
-    *,
-    *::before,
-    *::after
-    {
-        animation-duration: 0.01ms !important; /* Over at once. */
-        animation-iteration-count: 1 !important; /* Once only. */
-        transition-duration: 0.01ms !important; /* Changes happen at once. */
-        scroll-behavior: auto !important; /* No gliding. */
     }
 }
 

@@ -60,7 +60,7 @@ colours, reduced movement, and a Windows high-contrast theme (called "forced col
 
 ### 📖 When the Redoc bundle is upgraded
 
-Redoc 3 (3.3.0 since #421, D-151) takes nearly all its colours from CSS colour names that it
+Redoc 3 (3.4.2; first rebuilt on Redoc 3 under #421, D-151) takes nearly all its colours from CSS colour names that it
 declares with no weight, so `redoc-theme.css` sets those names to ours and always wins. A few
 colours are still fixed in Redoc's own code: `tests/unit/redoc_theme_test.php` lists each one with
 the reason it does not matter, and fails when that list changes. It cannot draw the page. After an
@@ -71,10 +71,11 @@ white with more contrast in dark, and only looking found it.
 
 The same sheet holds the fixes from #337, which an upgrade can also undo: a focus ring on everything
 that takes the keyboard, and expand buttons of at least 24 by 24 pixels in the examples (they rely
-on Redoc's `aria-label="collapse"` and `"expand"`). `init.js` adds three more: the name a screen
-reader hears for each drop-down button includes the words shown on it, the search box can be reached
-with Tab and opened with Enter or Space, and Redoc's own light/dark switch is hidden because the
-site's Display settings do that job.
+on Redoc's `json-fold-toggle` class). `init.js` adds one more: the search box can be reached with Tab
+and opened with Enter or Space. Redoc's own light/dark switch is hidden by the sheet, because the
+site's Display settings do that job. An upgrade can rename these, so check them in a browser: in
+3.4.2 the button labels changed to `Collapse` and `Expand`, and the drop-down buttons gained names that
+hold their visible words, so the earlier script that renamed them was removed.
 
 ### 📏 Rules for a new page that does not use the shared header
 

@@ -113,14 +113,13 @@ test('API pages: focus ring, target size and control names are still added (#337
     $theme  = g2mlFixListTest_read($docs . 'swagger/swagger-ui-theme.css'); // The console's style sheet.
 
     assert_contains('#g2ml-api-docs-container *:focus-visible', $redoc); // Redoc's ring.
-    assert_contains('button[aria-label="collapse"]', $redoc); // Redoc 3's open and close buttons in the examples (#421).
+    assert_contains('button.json-fold-toggle', $redoc); // Redoc 3's open and close buttons in the examples (#421).
     assert_contains('min-height: 24px !important', $redoc); // At least 24 pixels.
     assert_contains('line-height: 24px !important', $redoc); // And not covered by the next line of the example.
     assert_false(str_contains(g2mlFixListTest_read($docs . 'index.php'), '<style'), 'Redoc\'s styles belong in redoc-theme.css'); // No inline block.
     assert_contains('html .swagger-ui *:focus-visible', $theme); // Swagger's ring.
     assert_contains('.info__contact a.link', $theme); // The contact links.
     assert_contains('min-height: 24px', $theme); // At least 24 pixels.
-    assert_contains("setAttribute('aria-label', what + ': ' + shown)", g2mlFixListTest_read($docs . 'init.js')); // Redoc's buttons are named with the words they show (2.5.3).
     assert_contains("setAttribute('aria-label'", g2mlFixListTest_read($docs . 'swagger/init.js')); // Swagger names.
 });
 
