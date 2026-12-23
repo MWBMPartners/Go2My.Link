@@ -35,7 +35,8 @@
  *
  * Everything this page needs is a plain file sitting on disk. There is no
  * Docker container, no Composer install, no Node.js process and no build step
- * at any point — upload the directory and it works. The Swagger UI JavaScript
+ * on the server — upload the directory and it works. (The bundle is built
+ * beforehand, on a developer's machine, and committed.) The Swagger UI JavaScript
  * and stylesheet are vendored locally under vendor/, so the page also makes no
  * call to any third-party network host: it will render correctly on a server
  * with no outbound internet access at all.
@@ -91,7 +92,8 @@
  *     - OpenAPI spec:   web/Go2My.Link/public_html/api/openapi.yaml
  *     - Redoc page:     web/Go2My.Link/public_html/api/docs/index.php
  *     - Swagger UI:     https://github.com/swagger-api/swagger-ui (Apache-2.0)
- *     - Vendored build: vendor/swagger-ui-bundle.js (v5.36.0)
+ *     - Vendored build: vendor/swagger-ui-bundle.js (v5.36.0, built by us with
+ *                       DOMPurify 3.5.2: scripts/swagger-ui-build, D-162)
  *     - Scoped CSP:     web/Go2My.Link/public_html/api/docs/swagger/.htaccess
  * ============================================================================
  */
@@ -152,7 +154,7 @@ require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
         <p id="g2ml-swagger-loading">Loading the Go2My.Link API console…</p>
     </main>
 
-    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js"></script>
+    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js?v=5.36.0-dompurify-3.5.2"></script>
     <script src="/api/docs/swagger/init.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 {
-    "about": "The third-party libraries copied into web/ (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is changed. The entries with no files are libraries found inside the swagger-ui and redoc bundles; that part of the list is not complete. Every entry also has a \"licence\" (standard short name); one that is not on the approved list of B14 needs a \"decision\" (the owner decision that accepted it). An entry with \"kind\": \"data\" is not code and is not sent to the vulnerability database. An entry may have \"cdnNames\": other names the same library goes by in a CDN address.",
+    "about": "The third-party libraries copied into web/ (#341). Every file in a vendor/ or _libraries/ folder must be listed with its SHA-256. Update this list whenever a library is changed. The entries with no files are libraries found inside the swagger-ui and redoc bundles; that part of the list is complete for swagger-ui (taken from its build, D-162) and may miss very small helpers for redoc. Every entry also has a \"licence\" (standard short name); one that is not on the approved list of B14 needs a \"decision\" (the owner decision that accepted it). An entry with \"kind\": \"data\" is not code and is not sent to the vulnerability database. An entry may have \"cdnNames\": other names the same library goes by in a CDN address.",
     "libraries": [
         {
             "name": "bootstrap",
@@ -53,16 +53,24 @@
             }
         },
         {
+            "name": "swagger-ui",
+            "ecosystem": "npm",
+            "version": "5.36.0",
+            "licence": "Apache-2.0",
+            "note": "The same release as the official ready-made file, built by scripts/swagger-ui-build with DOMPurify 3.5.2 (D-162). Rebuild with: sh scripts/swagger-ui-build/build.sh. The licences of every package inside are in swagger-ui-bundle.js.LICENSES.txt.",
+            "files": {
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "e200104f26f2f49dba8bc87d02a08d255f1fb78b9a44efd79c057ab507020424",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js.LICENSES.txt": "3f0fe1aefd5e6b7311536a078e048270032f791a425ac1a9e55b73713b4aa5ec",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e"
+            }
+        },
+        {
             "name": "swagger-ui-dist",
             "ecosystem": "npm",
             "version": "5.36.0",
             "licence": "Apache-2.0",
-            "note": "Version taken from the comment in api/docs/swagger/index.php.",
-            "files": {
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "b164c5a22535e40dae08c00271674a67e437ec195098c55fcedf8ffac7ac3c88",
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e"
-            }
+            "note": "No files of its own: the same Swagger UI release under its other package name, asked about too because faults are sometimes filed under it. The stylesheet is byte for byte its swagger-ui.css."
         },
         {
             "name": "redoc",
@@ -100,39 +108,11 @@
             "note": "The GeoLite2 country database made by MaxMind, downloaded by scripts/fetch-geoip.sh and never committed. Not a code library, so it has no files here and is not sent to the vulnerability database. Used under MaxMind's own licence, with the credit in THIRD-PARTY-NOTICES.md and on the Copyright page (D-155)."
         },
         {
-            "name": "dompurify",
-            "ecosystem": "npm",
-            "version": "3.4.17",
-            "licence": "Apache-2.0",
-            "note": "Inside the swagger-ui bundle only (Redoc 3.4.2 no longer carries it). DOMPurify is offered under Apache-2.0 or MPL-2.0 (a choice); the project takes Apache-2.0."
-        },
-        {
-            "name": "react",
-            "ecosystem": "npm",
-            "version": "18.3.1",
-            "licence": "MIT",
-            "note": "Inside the swagger-ui bundle."
-        },
-        {
             "name": "react",
             "ecosystem": "npm",
             "version": "19.2.8",
             "licence": "MIT",
             "note": "Inside the redoc bundle (react and react-dom)."
-        },
-        {
-            "name": "core-js",
-            "ecosystem": "npm",
-            "version": "3.40.0",
-            "licence": "MIT",
-            "note": "Inside the swagger-ui bundle."
-        },
-        {
-            "name": "autolinker",
-            "ecosystem": "npm",
-            "version": "3.16.2",
-            "licence": "MIT",
-            "note": "Inside the swagger-ui bundle."
         },
         {
             "name": "flexsearch",
@@ -350,6 +330,706 @@
             "version": "0.0.10",
             "licence": "MIT",
             "note": "Inside the redoc bundle."
+        },
+        {
+            "name": "@babel/runtime",
+            "ecosystem": "npm",
+            "version": "7.29.20",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@babel/runtime-corejs3",
+            "ecosystem": "npm",
+            "version": "7.29.20",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ast",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-core",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-error",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-json-schema-2019-09",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-json-schema-2020-12",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-json-schema-draft-4",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-json-schema-draft-6",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-json-schema-draft-7",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-openapi-3-0",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-openapi-3-1",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-ns-openapi-3-2",
+            "ecosystem": "npm",
+            "version": "1.16.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swagger-api/apidom-reference",
+            "ecosystem": "npm",
+            "version": "1.15.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swaggerexpert/cookie",
+            "ecosystem": "npm",
+            "version": "2.2.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@swaggerexpert/json-pointer",
+            "ecosystem": "npm",
+            "version": "2.10.2",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@tanstack/react-virtual",
+            "ecosystem": "npm",
+            "version": "3.14.10",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "@tanstack/virtual-core",
+            "ecosystem": "npm",
+            "version": "3.17.8",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "apg-lite",
+            "ecosystem": "npm",
+            "version": "1.0.8",
+            "licence": "BSD-2-Clause",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "autolinker",
+            "ecosystem": "npm",
+            "version": "3.16.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "available-typed-arrays",
+            "ecosystem": "npm",
+            "version": "1.0.7",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "base64-js",
+            "ecosystem": "npm",
+            "version": "1.5.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "buffer",
+            "ecosystem": "npm",
+            "version": "6.0.3",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "call-bind",
+            "ecosystem": "npm",
+            "version": "1.0.9",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "call-bind-apply-helpers",
+            "ecosystem": "npm",
+            "version": "1.0.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "call-bound",
+            "ecosystem": "npm",
+            "version": "1.0.4",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "classnames",
+            "ecosystem": "npm",
+            "version": "2.5.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "copy-to-clipboard",
+            "ecosystem": "npm",
+            "version": "3.3.3",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "core-js-pure",
+            "ecosystem": "npm",
+            "version": "3.52.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "css.escape",
+            "ecosystem": "npm",
+            "version": "1.5.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "deepmerge",
+            "ecosystem": "npm",
+            "version": "4.3.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "define-data-property",
+            "ecosystem": "npm",
+            "version": "1.1.4",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "dompurify",
+            "ecosystem": "npm",
+            "version": "3.5.2",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle. DOMPurify is offered under Apache-2.0 or MPL-2.0 (a choice); the project takes Apache-2.0."
+        },
+        {
+            "name": "drange",
+            "ecosystem": "npm",
+            "version": "1.1.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "dunder-proto",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "es-define-property",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "es-errors",
+            "ecosystem": "npm",
+            "version": "1.3.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "es-object-atoms",
+            "ecosystem": "npm",
+            "version": "1.1.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "fast-json-patch",
+            "ecosystem": "npm",
+            "version": "3.2.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "fault",
+            "ecosystem": "npm",
+            "version": "1.0.4",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "for-each",
+            "ecosystem": "npm",
+            "version": "0.3.5",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "format",
+            "ecosystem": "npm",
+            "version": "0.2.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "function-bind",
+            "ecosystem": "npm",
+            "version": "1.1.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "get-intrinsic",
+            "ecosystem": "npm",
+            "version": "1.3.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "get-proto",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "gopd",
+            "ecosystem": "npm",
+            "version": "1.2.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "has-property-descriptors",
+            "ecosystem": "npm",
+            "version": "1.0.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "has-symbols",
+            "ecosystem": "npm",
+            "version": "1.1.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "has-tostringtag",
+            "ecosystem": "npm",
+            "version": "1.0.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "hasown",
+            "ecosystem": "npm",
+            "version": "2.0.4",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "highlight.js",
+            "ecosystem": "npm",
+            "version": "10.7.3",
+            "licence": "BSD-3-Clause",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "ieee754",
+            "ecosystem": "npm",
+            "version": "1.2.1",
+            "licence": "BSD-3-Clause",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "immutable",
+            "ecosystem": "npm",
+            "version": "5.2.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "is-callable",
+            "ecosystem": "npm",
+            "version": "1.2.7",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "is-typed-array",
+            "ecosystem": "npm",
+            "version": "1.1.15",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "isarray",
+            "ecosystem": "npm",
+            "version": "2.0.5",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "js-file-download",
+            "ecosystem": "npm",
+            "version": "0.4.12",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "js-yaml",
+            "ecosystem": "npm",
+            "version": "4.3.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "lodash",
+            "ecosystem": "npm",
+            "version": "4.18.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "lodash.debounce",
+            "ecosystem": "npm",
+            "version": "4.0.8",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "lowlight",
+            "ecosystem": "npm",
+            "version": "1.20.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "math-intrinsics",
+            "ecosystem": "npm",
+            "version": "1.1.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "minim",
+            "ecosystem": "npm",
+            "version": "0.23.8",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "neotraverse",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "openapi-path-templating",
+            "ecosystem": "npm",
+            "version": "2.3.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "openapi-server-url-templating",
+            "ecosystem": "npm",
+            "version": "1.3.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "possible-typed-array-names",
+            "ecosystem": "npm",
+            "version": "1.1.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "prop-types",
+            "ecosystem": "npm",
+            "version": "15.8.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "querystringify",
+            "ecosystem": "npm",
+            "version": "2.2.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "ramda",
+            "ecosystem": "npm",
+            "version": "0.30.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "ramda-adjunct",
+            "ecosystem": "npm",
+            "version": "5.1.0",
+            "licence": "BSD-3-Clause",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "randexp",
+            "ecosystem": "npm",
+            "version": "0.5.3",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react",
+            "ecosystem": "npm",
+            "version": "18.3.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-copy-to-clipboard",
+            "ecosystem": "npm",
+            "version": "5.1.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-debounce-input",
+            "ecosystem": "npm",
+            "version": "3.3.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-dom",
+            "ecosystem": "npm",
+            "version": "18.3.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-immutable-proptypes",
+            "ecosystem": "npm",
+            "version": "2.2.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-immutable-pure-component",
+            "ecosystem": "npm",
+            "version": "2.2.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-redux",
+            "ecosystem": "npm",
+            "version": "9.3.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "react-syntax-highlighter",
+            "ecosystem": "npm",
+            "version": "16.1.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "redux",
+            "ecosystem": "npm",
+            "version": "5.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "remarkable",
+            "ecosystem": "npm",
+            "version": "2.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "repeat-string",
+            "ecosystem": "npm",
+            "version": "1.6.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "requires-port",
+            "ecosystem": "npm",
+            "version": "1.0.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "reselect",
+            "ecosystem": "npm",
+            "version": "5.4.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "ret",
+            "ecosystem": "npm",
+            "version": "0.2.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "safe-buffer",
+            "ecosystem": "npm",
+            "version": "5.2.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "scheduler",
+            "ecosystem": "npm",
+            "version": "0.23.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "serialize-error",
+            "ecosystem": "npm",
+            "version": "8.1.0",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "set-function-length",
+            "ecosystem": "npm",
+            "version": "1.2.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "short-unique-id",
+            "ecosystem": "npm",
+            "version": "5.3.2",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "swagger-client",
+            "ecosystem": "npm",
+            "version": "3.39.0",
+            "licence": "Apache-2.0",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "to-buffer",
+            "ecosystem": "npm",
+            "version": "1.2.2",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "toggle-selection",
+            "ecosystem": "npm",
+            "version": "1.0.6",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "ts-mixer",
+            "ecosystem": "npm",
+            "version": "6.0.4",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "typed-array-buffer",
+            "ecosystem": "npm",
+            "version": "1.0.3",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "url-parse",
+            "ecosystem": "npm",
+            "version": "1.5.10",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "which-typed-array",
+            "ecosystem": "npm",
+            "version": "1.1.24",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "xml-but-prettier",
+            "ecosystem": "npm",
+            "version": "1.0.1",
+            "licence": "MIT",
+            "note": "Inside the swagger-ui bundle."
+        },
+        {
+            "name": "zenscroll",
+            "ecosystem": "npm",
+            "version": "4.0.2",
+            "licence": "Unlicense",
+            "note": "Inside the swagger-ui bundle."
         }
     ]
 }

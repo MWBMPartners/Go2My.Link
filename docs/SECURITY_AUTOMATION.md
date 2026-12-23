@@ -249,8 +249,7 @@ people's pull requests; it does not change the merge workflow.
 - **Nothing is checked on a branch until the files reach it.** See "When it starts working".
 - **Dependabot only looks at GitHub Actions.** The libraries copied into `web/` have no package list, so
   Dependabot never sees them; the OSV check covers them, and only as well as `.github/lint/copied-libraries.json`
-  describes them (libraries inside the Swagger UI bundle are listed only where their version can be read in the
-  bundle itself; those inside the Redoc 3.4.2 bundle were looked for one by one, with the versions Redoc's own
+  describes them (those inside the Swagger UI bundle are listed from the build itself, see below; those inside the Redoc 3.4.2 bundle were looked for one by one, with the versions Redoc's own
   release locks, so a very small helper could be missing).
 - **Dependabot alerts and security updates only look at `main`.** The other branches are covered by the weekly
   version updates, the copying workflow and the weekly scan.
@@ -272,6 +271,27 @@ people's pull requests; it does not change the merge workflow.
 - If you add another kind of dependency to `dependabot.yml` later, its pull requests will **not** merge
   themselves: rule 3 only allows workflow files. Change `scripts/ci-dependabot-merge-lib.php` (and its tests) if
   that is wanted.
+
+## 🧱 The one file we build ourselves: Swagger UI
+
+`web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js` is built from the locked packages in
+`scripts/swagger-ui-build/` (decision D-162), because the official file carries a DOMPurify with known faults.
+**Nobody updates it for us:** Dependabot does not look at that folder (it is set up for GitHub Actions only), so the
+weekly scan of `.github/lint/copied-libraries.json` is what reports a fault.
+
+To update it:
+
+1. Change the version in `scripts/swagger-ui-build/package.json`, run `npm install --package-lock-only --ignore-scripts`
+   there, then `npm audit`.
+2. Run `sh scripts/swagger-ui-build/build.sh` (the same lock file always gives the same bytes).
+3. Update `.github/lint/copied-libraries.json` (versions and SHA-256 fingerprints) and `THIRD-PARTY-NOTICES.md`
+   from the headings in `swagger-ui-bundle.js.LICENSES.txt`, and check each licence is on B14's list.
+4. Change the `?v=` on the script line in `api/docs/swagger/index.php` (browsers keep the file for a year).
+5. Try the console in a browser: endpoints open, **Authorize**, and **Try it out** with a GET and a POST.
+
+The build leaves two packages out because their licences are not on B14's list: `tslib` (0BSD; `autolinker`'s own
+ready-made file is used instead) and `minimatch` (BlueOak-1.0.0; a small stand-in of ours, as nothing on the page
+calls it). Check both again after an update.
 
 ## 🔎 Known findings (2026-12-14)
 

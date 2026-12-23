@@ -40,6 +40,10 @@
 # So this page can run under a policy that is STRICTER than both the site-wide
 # one and Redoc's — which is the right outcome, and worth keeping that way.
 #
+# Since D-162 the bundle is our own build of the same release (with a fixed
+# DOMPurify). The counts above were made on the official file; on our build the
+# page was run in a browser under this policy with nothing blocked.
+#
 # WHAT IS AND IS NOT ALLOWED
 #
 #   script-src  'self'          Only our own vendored bundle and init.js. No
