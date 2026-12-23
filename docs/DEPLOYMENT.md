@@ -2014,7 +2014,9 @@ both in `tblSubscriptionTiers` and in the plan's `api.requests_per_day` value, a
 description "Unlimited everything…", which was no longer true. It may run before or after the upload and
 running it again changes nothing. **A number somebody has already chosen is kept:** if either place holds
 something else (or the column was emptied after the migration ran), neither number is changed, so check the plan afterwards
-(`SELECT maxAPIRequestsPerDay FROM tblSubscriptionTiers WHERE tierID = 'enterprise';`). Fresh installs do not
+(`SELECT maxAPIRequestsPerDay FROM tblSubscriptionTiers WHERE tierID = 'enterprise';`). **One exception:** on a
+database with no `api.requests_per_day` plan value for Enterprise (or no pricing tables), an emptied column cannot
+be told from the original, and running the migration again writes 75,000. Fresh installs do not
 need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000; otherwise it
 changes nothing and says so.
 

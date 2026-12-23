@@ -54,6 +54,16 @@ BEGIN
     -- Whether the pricing tables are there.
     DECLARE priced INT DEFAULT 0;
 
+    -- A statement that fails takes back every change made here, then reports its
+    -- error, so a half-done undo cannot stop a second run from finishing.
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        -- Take the changes back.
+        ROLLBACK;
+        -- Pass the error on.
+        RESIGNAL;
+    END;
+
     -- The answer if there turns out to be nothing to do.
     SET @g2ml_undo_result = 'Nothing to undo: nothing was changed.';
 
@@ -78,6 +88,9 @@ BEGIN
 
     -- Both places hold the number.
     IF ours = 1 AND changedRows = 0 THEN
+        -- All of the changes, or none of them.
+        START TRANSACTION;
+
         -- The fixed column.
         UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = NULL WHERE `tierID` = 'enterprise';
 
@@ -94,6 +107,9 @@ BEGIN
         UPDATE `tblSubscriptionTiers`
         SET `tierDescription` = 'Unlimited everything with dedicated support. For large organisations.'
         WHERE `tierID` = 'enterprise' AND BINARY `tierDescription` = BINARY 'Unlimited links, domains and pages with dedicated support. For large organisations.';
+
+        -- Keep all the changes.
+        COMMIT;
 
         -- Say what happened.
         SET @g2ml_undo_result = 'Undone: Enterprise has no daily limit of its own again.';

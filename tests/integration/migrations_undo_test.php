@@ -495,6 +495,46 @@ test('D-169: migration 063 does not undo a fixed column set back to empty after 
     assert_same(['75000', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
 });
 
+test('D-169: an undo of 063 that fails part way changes nothing, and finishes when run again', function (): void
+{
+    // Both places hold 75,000.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_run('migrations', '063');
+    // Make the second update, of the plan value, fail.
+    g2ml_undo_query("CREATE TRIGGER `g2ml_undo_063_fail` BEFORE UPDATE ON `tblTierFeatures` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invented failure'");
+    // What the failure said.
+    $failure = '';
+
+    // The undo stops with the database's error.
+    try
+    {
+        // This cannot finish.
+        g2ml_undo_run('migrations_undo', '063');
+    }
+    catch (Throwable $error)
+    {
+        // Keep the reason.
+        $failure = $error->getMessage();
+    }
+    finally
+    {
+        // Later tests must be able to change plan values.
+        g2ml_undo_query('DROP TRIGGER `g2ml_undo_063_fail`');
+    }
+
+    // It failed for the invented reason, and the outcome says it did not finish.
+    assert_contains('invented failure', $failure);
+    assert_true(str_starts_with(g2ml_undo_value('SELECT @g2ml_undo_outcome'), 'NOT COMPLETED'));
+    // The first update was taken back.
+    assert_same(['75000', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+    // So a second run finishes.
+    $outcome = g2ml_undo_run('migrations_undo', '063');
+    assert_true(str_starts_with($outcome, 'Undone'), $outcome);
+    assert_same(['unlimited', 'unlimited', 'unlimited'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+    // Put the plan back as a new site has it, for the tests below.
+    g2ml_undo_run('migrations', '063');
+});
+
 test('undo (#340) 044 and 009 to 019: undo and run again, newest first', function (): void
 {
     // The new database's own short address is verified, which 013's undo rightly protects.
