@@ -212,12 +212,12 @@ In the `meta.rateLimit` block, `limit` is the daily limit that applies to your k
 is the smaller of what is left under the daily and per-minute limits, and `resetAt` is 60
 seconds after the check (not the time the daily allowance frees up).
 
-`meta.requestId` is 16 characters (`0`-`9`, `a`-`f`). Quote it when asking for support. Errors
-have no `meta`, so no request id.
+`meta.requestId` is 16 characters (`0`-`9`, `a`-`f`), different on every request. The service
+does not store it, so it cannot be looked up later. Errors have no `meta`, so no request id.
 
 The `meta` times look like `2026-09-08T11:59:00Z`. **Every other date** (`created_at`,
-`updated_at`, `start_date`, `end_date`, `click_count_since`, and the click figures' `from` and
-`to`) is UTC written as `2026-09-08 11:59:00`: a space, and no `Z`. An organisation's `tier_id`
+`updated_at`, `start_date`, `end_date`, `click_count_since`, and the click figures' `from`,
+`to` and `earliestAllowed`) is UTC written as `2026-09-08 11:59:00`: a space, and no `Z`. An organisation's `tier_id`
 is text (for example `premium`), not a number.
 
 For XML instead, send `Accept: application/xml` or add `?format=xml` to the address.
@@ -380,7 +380,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | On `POST` and `PUT`: the body is not JSON, or is a single value instead of an object or list (`invalid_json`) |
 | 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
-| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached. (A plain HTTP request is not answered `403`: it is redirected with `301`) |
+| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached, or a QR link was asked for while the CueRCode integration is switched off. (A plain HTTP request is not answered `403`: it is redirected with `301`) |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
@@ -398,8 +398,10 @@ create, a row that was not made for this reason has the `error_code` `service_un
 ## 🔒 What happens before your request reaches a route
 
 Every call runs the same gauntlet, and every outcome is written to the audit log whether it
-succeeded or not. The one exception: when the database cannot be reached, the call is answered
-`503` with `Retry-After: 120` before any of these steps, and cannot be logged there.
+succeeded or not, with a few exceptions. When the database cannot be reached, the call is answered
+`503` with `Retry-After: 120` before any of these steps, and cannot be logged there. Two other
+refusals are not logged either: a plain HTTP request the web server redirects, and a call refused
+because the service is in maintenance.
 
 1. HTTPS. The web server answers a plain HTTP request with a `301` redirect to HTTPS before the
    API sees it, so use the `https://` address (a followed redirect can turn a `POST` into a

@@ -17,7 +17,12 @@ info:
 
     Every request passes through the same ordered pipeline before the
     endpoint itself runs. Each step's failure short-circuits to a response
-    (and is still logged to the audit trail regardless of outcome):
+    (and is logged to the audit trail whatever the outcome, with the
+    exceptions noted below):
+
+    Not logged: a plain HTTP request the web server redirects (step 1), a call
+    refused because the service is in maintenance, and a call made while the
+    database cannot be reached at all.
 
     1. HTTPS. A plain HTTP request is answered by the web server with a `301`
        redirect to the same address on HTTPS, before the API sees it. Call the
@@ -616,10 +621,11 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: |
-            Missing `urls:write` scope, OR the limit on switched-on links is
-            reached (`field: "destination_url"`), OR (CueRCode create only)
-            the CueRCode integration is not enabled for the service, OR the
-            key lacks the additional `qr:link` scope.
+            The plan does not include API access, OR the key lacks the
+            `urls:write` scope, OR the limit on switched-on links is reached
+            (`field: "destination_url"`), OR (CueRCode create only) the
+            CueRCode integration is switched off or the key lacks the
+            additional `qr:link` scope.
           content:
             application/json:
               schema:
@@ -648,16 +654,17 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           description: |
-            The public API has been switched off, OR the service could not
-            check whether the organisation's plan includes API access
-            (`Retry-After: 60`), OR the database cannot be reached
-            (`Retry-After: 120`), OR the service is in maintenance
-            (`Retry-After` 60 to 1800), OR the link limit could not be checked
-            because other creates for the same person or organisation were in
-            progress for too long. Try again.
+            The public API has been switched off, OR the plan could not be
+            checked, OR the database cannot be reached, OR the service is in
+            maintenance, OR something needed for the answer could not be read
+            (`service_unavailable`), OR the link could not be saved because
+            the database failed (`create_failed` or `code_generation_failed`),
+            OR the link limit could not be checked because other creates for
+            the same person or organisation were in progress for too long
+            (`link_limit_busy`). Try again.
           headers:
             Retry-After:
-              description: Sent when the plan or the data could not be read, the database cannot be reached or the service is in maintenance. Seconds to wait before retrying.
+              description: Sent with every 503 except when the API is switched off. Seconds to wait before retrying (120 when the database cannot be reached, 60 to 1800 in maintenance, otherwise 60).
               schema:
                 type: integer
           content:
@@ -1203,7 +1210,7 @@ components:
     NotFound:
       description: |
         No such endpoint (unknown method/path combination), or — for
-        `urls/{code}` routes — no short URL with that code exists in the
+        `urls/{code}` and `analytics/{code}` — no short URL with that code exists in the
         authenticated key's own organisation. A code belonging to a
         different organisation is deliberately indistinguishable from one
         that does not exist.
@@ -1371,8 +1378,9 @@ components:
         requestId:
           type: string
           description: |
-            16 hexadecimal characters, unique to this request; quote it to
-            support. Success replies only: an error reply carries none.
+            16 hexadecimal characters, different on every request. It is not
+            stored by the service, so it cannot be looked up later. Success
+            replies only: an error reply carries none.
           pattern: "^[0-9a-f]{16}$"
           example: "9f2c4a7b1e0d5c36"
         rateLimit:
@@ -1400,9 +1408,11 @@ components:
       properties:
         from:
           type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
           example: "2026-10-29 00:00:00"
         to:
           type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
           example: "2026-11-28 12:00:00"
         clamped:
           type: boolean
@@ -1410,6 +1420,7 @@ components:
           example: true
         earliestAllowed:
           type: ["string", "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
           description: The oldest moment the plan may see; null when there is no limit.
           example: "2026-10-29 00:00:00"
     RateLimitMeta:
@@ -1618,6 +1629,8 @@ components:
         - click_count_since
         - created_at
         - updated_at
+        - start_date
+        - end_date
       properties:
         short_url:
           type: ["string", "null"]
@@ -1653,6 +1666,7 @@ components:
           example: 128
         click_count_since:
           type: ["string", "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
           description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
           example: "2026-10-29 00:00:00"
         start_date:
@@ -1740,6 +1754,7 @@ components:
           example: 128
         click_count_since:
           type: ["string", "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$"
           description: UTC, `YYYY-MM-DD HH:MM:SS`; null when the plan has no statistics window.
           example: "2026-10-29 00:00:00"
         created_at:
@@ -1828,7 +1843,7 @@ components:
             - type: integer
               minimum: 1
             - type: string
-              pattern: "^[0-9]+$"
+              pattern: "^0*[1-9][0-9]*$"
           example: 48213
         qr_external_uuid:
           type: string

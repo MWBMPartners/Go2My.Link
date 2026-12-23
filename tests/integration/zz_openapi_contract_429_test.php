@@ -133,11 +133,16 @@ function g2mlOpenapi_call(string $operation, int $status, string $key, array $op
     assert_true(is_object($decoded), $label . ': not a JSON object'); // Every reply is one.
 
     $seen   = []; // Fields met in this reply.
-    $errors = g2mlOas_check($decoded, $response['content']['application/json']['schema'], $label . ' body', $seen); // Compare.
+    $errors = g2mlOas_check($decoded, $response['content']['application/json']['schema'], $label . ' body', $seen, g2mlOpenapi_schemaPath($operation, $status)); // Compare.
 
     assert_same('', implode("\n", array_slice($errors, 0, 12)), $label); // Nothing may differ.
 
     g2mlOpenapi_seen($seen); // Remember which described fields have been sent.
+
+    if ($status < 300) // It worked.
+    {
+        g2mlOpenapi_seen(['succeeded ' . $operation => true]); // Remember which operations have.
+    }
 
     if (($status === 429 || $status === 503) && $decoded->error->error_code !== 'api_disabled') // These say how long to wait.
     {
@@ -166,6 +171,18 @@ function g2mlOpenapi_call(string $operation, int $status, string $key, array $op
     }
 
     return $decoded; // For further checks.
+}
+
+/**
+ * A name for the place a reply's schema is written, for schemas given in line.
+ *
+ * @param  string $operation
+ * @param  int    $status
+ * @return string
+ */
+function g2mlOpenapi_schemaPath(string $operation, int $status): string
+{
+    return $operation . ' ' . $status; // Only used when the schema is not a pointer.
 }
 
 /**
@@ -449,27 +466,26 @@ test('#429: refusals reply as described, on every operation', function () use ($
 
 test('#429: every operation succeeded above, and every described reply field was sent at least once', function (): void // The test runner's case.
 {
-    $seen    = g2mlOpenapi_seen(); // What the replies carried.
-    $missing = []; // Described, but never sent.
-    $schemas = g2mlOas_spec()['components']['schemas']; // Every named schema.
+    $seen      = g2mlOpenapi_seen(); // What the replies carried.
+    $described = []; // Every field any reply schema describes.
+    $failed    = []; // Operations with no successful call.
 
-    foreach ($schemas as $name => $schema) // Each one.
+    foreach (g2mlOas_operations() as $operation => $rules) // Every operation.
     {
-        if (str_ends_with($name, 'Request') || str_ends_with($name, 'CreateItem') || !isset($schema['properties'])) // Request bodies are not replies.
+        if (!isset($seen['succeeded ' . $operation])) // Never worked here.
         {
-            continue; // Skip.
+            $failed[] = $operation; // List it.
         }
 
-        foreach ($schema['properties'] as $field => $rules) // Each field.
+        foreach ($rules['responses'] as $status => $response) // Each reply it describes.
         {
-            if (!isset($seen[g2mlOas_fieldId($rules, (string) $field)])) // Never met.
-            {
-                $missing[] = $name . '.' . $field; // List it.
-            }
+            $schema     = g2mlOas_resolve($response)['content']['application/json']['schema']; // Its shape.
+            $described += g2mlOas_fields($schema, g2mlOpenapi_schemaPath($operation, (int) $status)); // Its fields, however deep.
         }
     }
 
-    assert_same('', implode(', ', $missing), 'described fields no reply carried'); // Nothing is missing.
+    assert_same('', implode(', ', $failed), 'operations that never succeeded'); // All of them worked.
+    assert_same('', implode(', ', array_keys(array_diff_key($described, $seen))), 'described fields no reply carried'); // Nothing is described and never sent.
 });
 
 test('#429: the plan limits in the description and docs/API.md are the ones in the database', function () use ($db): void // The test runner's case.

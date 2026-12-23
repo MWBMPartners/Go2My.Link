@@ -264,20 +264,25 @@ function g2mlOas_value(string $text, array &$lines, int &$at, int $indent): mixe
  */
 function g2mlOas_scalar(string $text): mixed
 {
-    if ($text[0] === '"' && str_ends_with($text, '"')) // Double quotes: the same escapes as JSON.
+    if ($text[0] === '"') // Double quotes: the same escapes as JSON.
     {
-        $decoded = json_decode($text); // Undo the escapes.
+        $decoded = json_decode($text); // Undo the escapes; fails if anything follows the closing quote.
 
-        if (!is_string($decoded)) // An escape JSON does not know.
+        if (!is_string($decoded)) // Not one whole quoted text.
         {
-            throw new RuntimeException('openapi.yaml: bad quoted text: ' . $text); // Refuse it.
+            throw new RuntimeException('openapi.yaml: bad quoted text (a trailing comment?): ' . $text); // Refuse it.
         }
 
         return $decoded; // The text.
     }
 
-    if ($text[0] === "'" && str_ends_with($text, "'")) // Single quotes: '' means one quote.
+    if ($text[0] === "'") // Single quotes: '' means one quote.
     {
+        if (preg_match("/^'(?:[^']|'')*'$/", $text) !== 1) // Something follows the closing quote.
+        {
+            throw new RuntimeException('openapi.yaml: bad quoted text (a trailing comment?): ' . $text); // Refuse it.
+        }
+
         return str_replace("''", "'", substr($text, 1, -1)); // The text.
     }
 
@@ -299,7 +304,8 @@ function g2mlOas_scalar(string $text): mixed
         return []; // Empty.
     }
 
-    if ($text[0] === '{' || $text[0] === '&' || $text[0] === '*') // Kinds this reader does not do.
+    // A real YAML reader refuses these in unquoted text, or reads them as a comment.
+    if (str_contains($text, ': ') || str_ends_with($text, ':') || str_contains($text, ' #') || str_contains('{[]}&*#!|>%@`,', $text[0])) // Unsafe unquoted text.
     {
         throw new RuntimeException('openapi.yaml: not understood: ' . $text); // Refuse it.
     }
@@ -332,6 +338,8 @@ function g2mlOas_resolve(array $node): array
 {
     while (isset($node['$ref'])) // A pointer to somewhere else in the file.
     {
+        g2mlOas_onlyNotesBeside($node, '$ref'); // A rule written next to it would be lost.
+
         $target = g2mlOas_spec(); // Start at the top.
 
         foreach (explode('/', substr((string) $node['$ref'], 2)) as $step) // Each part of "#/a/b".
@@ -351,27 +359,63 @@ function g2mlOas_resolve(array $node): array
 }
 
 /**
- * Join an "allOf" schema into one, so its fields can be checked together.
+ * Stop if anything but a note sits beside $ref, allOf or oneOf, because it
+ * would be silently ignored.
+ *
+ * @param array<string, mixed> $node
+ * @param string               $keyword  The rule being followed.
+ */
+function g2mlOas_onlyNotesBeside(array $node, string $keyword): void
+{
+    foreach (array_keys($node) as $other) // Every key of the entry.
+    {
+        if (!in_array($other, [$keyword, 'description', 'example'], true)) // A rule that would be dropped.
+        {
+            throw new RuntimeException('openapi.yaml: "' . $other . '" beside "' . $keyword . '" would be ignored'); // Refuse.
+        }
+    }
+}
+
+/**
+ * Follow "$ref" and join "allOf", remembering where each rule is written.
  *
  * @param  array<string, mixed> $schema
- * @return array<string, mixed>
+ * @param  string               $path    Where the schema is in the file.
+ * @return array{schema: array<string, mixed>, path: string, fields: array<string, string>}
+ *         The plain schema, where it is, and for each property the place it is written.
  */
-function g2mlOas_flatten(array $schema): array
+function g2mlOas_flatten(array $schema, string $path): array
 {
-    $schema = g2mlOas_resolve($schema); // Follow a pointer first.
+    if (isset($schema['$ref'])) // A pointer: the rules are at the other end.
+    {
+        $path   = (string) $schema['$ref']; // Where they are.
+        $schema = g2mlOas_resolve($schema); // Go there.
+    }
+
+    $fields = []; // Property name => where it is written.
 
     if (!isset($schema['allOf'])) // Nothing to join.
     {
-        return $schema; // As it is.
+        if (isset($schema['properties'])) // It has fields.
+        {
+            foreach (array_keys($schema['properties']) as $name) // Each one.
+            {
+                $fields[$name] = $path . '.' . $name; // Written here.
+            }
+        }
+
+        return ['schema' => $schema, 'path' => $path, 'fields' => $fields]; // As it is.
     }
+
+    g2mlOas_onlyNotesBeside($schema, 'allOf'); // Nothing may be lost.
 
     $joined = ['type' => 'object', 'properties' => [], 'required' => []]; // What the parts add up to.
 
-    foreach ($schema['allOf'] as $part) // Each part.
+    foreach ($schema['allOf'] as $index => $part) // Each part.
     {
-        $part = g2mlOas_flatten($part); // Which may itself be joined or a pointer.
+        $flat = g2mlOas_flatten($part, $path . '/allOf/' . $index); // Which may itself be joined or a pointer.
 
-        foreach ($part as $keyword => $value) // Each rule of the part.
+        foreach ($flat['schema'] as $keyword => $value) // Each rule of the part.
         {
             if ($keyword === 'properties') // Fields add up.
             {
@@ -386,9 +430,45 @@ function g2mlOas_flatten(array $schema): array
                 throw new RuntimeException('openapi.yaml: cannot join "' . $keyword . '" inside allOf'); // Refuse.
             }
         }
+
+        $fields = array_merge($fields, $flat['fields']); // Keep where each came from.
     }
 
-    return $joined; // One schema.
+    return ['schema' => $joined, 'path' => $path, 'fields' => $fields]; // One schema.
+}
+
+/**
+ * Every field a schema describes, however deep, named by where it is written.
+ *
+ * @param  array<string, mixed> $schema
+ * @param  string               $path    Where the schema is in the file.
+ * @return array<string, bool>           Field name => true.
+ */
+function g2mlOas_fields(array $schema, string $path): array
+{
+    $flat  = g2mlOas_flatten($schema, $path); // One plain schema.
+    $found = []; // What is described.
+
+    if (isset($flat['schema']['oneOf'])) // Several shapes.
+    {
+        foreach ($flat['schema']['oneOf'] as $index => $choice) // Each shape.
+        {
+            $found += g2mlOas_fields($choice, $flat['path'] . '/oneOf/' . $index); // Its fields.
+        }
+    }
+
+    if (isset($flat['schema']['items'])) // A list.
+    {
+        $found += g2mlOas_fields($flat['schema']['items'], $flat['path'] . '/items'); // Its entries' fields.
+    }
+
+    foreach ($flat['fields'] as $name => $where) // Each field here.
+    {
+        $found[$where] = true; // This one.
+        $found        += g2mlOas_fields($flat['schema']['properties'][$name], $where); // And those inside it.
+    }
+
+    return $found; // All of them.
 }
 
 /**
@@ -438,25 +518,32 @@ function g2mlOas_typeOf(mixed $value): string
  * @param  mixed                $value   Decoded JSON (objects stay objects).
  * @param  array<string, mixed> $schema
  * @param  string               $at      Where in the reply, for the message.
- * @param  array<string, bool>  $seen    Filled with "schema field" for every described field met.
+ * @param  array<string, bool>  $seen    Filled with every described field met, named by where it is written.
+ * @param  string               $path    Where the schema is in the file.
  * @return array<int, string>            What is wrong; empty when nothing is.
  */
-function g2mlOas_check(mixed $value, array $schema, string $at, array &$seen = []): array
+function g2mlOas_check(mixed $value, array $schema, string $at, array &$seen = [], string $path = ''): array
 {
-    $schema = g2mlOas_flatten($schema); // One plain schema.
+    $flat   = g2mlOas_flatten($schema, $path); // One plain schema.
+    $schema = $flat['schema']; // Its rules.
+    $path   = $flat['path']; // Where they are.
 
     if (isset($schema['oneOf'])) // Exactly one of several shapes.
     {
         $passed = 0; // How many fit.
         $why    = []; // Why the others did not.
 
-        foreach ($schema['oneOf'] as $choice) // Each shape.
+        g2mlOas_onlyNotesBeside($schema, 'oneOf'); // Nothing may be lost.
+
+        foreach ($schema['oneOf'] as $index => $choice) // Each shape.
         {
-            $errors = g2mlOas_check($value, $choice, $at, $seen); // Try it.
+            $met    = []; // Fields met while trying this shape.
+            $errors = g2mlOas_check($value, $choice, $at, $met, $path . '/oneOf/' . $index); // Try it.
 
             if (count($errors) === 0) // It fits.
             {
                 $passed++; // Count it.
+                $seen += $met; // Only a shape that fits counts as sent.
             }
 
             $why = array_merge($why, $errors); // Keep the reasons.
@@ -551,7 +638,7 @@ function g2mlOas_check(mixed $value, array $schema, string $at, array &$seen = [
         {
             foreach ($value as $index => $item) // Each entry.
             {
-                $errors = array_merge($errors, g2mlOas_check($item, $schema['items'], $at . '[' . $index . ']', $seen)); // Check it.
+                $errors = array_merge($errors, g2mlOas_check($item, $schema['items'], $at . '[' . $index . ']', $seen, $path . '/items')); // Check it.
             }
         }
     }
@@ -579,24 +666,12 @@ function g2mlOas_check(mixed $value, array $schema, string $at, array &$seen = [
                 continue; // Nothing to check it against.
             }
 
-            $seen[g2mlOas_fieldId($schema['properties'][$name], (string) $name)] = true; // Note that it was sent.
-            $errors = array_merge($errors, g2mlOas_check($field, $schema['properties'][$name], $at . '.' . $name, $seen)); // Check it.
+            $seen[$flat['fields'][$name]] = true; // Note that it was sent.
+            $errors = array_merge($errors, g2mlOas_check($field, $schema['properties'][$name], $at . '.' . $name, $seen, $flat['fields'][$name])); // Check it.
         }
     }
 
     return $errors; // Everything found.
-}
-
-/**
- * A name for one described field, the same wherever its schema is used.
- *
- * @param  array<string, mixed> $schema  The field's schema.
- * @param  string               $name    The field's name.
- * @return string
- */
-function g2mlOas_fieldId(array $schema, string $name): string
-{
-    return $name . ' ' . md5((string) json_encode($schema)); // Name and rules.
 }
 
 /**
