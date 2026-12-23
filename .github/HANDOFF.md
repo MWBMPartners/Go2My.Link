@@ -16,13 +16,13 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
   owner asks for one.
 - Pull request #432 was merged into `alpha` (merge commit `35dbfb7`); everything that ran afterwards passed.
 - On `work-in-progress`: #434 (database faults answer "try again") and #435 (refused calls do not count),
-  committed, reviewed once and the findings fixed; CodeQL workflow added (#444). Enterprise now gets 75,000 API
-  requests a day (D-169, migration 063).
+  the CodeQL workflow (#444) and Enterprise's 75,000 API requests a day (D-169, migration 063, #452). Three
+  reviews are done and their findings fixed. #452 stays open until the work reaches `alpha`.
 - Commit with `G2ML_ALLOW_COMMIT=1`, push with `G2ML_ALLOW_PUSH=1`.
 
 ## Next, in order
 
-1. Second review of everything on `work-in-progress`; fix; push.
+1. A last check of the small fixes from the third review; then push.
 2. #436 (correct the API description), #429 (check it matches the code), then #437 to #442, #447, #448.
 3. #446: tests to bring changed-code coverage from 79.7% to 80%.
 4. Smaller follow-ups: #449 (its index is now migration 064), #451. (#450 is fixed on `work-in-progress`, with follow-ups from the same review.)

@@ -186,9 +186,9 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
             return null; // The caller answers 503.
         }
 
-        if ($row === null) // The extra calls have aged out since they were counted: there is room now.
+        if ($row === null) // The extra calls have aged out since they were counted.
         {
-            return 1; // The shortest wait there is.
+            return 1; // Ask again in a second, when the wait can be worked out afresh.
         }
 
         $freesIn = $row['freesIn']; // When that call ages out.

@@ -466,6 +466,35 @@ test('D-169: migration 063 keeps a number an administrator chose, in either plac
     g2ml_undo_run('migrations', '063');
 });
 
+test('D-169: migration 063 does not undo a fixed column set back to empty after it ran', function (): void
+{
+    // Migrated, then somebody makes the fixed column unlimited again. The plan value still says 75,000.
+    g2ml_undo_enterpriseOldSeed();
+    g2ml_undo_run('migrations', '063');
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = NULL WHERE `tierID` = 'enterprise'");
+
+    // A second run leaves their choice.
+    g2ml_undo_run('migrations', '063');
+    assert_same(['unlimited', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // The undo changes neither place, and says so.
+    $outcome = g2ml_undo_run('migrations_undo', '063');
+    assert_true(str_starts_with($outcome, 'Kept'), $outcome);
+    assert_same(['unlimited', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+
+    // With both places at 75,000 it undoes both, and a second run has nothing to do.
+    g2ml_undo_query("UPDATE `tblSubscriptionTiers` SET `maxAPIRequestsPerDay` = 75000 WHERE `tierID` = 'enterprise'");
+    $outcome = g2ml_undo_run('migrations_undo', '063');
+    assert_true(str_starts_with($outcome, 'Undone'), $outcome);
+    assert_same(['unlimited', 'unlimited', 'unlimited'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+    $outcome = g2ml_undo_run('migrations_undo', '063');
+    assert_true(str_starts_with($outcome, 'Nothing to undo'), $outcome);
+
+    // Put the plan back as a new site has it, for the tests below.
+    g2ml_undo_run('migrations', '063');
+    assert_same(['75000', '75000', '75000'], array_slice(g2ml_undo_enterpriseLimit(), 0, 3));
+});
+
 test('undo (#340) 044 and 009 to 019: undo and run again, newest first', function (): void
 {
     // The new database's own short address is verified, which 013's undo rightly protects.

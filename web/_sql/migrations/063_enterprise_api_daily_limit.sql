@@ -18,12 +18,17 @@
 -- A CHOSEN NUMBER IS KEPT. If either place holds something other than the seeded
 -- value (or what this file writes), NEITHER number is changed, so the two do not
 -- come to disagree. A plan value row that was edited, even back to unlimited,
--- or that has dates, counts as chosen. To see what a database holds:
+-- or that has dates, counts as chosen. So does a fixed column that is empty
+-- while the plan value already holds 75,000: somebody emptied it after this file
+-- ran. Without the pricing tables (or a plan value row) that cannot be told from
+-- the seeded state, and a second run would write 75,000 again.
+-- To see what a database holds:
 --   SELECT maxAPIRequestsPerDay FROM tblSubscriptionTiers WHERE tierID = 'enterprise';
 --
 -- FRESH INSTALLS DO NOT NEED THIS FILE (seed 001 has the number).
 --
--- IDEMPOTENT: a second run changes nothing. Works on MySQL 8.4 and
+-- SAFE TO RUN AGAIN: a second run changes nothing, apart from the case above
+-- with no plan value row. Works on MySQL 8.4 and
 -- MariaDB 11.4. The site does not need to be closed.
 --
 -- UNDO: web/_sql/migrations_undo/063_enterprise_api_daily_limit.sql
@@ -67,6 +72,16 @@ BEGIN
             AND `t`.`valueBoolean` IS NULL AND `t`.`valueString` IS NULL AND `t`.`valueJSON` IS NULL
             AND ((`t`.`isUnlimited` = 1 AND `t`.`valueInt` IS NULL) OR (`t`.`isUnlimited` = 0 AND `t`.`valueInt` <=> 75000))
           );
+    END IF;
+
+    -- Or an emptied fixed column beside a plan value that already holds 75,000.
+    IF chosen = 0 AND priced = 1 THEN
+        -- Count that pair.
+        SELECT COUNT(*) INTO chosen FROM `tblSubscriptionTiers` AS `s`
+        INNER JOIN `tblTierFeatures` AS `t` ON `t`.`tierID` = `s`.`tierID`
+        INNER JOIN `tblFeatures` AS `f` ON `f`.`featureUID` = `t`.`featureUID`
+        WHERE `s`.`tierID` = 'enterprise' AND `s`.`maxAPIRequestsPerDay` IS NULL
+          AND `f`.`featureSlug` = 'api.requests_per_day' AND `t`.`valueInt` <=> 75000;
     END IF;
 
     -- Only when nobody has chosen.

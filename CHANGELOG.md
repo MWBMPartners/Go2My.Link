@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔍 CodeQL code security scan (#444, D-167)
+
+- GitHub's CodeQL now scans the JavaScript and workflow files on pushes and pull requests to `main`, `alpha`,
+  `beta` and `release-candidate`, and every Monday on `main`. It cannot read PHP.
+- It runs only while the repository is public; it is skipped once the repository is private again.
+- GitHub's CodeQL "default setup" must be switched off in the repository's settings first, or GitHub refuses
+  the results.
+
 ### 📈 Enterprise gets 75,000 API requests a day (D-169)
 
 - Enterprise was seeded with no daily limit of its own, so it got the standard 5,000, less than Premium's 50,000.

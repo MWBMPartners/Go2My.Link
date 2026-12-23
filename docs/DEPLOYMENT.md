@@ -2013,9 +2013,10 @@ column. Running it again changes nothing. Its undo file refuses while any key ha
 both in `tblSubscriptionTiers` and in the plan's `api.requests_per_day` value, and replaces the seeded
 description "Unlimited everything…", which was no longer true. It may run before or after the upload and
 running it again changes nothing. **A number somebody has already chosen is kept:** if either place holds
-something else, neither number is changed, so check the plan afterwards
+something else (or the column was emptied after the migration ran), neither number is changed, so check the plan afterwards
 (`SELECT maxAPIRequestsPerDay FROM tblSubscriptionTiers WHERE tierID = 'enterprise';`). Fresh installs do not
-need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000.
+need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000; otherwise it
+changes nothing and says so.
 
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
@@ -2562,6 +2563,10 @@ including the right to create a stored procedure.
 | `011`, `012`, `014`, `017`, `018` | Puts the old index or table description back |
 | `010` | Puts the old key back, unless existing invitations would break it |
 | `009`, `013`, `015`, `016`, `043` to `047`, `050`, `051`, `053`, `054`, `055`, `056` | Removes the new columns or tables only when they hold nothing that would be lost |
+| `057` | Removes the list of people named for test copies and the one-time hand-over table, only when nobody is on the list |
+| `061` | Narrows the two history columns again only when no row holds a value that would be cut short |
+| `062` | Removes the per-minute limit column only when no key has its own number |
+| `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |

@@ -1,7 +1,7 @@
 # D-169 — Enterprise gets 75,000 API requests a day
 
 - **Date:** 2026-12-23
-- **Issue:** none
+- **Issue:** #452
 - **Question:** The top plan (Enterprise) falls back to 5,000 requests a day, while the cheaper Premium plan gets 50,000. What should Enterprise get?
 - **Answer:** 75,000 a day.
 - **Rules out:** Enterprise having no daily figure of its own. The per-minute limit, and the standard figure for other plans with none, do not change.

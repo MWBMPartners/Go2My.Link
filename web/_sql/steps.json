@@ -5082,7 +5082,7 @@
             "kind": "migration",
             "when": "upgrade",
             "rerunnable": true,
-            "rerunnableBecause": "Each UPDATE matches only the seeded value or words, and neither number changes once somebody has chosen one, so a second run changes nothing.",
+            "rerunnableBecause": "Each UPDATE matches only the seeded value or words, and neither number changes once somebody has chosen one, a fixed column emptied beside a 75,000 plan value included, so a second run changes nothing. The one exception: with no plan value row, an emptied column cannot be told from the seeded one.",
             "sharedSafe": false,
             "automaticallyApplicable": false,
             "phase": "any",
@@ -5103,7 +5103,7 @@
                     }
                 }
             ],
-            "probeBecause": "Enterprise has a number of its own, from this file or from somebody since. If somebody set unlimited again on purpose, this looks as if the file never ran; running it then changes no number.",
+            "probeBecause": "Enterprise has a number of its own, from this file or from somebody since. If somebody set unlimited again on purpose, this looks as if the file never ran; running it then changes no number while the plan has its plan value row.",
             "touches": [
                 "tblSubscriptionTiers",
                 "tblTierFeatures",
