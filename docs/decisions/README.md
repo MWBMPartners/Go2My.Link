@@ -183,3 +183,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-160](D-160-save-a-keep-answer-sent-without-its-organisation.md) | 2026-12-16 | A "keep" answer sent without its organisation is saved against the current one (changes part of D-040) | In force |
 | [D-161](D-161-sessions-in-the-database-later-and-369-scope.md) | 2026-12-16 | Sessions move into the database later; #369 keeps the home page session and leaves the other two sites | In force; narrows D-159 |
 | [D-162](D-162-the-test-console-is-rebuilt-with-a-fixed-dompurify.md) | 2026-12-23 | The test console is built by us with a fixed DOMPurify, until an official release has one | In force; narrows D-151 |
+| [D-163](D-163-our-own-apps-connect-through-their-servers-first.md) | 2026-12-23 | Our own apps connect through their own servers first, CueRCode first, all treated the same | In force |
