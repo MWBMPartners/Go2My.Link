@@ -22,10 +22,10 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Next, in order
 
-1. A last check of the small fixes from the third review; then push.
-2. #436 (correct the API description), #429 (check it matches the code), then #437 to #442, #447, #448.
+1. #436 (correct the API description) and #429 (check it matches the code): in progress.
+2. Then #437 to #442, #447, #448.
 3. #446: tests to bring changed-code coverage from 79.7% to 80%.
-4. Smaller follow-ups: #449 (its index is now migration 064), #451. (#450 is fixed on `work-in-progress`, with follow-ups from the same review.)
+4. Smaller follow-ups: #449 (its index is migration 064), #451.
 
 ## Waiting on the owner
 
