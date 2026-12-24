@@ -84,7 +84,7 @@ $g2mlPages = array(
     ),
     'admin' => array( // The staff pages, as a global administrator.
         'root'   => 'admin',
-        'routes' => array('staff/links', 'staff/api-key-limits', 'staff/captcha', 'staff/contact-messages', 'staff/sign-in-length', 'staff/test-access', 'staff/test-copy', 'staff/timed-jobs'),
+        'routes' => array('staff/links', 'staff/api-key-limits', 'staff/captcha', 'staff/contact-messages', 'staff/org-administrators', 'staff/sign-in-length', 'staff/test-access', 'staff/test-copy', 'staff/timed-jobs'),
     ),
 );
 

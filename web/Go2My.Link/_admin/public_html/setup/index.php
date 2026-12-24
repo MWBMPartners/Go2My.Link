@@ -112,6 +112,7 @@ require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPAR
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'old_stage_screens.php'; // The old-data stage (W8).
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'maintenance.php'; // Closing and reopening the site (W5).
 require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'upgrade_screens.php'; // Upgrades and recovery (W7c).
+require_once $g2mlWebRoot . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'setup' . DIRECTORY_SEPARATOR . 'restore_screens.php'; // Restore an administrator (#456).
 
 $g2mlSetupNow      = time(); // The server's clock, once.
 $g2mlSetupAuthDir  = $g2mlWebRoot . DIRECTORY_SEPARATOR . '_auth_keys'; // Private files.
@@ -200,6 +201,9 @@ $g2mlSetupAccess = g2ml_wizardAccessMode(array( // The decision.
 ));
 
 $g2mlSetupMode = $g2mlSetupAccess['mode']; // 'install', 'signin', 'unlock', 'recovery' or 'refused'.
+
+// The "restore an administrator" link on the sign-in page (#456). Never on a test copy.
+$g2mlSetupRestoreAsked = (isset($_GET['way']) && $_GET['way'] === 'restore' && $g2mlSetupTestCopy === false);
 
 /**
  * Send a short refusal and stop. No session is started for it.
@@ -460,14 +464,15 @@ function g2ml_setupLimited(string $verdict): string
  * reload does not send the form again.
  *
  * @param  string $notice
+ * @param  string $to      Where to go: this page, or this page with something after the ?.
  * @return never
  */
-function g2ml_setupDone(string $notice): never
+function g2ml_setupDone(string $notice, string $to = './'): never
 {
     $_SESSION['g2ml_wizard_notice'] = $notice; // Shown on the next page.
     session_write_close(); // Saved before leaving.
     http_response_code(303); // See the page again.
-    header('Location: ./'); // This page.
+    header('Location: ' . $to); // This page.
     exit; // Nothing else runs.
 }
 
@@ -477,6 +482,7 @@ function g2ml_setupDone(string $notice): never
 
 $g2mlSetupStatus = 200; // The answer's status.
 $g2mlSetupOldExtra = ''; // Results from the old-data stage, shown once.
+$g2mlSetupRestored = null; // What a restore did, shown once (the link is never kept).
 
 // What the install screens work from.
 $g2mlSetupInstall = array( // The facts of this request.
@@ -536,6 +542,25 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
 
         g2ml_wizardSignOut(); // Ended.
         g2ml_setupDone(g2ml_wizardText('setup.signed_out', 'You have left the setup wizard.')); // Said.
+    }
+    elseif ($g2mlSetupGrant !== null && $g2mlSetupGrant['mode'] === 'restore' && preg_match('/^(setup_|old_|upgrade_)/', $g2mlSetupAction) === 1) // A restore session may do nothing else (#456).
+    {
+        $g2mlSetupStatus = 409; // Refused.
+        $g2mlSetupError  = g2ml_wizardText('setup.not_now', 'That cannot be done now. Nothing was done.'); // Said.
+    }
+    elseif ($g2mlSetupGrant !== null && ($g2mlSetupAction === 'restore_email' || $g2mlSetupAction === 'restore_show') && g2ml_restoreAllowedMode($g2mlSetupGrant['mode']) === true) // Restore an administrator (#456).
+    {
+        $g2mlSetupInstall['post'] = $_POST; // The form.
+        $g2mlSetupMethodAsked     = 'email'; // Send it...
+
+        if ($g2mlSetupAction === 'restore_show') // ...or, when e-mail is broken...
+        {
+            $g2mlSetupMethodAsked = 'screen'; // ...show it.
+        }
+
+        $g2mlSetupRestored = g2ml_restoreRun($g2mlSetupInstall, (int) g2ml_installField($_POST, 'account'), $g2mlSetupMethodAsked); // The account is checked again there.
+        $g2mlSetupStatus   = $g2mlSetupRestored['status']; // Its status.
+        $g2mlSetupError    = $g2mlSetupRestored['error'];  // And why.
     }
     elseif ($g2mlSetupGrant !== null && in_array($g2mlSetupAction, array('setup_database', 'setup_build', 'setup_admin', 'setup_finish'), true)) // An installation step.
     {
@@ -772,26 +797,33 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
             $g2mlSetupError  = g2ml_wizardText('setup.signin_error', 'The sign-in could not be checked just now. Please try again in a few minutes.'); // Said.
         }
     }
-    elseif ($g2mlSetupAction === 'recovery_make' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock')) // Make a recovery code.
+    elseif ($g2mlSetupAction === 'recovery_make' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock' || ($g2mlSetupMode === 'signin' && $g2mlSetupRestoreAsked === true))) // Make a recovery code.
     {
+        $g2mlSetupBack = './'; // Where to come back to.
+
+        if ($g2mlSetupRestoreAsked === true) // From the restore link.
+        {
+            $g2mlSetupBack = './?way=restore'; // The same screen.
+        }
+
         $g2mlSetupMade = g2ml_wizardRecoveryMake($g2mlSetupFiles['recovery'], $g2mlSetupNow); // Made, or left alone.
 
         if ($g2mlSetupMade === 'made') // New.
         {
             g2ml_wizardLog('a recovery code was made'); // Logged.
-            g2ml_setupDone(g2ml_wizardText('setup.recovery_made', 'A recovery code has been written to the server. It works once, for 60 minutes.')); // Said.
+            g2ml_setupDone(g2ml_wizardText('setup.recovery_made', 'A recovery code has been written to the server. It works once, for 60 minutes.'), $g2mlSetupBack); // Said.
         }
 
         if ($g2mlSetupMade === 'exists') // One is still working.
         {
-            g2ml_setupDone(g2ml_wizardText('setup.recovery_exists', 'A recovery code made less than 60 minutes ago is still waiting on the server. Use that one; a new one cannot be made until it has been used or has run out.')); // Said.
+            g2ml_setupDone(g2ml_wizardText('setup.recovery_exists', 'A recovery code made less than 60 minutes ago is still waiting on the server. Use that one; a new one cannot be made until it has been used or has run out.'), $g2mlSetupBack); // Said.
         }
 
         g2ml_wizardLog('a recovery code could not be written'); // Logged.
         $g2mlSetupStatus = 503; // Not available.
         $g2mlSetupError  = g2ml_wizardText('setup.recovery_failed', 'The recovery code could not be written to the server. The server\'s error log may say why.'); // Said.
     }
-    elseif ($g2mlSetupAction === 'recovery_use' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock')) // Type a recovery code.
+    elseif ($g2mlSetupAction === 'recovery_use' && ($g2mlSetupMode === 'recovery' || $g2mlSetupMode === 'unlock' || ($g2mlSetupMode === 'signin' && $g2mlSetupRestoreAsked === true))) // Type a recovery code.
     {
         $g2mlSetupReserved = g2ml_wizardAttemptsReserve($g2mlSetupFiles['attempts'], $g2mlSetupAddress, 'code', $g2mlSetupNow); // Counted before it is checked.
 
@@ -824,6 +856,17 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
                 {
                     g2ml_wizardLog('a recovery code unlocked the sign-in and was let in'); // Logged.
                     g2ml_setupDone(g2ml_wizardText('setup.unlocked_in', 'The recovery code was right. The wizard\'s sign-in is unlocked.')); // Said.
+                }
+
+                $g2mlSetupStatus = 503; // The session could not be renewed.
+                $g2mlSetupError  = g2ml_wizardText('setup.grant_failed', 'The code was right, but the wizard could not start your session. Please try again.'); // Said.
+            }
+            elseif ($g2mlSetupMode === 'signin') // A working site: the code came through the restore link, and allows only that (#456).
+            {
+                if (g2ml_wizardGrant('restore', 0, '', $g2mlSetupNow) === true) // In.
+                {
+                    g2ml_wizardLog('a recovery code was accepted to restore an administrator'); // Logged.
+                    g2ml_setupDone(g2ml_wizardText('setup.recovery_in', 'The recovery code was right.')); // Said.
                 }
 
                 $g2mlSetupStatus = 503; // The session could not be renewed.
@@ -892,6 +935,11 @@ if ($g2mlSetupGrant !== null) // In.
         $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
         $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_unlocked', 'You came in with a recovery code while the sign-in was locked. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
     }
+    elseif ($g2mlSetupGrant['mode'] === 'restore') // A code typed to restore an administrator (#456).
+    {
+        $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_restore', 'You came in with a recovery code to restore an administrator, and can do nothing else here. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
+    }
     else // Recovery.
     {
         $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
@@ -919,7 +967,11 @@ if ($g2mlSetupGrant !== null) // In.
 
     // The screens for what was let in to do. The plan engine changes the connection's session settings (#399), so it
     // is only ever used here, after the access checks above.
-    if ($g2mlSetupGrant['mode'] === 'install') // A new installation.
+    if ($g2mlSetupGrant['mode'] === 'restore') // Only the restore screen (#456).
+    {
+        $g2mlSetupBody .= g2ml_restoreBody($g2mlSetupInstall, $g2mlSetupRestored, $g2mlSetupClosed, true);
+    }
+    elseif ($g2mlSetupGrant['mode'] === 'install') // A new installation.
     {
         $g2mlSetupBody .= g2ml_installBody($g2mlSetupInstall);
     }
@@ -946,12 +998,20 @@ if ($g2mlSetupGrant !== null) // In.
         }
         else // An installed site: what waits after new files, then the old data.
         {
-            $g2mlSetupBody .= g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant) . $g2mlSetupOld;
+            $g2mlSetupUpgrade = g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant); // Worked out first, before the restore screen loads more of the site.
+
+            if ($g2mlSetupGrant['mode'] === 'unlocked') // Came in with a code, so may also restore (#456).
+            {
+                $g2mlSetupBody .= g2ml_restoreBody($g2mlSetupInstall, $g2mlSetupRestored, $g2mlSetupClosed, false);
+            }
+
+            $g2mlSetupBody .= $g2mlSetupUpgrade . $g2mlSetupOld;
         }
     }
-    else // A recovery code: repair by running what waits.
+    else // A recovery code: repair by running what waits, or restore an administrator.
     {
-        $g2mlSetupBody .= g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant);
+        $g2mlSetupUpgrade = g2ml_upgradeBody($g2mlSetupInstall, $g2mlSetupGrant); // Worked out first.
+        $g2mlSetupBody   .= g2ml_restoreBody($g2mlSetupInstall, $g2mlSetupRestored, $g2mlSetupClosed, false) . $g2mlSetupUpgrade; // Restoring comes first on the page (#456).
     }
 
     $g2mlSetupBody .= g2ml_setupForm('sign_out', '', g2ml_wizardText('setup.sign_out', 'Leave the setup wizard'), 'secondary'); // Leave.
@@ -969,6 +1029,15 @@ elseif ($g2mlSetupMode === 'install') // A new site.
     $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.install_intro', 'To prove that you control this server, open the file web/_auth_keys/.install_token on the server (with SFTP or your host\'s file manager), copy the code inside it and paste it below.')) . '</p>'; // What to do.
     $g2mlSetupBody .= g2ml_setupForm('install_code', g2ml_setupCodeField('install-code', g2ml_wizardText('setup.install_label', 'Install code'), g2ml_wizardText('setup.code_hint', '64 letters and numbers.')), g2ml_wizardText('setup.continue', 'Continue')); // The form.
 }
+elseif ($g2mlSetupMode === 'signin' && $g2mlSetupRestoreAsked === true) // Forgotten password: prove control of the server (#456).
+{
+    $g2mlSetupTitle = g2ml_wizardText('setup.restore_title', 'Restore an administrator'); // The heading.
+
+    $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.restore_how', 'Use this when a global administrator cannot get in. Press the button to write a recovery code to the file web/_auth_keys/.setup_recovery_token on the server. Open that file with SFTP or your host\'s file manager, copy the code and paste it below. The code works once, for 60 minutes.')) . '</p>'; // What to do.
+    $g2mlSetupBody .= g2ml_setupForm('recovery_make', '', g2ml_wizardText('setup.recovery_make', 'Make a recovery code'), 'secondary'); // Make one.
+    $g2mlSetupBody .= g2ml_setupForm('recovery_use', g2ml_setupCodeField('recovery-code', g2ml_wizardText('setup.recovery_label', 'Recovery code'), g2ml_wizardText('setup.code_hint', '64 letters and numbers.')), g2ml_wizardText('setup.continue', 'Continue')); // Use one.
+    $g2mlSetupBody .= '<p><a href="./">' . g2ml_setupE(g2ml_wizardText('setup.restore_back', 'Back to the sign-in')) . '</a></p>'; // The way back.
+}
 elseif ($g2mlSetupMode === 'signin') // A working site.
 {
     $g2mlSetupTitle = g2ml_wizardText('setup.signin_title', 'Sign in to the setup wizard'); // The heading.
@@ -980,6 +1049,11 @@ elseif ($g2mlSetupMode === 'signin') // A working site.
 
     $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.signin_intro', 'Only a global administrator can use the setup wizard. Type your sign-in details again, even if you are signed in to the dashboard.')) . '</p>'; // Why.
     $g2mlSetupBody .= g2ml_setupForm('sign_in', $g2mlSetupFields, g2ml_wizardText('setup.sign_in', 'Sign in')); // The form.
+
+    if ($g2mlSetupTestCopy === false) // A test copy restores nobody (D-029).
+    {
+        $g2mlSetupBody .= '<p><a href="?way=restore">' . g2ml_setupE(g2ml_wizardText('setup.restore_offer', 'Forgotten the password? Restore an administrator')) . '</a></p>'; // The other way in (#456).
+    }
 }
 else // 'recovery' or 'unlock'.
 {

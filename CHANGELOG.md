@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🚨 Emergency access for administrators (#456, D-172)
+
+- The setup wizard's sign-in page offers "restore an administrator". With a one-time code from a file on the
+  server, a global administrator account can be sent, or shown, a password reset link. Every restore is recorded,
+  the other global administrators are told, and their dashboards show it for 30 days.
+- New staff page `/staff/org-administrators`: make an existing member of an organisation its administrator.
+- The dashboard warns when only one global administrator can sign in.
+- To apply: seed `141_emergency_access_words.sql`. No migration.
+
 ### 🔐 Strangers can no longer keep an account locked (#455, D-171)
 
 - After a lock ran out, every single wrong password locked the account for another 15 minutes. The count now

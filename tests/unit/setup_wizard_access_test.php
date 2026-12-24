@@ -1274,3 +1274,42 @@ test('W7a page: an installed site nobody can sign in to is recovered with a one-
         g2ml_swh_remove($copy['base']);
     }
 });
+
+// Check the session a code gives when the sign-in page's "restore an administrator" link was used.
+test('#456 session: a restore session lasts while the site is installed, and allows restoring', function (): void
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/restore_screens.php';
+
+    // A restore session made just now.
+    $now     = 1800000000;
+    $session = array('mode' => 'restore', 'user_uid' => 0, 'granted_at' => $now, 'last_at' => $now);
+
+    // The mode exists.
+    assert_true(in_array('restore', g2ml_wizardSessionModes(), true));
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'signin'), 'a working site');
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'unlock'), 'the sign-in has been locked meanwhile');
+    assert_same('', g2ml_wizardSessionCheck($session, $now, 'recovery'), 'the last administrator has been switched off meanwhile');
+    assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'install'));
+    assert_same('mode_changed', g2ml_wizardSessionCheck($session, $now, 'refused'));
+
+    // Only sessions opened with a code from the server may restore.
+    assert_true(g2ml_restoreAllowedMode('restore'));
+    assert_true(g2ml_restoreAllowedMode('recovery'));
+    assert_true(g2ml_restoreAllowedMode('unlocked'));
+    assert_false(g2ml_restoreAllowedMode('signin'));
+    assert_false(g2ml_restoreAllowedMode('install'));
+});
+
+// Check that the address beside each account shows only its first letters.
+test('#456 restore: e-mail addresses are partly hidden', function (): void
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/restore_screens.php';
+
+    // Invented addresses and what is shown of them.
+    assert_same('b***@e***.com', g2ml_restoreMaskEmail('boss-person@example.com'));
+    assert_same('a***@o***.uk', g2ml_restoreMaskEmail('a@office.co.uk'));
+    assert_same('x***@l***', g2ml_restoreMaskEmail('x@localhost'));
+    assert_same('***', g2ml_restoreMaskEmail('not an address'));
+    assert_same('***', g2ml_restoreMaskEmail('@example.com'));
+    assert_same('***', g2ml_restoreMaskEmail('someone@'));
+});

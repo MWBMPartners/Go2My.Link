@@ -192,3 +192,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-169](D-169-enterprise-gets-75000-requests-a-day.md) | 2026-12-23 | Enterprise gets 75,000 API requests a day | In force; narrows D-164 |
 | [D-170](D-170-erasing-a-link-through-the-api.md) | 2026-12-24 | An app may erase only links made through the API, and never one staff have blocked | In force |
 | [D-171](D-171-strangers-do-not-keep-the-owner-locked-out.md) | 2026-12-24 | Strangers' wrong passwords do not keep the owner locked out (applied from D-137; no question asked) | In force |
+| [D-172](D-172-emergency-access.md) | 2026-12-24 | Emergency access: the reset link may be shown on screen after the server-file code; no outsiders as organisation administrators yet; a second-administrator page is its own issue | In force |

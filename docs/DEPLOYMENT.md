@@ -1125,7 +1125,7 @@ reference. No migration is part of a new installation.
 2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **98** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **99** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    seventy-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1200,13 +1200,13 @@ reference. No migration is part of a new installation.
    `136_maxmind_credit.sql`,
    `137_product_name_spelling.sql`,
    `138_help_lookup_wording.sql`,
-   `139_session_cookie_wording.sql` and
-   `140_link_erasure.sql` (see the table below for
+   `139_session_cookie_wording.sql`,
+   `140_link_erasure.sql` and `141_emergency_access_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 98 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 99 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 98 seeds,
+> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 99 seeds,
 > 44 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1408,9 +1408,10 @@ key names instead of words:
 | `138_help_lookup_wording.sql` | #315: replaces two sentences of the Short Links help guide (`help.short_links.s8_p3` and `help.short_links.s9_item8`) that wrongly said the /info lookup only finds links made from the homepage without signing in. Each `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help guide keeps saying a link made while signed in is not found by the lookup |
 | `139_session_cookie_wording.sql` | #369, D-159: the Cookie Policy's new sentence about when the session cookie is set. Plain `INSERT IGNORE`; apply it before the code is uploaded | The page shows the translation key instead of the words |
 | `140_link_erasure.sql` | #447: the setting `api.link_erasures_per_day` (500; a number you chose is kept), the label of the `urls:erase` permission, two help sentences and the staff page's words about an erased link. Apply it after migration `064` | The words show as translation keys; erasing still works, with a limit of 500 |
+| `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
 
-All seventy-seven are safe to run more than once and safe on a database that already has them.
-Sixty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+All seventy-eight are safe to run more than once and safe on a database that already has them.
+Sixty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2400,6 +2401,7 @@ broken. The state of the site decides the way in; nobody chooses it:
   broken, or no global administrator could sign in): a **recovery code**. A button writes it to
   `_auth_keys/.setup_recovery_token`; read it with SFTP or the file manager and paste it in. It works once, for
   60 minutes, and a new one cannot be made while one is still waiting.
+- **Restoring an administrator** (#456) uses the same code from a working site; see "Locked out: emergency access".
 - **A test copy** (alpha, beta or rc, by its folder, its marker or its address) is never installed or recovered
   through the wizard, because it shares the live database: only a global administrator's sign-in is offered.
 
@@ -2466,7 +2468,7 @@ minutes after the last action and 8 hours after it began, and ends at once when 
 example the install finishes, or the signed-in account is suspended). Session files not used for 30 minutes are
 deleted on the next visit to the wizard (only where they are in `_sessions/setup/`; otherwise the host's own
 clearing applies). Every form carries its own CSRF code.
-Apart from the installation itself and the sign-in check, the wizard does not write to the database. The upload never touches any of these files (`_auth_keys/` and
+Apart from the installation itself, the sign-in check and restoring an administrator ("Locked out", below), the wizard does not write to the database. The upload never touches any of these files (`_auth_keys/` and
 `_sessions/` are excluded).
 
 Tested on MySQL 8.4 and MariaDB 11.4 with the page run as a browser would (`tests/unit/setup_wizard_access_test.php`,
@@ -2916,6 +2918,79 @@ Nothing to set up: no migration and no new setting. `tblFormAttempts` (migration
 - If `tblFormAttempts` cannot be used, only the account lock applies, and it locks again after one wrong
   password, as it did before #455. If a count is only busy (many attempts at the same moment), the attempt is
   refused.
+
+## 🚨 Locked out: emergency access (#456, D-172)
+
+Start with the ordinary way. Use these only when it does not work.
+
+| What happened | What to do |
+|---|---|
+| A global administrator forgot the password, and e-mail works | "Forgot password" on the sign-in page |
+| Too many wrong passwords, perhaps a stranger's | Sign in from a connection the account has used before, or reset the password (see "Wrong passwords at sign-in") |
+| The administrator cannot get in and the reset e-mail does not arrive, or every password was cancelled by the breach response | **Restore an administrator** (below) |
+| No global administrator account can be used at all (switched off, suspended or erased) | The setup wizard's recovery code, then repair the account in the database |
+| An organisation's administrator is lost | A global administrator gives another **member** the role (below) |
+
+### Restore an administrator (setup wizard)
+
+It needs access to the server's files (SFTP or the host's file manager). It works only on the live site, over HTTPS.
+
+1. Open `admin.go2my.link/setup/` and choose **"Forgotten the password? Restore an administrator"**. If the page
+   shows no sign-in but asks for a recovery code straight away, use that; the same restore screen follows.
+2. Press **Make a recovery code**. Open `web/_auth_keys/.setup_recovery_token` on the server, copy the code and
+   paste it in. It works once, for 60 minutes.
+3. Choose the account. Press **Email the reset link**, or, when e-mail is not working, **show the link here**.
+4. Open the link, set a new password, and sign in. If the site is closed for maintenance, open it first (the
+   button on the same page), or the link answers "closed".
+
+What it does and does not do:
+
+- The old password keeps working until a new one is set. Nothing else about the account changes.
+- Setting a password with this link also confirms the account's e-mail address, because a person with control of
+  the server's files has vouched for it.
+- The restore is written to the activity log **before** the link exists (if it cannot be written, no link is
+  made), the other global administrators are e-mailed without the link, and every global administrator's
+  dashboard shows it for 30 days.
+- The link works for as long as any reset link (`auth.password_reset_expiry`, one hour). A "forgot password"
+  request for the same account, or a sign-in that is forced to reset, replaces it: then restore again.
+- It cannot restore an account that is switched off, suspended or erased, and it does not change two-step
+  sign-in.
+
+Somebody who can read the server's files can do this, and could already change the database directly. Keep the
+server's passwords as safe as the administrators' own.
+
+### A new administrator for an organisation
+
+`admin.go2my.link/staff/org-administrators` (account menu, "Staff: organisation administrators").
+
+1. Check the request first, by a route you already trust (not only a message from the person asking).
+2. Type the organisation's handle, choose one of its members, say how you checked, and type your own password.
+3. The member becomes an administrator. Nobody is demoted or removed. The member and the other administrators of
+   the organisation are e-mailed, and the change is recorded.
+
+Only an existing member whose account is switched on, not suspended and confirmed can be chosen. Bringing in
+somebody from outside, for an organisation with nobody else in it, is not possible in this version (D-172).
+
+### Adding a second global administrator
+
+With only one, losing that account leaves the server's files as the only way back. There is no page for this
+yet ([#457](https://github.com/MWBMPartners/Go2My.Link/issues/457)), so it is done in the database (phpMyAdmin).
+
+1. The person registers an ordinary account and confirms its e-mail address.
+2. Find its number: `SELECT userUID, username, email, isActive, isSuspended, emailVerified FROM tblUsers WHERE email = 'their@address';`
+3. Export `tblUsers` and `tblUserAccountTypes` first.
+4. Run both statements, with the account's number in place of `0` in the first line:
+
+```sql
+SET @newAdmin = 0;
+UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = @newAdmin AND `isActive` = 1 AND `isSuspended` = 0 AND `emailVerified` = 1;
+INSERT INTO `tblUserAccountTypes` (`userUID`, `orgHandle`, `accountTypeID`, `grantedByUserUID`, `grantedAt`, `expiresAt`, `isActive`)
+    SELECT `userUID`, '[default]', 'global-admin', NULL, NOW(), NULL, 1 FROM `tblUsers` WHERE `userUID` = @newAdmin AND `role` = 'GlobalAdmin'
+    ON DUPLICATE KEY UPDATE `isActive` = 1, `expiresAt` = NULL;
+```
+
+5. They sign out and in again, and the dashboard shows the staff pages. The "only one global administrator"
+   warning goes.
 
 ## 🔒 SSL / HTTPS
 

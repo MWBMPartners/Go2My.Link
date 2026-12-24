@@ -40,6 +40,29 @@ $currentUser = getCurrentUser();
 $userUID     = $currentUser['userUID'];
 
 // ============================================================================
+// Warnings about global administrator accounts (#456, D-172)
+// ============================================================================
+$adminRestores = []; // Restores of the last 30 days, for global administrators only.
+$onlyOneAdmin  = false; // Whether to say that one global administrator is not enough.
+
+// Only a global administrator is shown these.
+if (hasMinimumRole((string) $currentUser['role'], 'GlobalAdmin'))
+{
+    require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'admin_account_events.php'; // What happened, and how many there are.
+
+    $readRestores = g2ml_recentAdminRestores(); // Null when the log cannot be read.
+
+    // Show them when they could be read.
+    if (is_array($readRestores))
+    {
+        $adminRestores = $readRestores;
+    }
+
+    $usableAdmins = g2ml_usableGlobalAdminCount(); // Null when not known.
+    $onlyOneAdmin = ($usableAdmins !== null && $usableAdmins <= 1); // Say nothing when not known.
+}
+
+// ============================================================================
 // Fetch dashboard stats
 // ============================================================================
 
@@ -182,6 +205,17 @@ if (function_exists('getDefaultShortDomain')) {
                 <?php if (function_exists('__')) { echo __('dashboard.create_link'); } else { echo 'Create Link'; } ?>
             </a>
         </div>
+
+        <?php foreach ($adminRestores as $adminRestore) { // One notice for each restore of the last 30 days (#456). ?>
+        <div class="alert alert-warning" role="note">
+            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.admin_restored', 'On {date} somebody used the setup wizard to restore the global administrator account {name}. If you did not expect this, change the server\'s passwords and check that account.', ['date' => g2ml_userDate($adminRestore['createdAt']), 'name' => $adminRestore['username']])); // When and which. ?>
+        </div>
+        <?php } // End of the restores. ?>
+        <?php if ($onlyOneAdmin) { // Losing this one account would lock staff out. ?>
+        <div class="alert alert-warning" role="note">
+            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.one_global_admin', 'Only one global administrator can sign in at the moment. If that account is lost, the server\'s files are the only way back in. Add a second one: the steps are in docs/DEPLOYMENT.md, under "Adding a second global administrator".')); // What to do. ?>
+        </div>
+        <?php } // End of the warning. ?>
 
         <!-- ============================================================== -->
         <!-- Stats Cards                                                     -->

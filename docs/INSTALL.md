@@ -964,6 +964,8 @@ none of it.
 
 ## 🧯 If something goes wrong
 
+🔑 **Nobody can sign in as administrator?** See "Locked out: emergency access" in [DEPLOYMENT.md](DEPLOYMENT.md). After installing, add a second global administrator (same file).
+
 - **The setup wizard stopped:** read what the page says, put that right, and
   press the button again. To start completely again, use a new empty database
   (tick "Replace the details" when you type them).

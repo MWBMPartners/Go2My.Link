@@ -39,6 +39,12 @@
  *             it lasts 60 minutes and works once. Reading that file already
  *             needs control of the server's files.
  *
+ * RESTORE (#456, D-172). On a working site the sign-in page also links to
+ * "restore an administrator" (?way=restore). The same kind of code from the
+ * same file gives a session that can do nothing except send or show a password
+ * reset link for a global administrator (restore_screens.php). Never on a test
+ * copy.
+ *
  * EVERYTHING FAILS CLOSED. A file that cannot be read, a database answer that
  * cannot be trusted, a time in the future, a missing key: each one refuses.
  *
@@ -482,7 +488,7 @@ function g2ml_wizardSignInDecide(array $account, bool $passwordNeeded = true): s
  */
 function g2ml_wizardSessionModes(): array
 {
-    return array('install', 'signin', 'recovery', 'unlocked'); // 'unlocked': a recovery code typed while the sign-in was locked (D-137).
+    return array('install', 'signin', 'recovery', 'unlocked', 'restore'); // 'unlocked': a code typed while the sign-in was locked (D-137). 'restore': a code typed to restore an administrator (#456).
 }
 
 /**
@@ -550,6 +556,12 @@ function g2ml_wizardSessionCheck(mixed $session, int $now, string $accessMode): 
 
     // Came in with a recovery code while locked: the site works, locked again or not.
     if ($session['mode'] === 'unlocked' && ($accessMode === 'signin' || $accessMode === 'unlock')) // A working site.
+    {
+        $fits = true; // Stays in.
+    }
+
+    // Came in with a code to restore an administrator (#456): good while the site is installed, locked or not.
+    if ($session['mode'] === 'restore' && ($accessMode === 'signin' || $accessMode === 'unlock' || $accessMode === 'recovery')) // An installed site.
     {
         $fits = true; // Stays in.
     }
@@ -1887,7 +1899,7 @@ function g2ml_wizardOriginOk(array $server): bool
  * a number planted before (session fixation) is worthless, and the CSRF code
  * is replaced too.
  *
- * @param  string $mode      'install', 'signin', 'recovery' or 'unlocked'.
+ * @param  string $mode      'install', 'signin', 'recovery', 'unlocked' or 'restore'.
  * @param  int    $userUID   The account (signin only; 0 otherwise).
  * @param  string $username  The account's name, for the page.
  * @param  int    $now

@@ -410,6 +410,14 @@ if (function_exists('g2ml_termsPending'))
                         </a></li>
                         <?php } ?>
 
+                        <?php // Staff only: a new administrator for an organisation that lost theirs (#456) ?>
+                        <?php if (function_exists('hasMinimumRole') && isset($_SESSION['user_role']) && hasMinimumRole($_SESSION['user_role'], 'GlobalAdmin')) { // A global administrator. ?>
+                        <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/org-administrators'); // The staff page. ?>">
+                            <i class="fas fa-user-shield fa-fw" aria-hidden="true"></i>
+                            <?php if (function_exists('__')) { echo __('nav.staff_org_admins'); } else { echo 'Staff: organisation administrators'; } // The menu words. ?>
+                        </a></li>
+                        <?php } // End of the staff entry. ?>
+
                         <?php // Staff only: whether the timed jobs run, and how they are started (#178) ?>
                         <?php if (function_exists('hasMinimumRole') && hasMinimumRole($g2mlNavRole, 'GlobalAdmin')) { ?>
                         <li><a class="dropdown-item" href="<?php echo g2ml_currentSiteURL('admin', '/staff/timed-jobs'); ?>">

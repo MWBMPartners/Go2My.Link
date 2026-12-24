@@ -98,6 +98,8 @@ function g2ml_activityStaffActions(): array
         'test_copy_value_changed',    // Staff changed a test site's own value (#158).
         'test_copy_value_reset',      // Staff put a test site's values back to live (#158).
         'update_action',              // Staff used the Updates screen: check, prepare, install, roll back or the install switch (#384).
+        'admin_restore',              // Somebody with the server's files restored a global administrator (#456).
+        'org_admin_given',            // Staff gave an organisation a new administrator (#456).
     ];
 }
 

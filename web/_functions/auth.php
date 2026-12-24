@@ -79,6 +79,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'leaked_password.php';
 
 // The counts of wrong passwords per account (#455).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'form_rate_limit.php'; // Count, reserve and forget.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin_account_events.php'; // The mark of a link made by the setup wizard (#456).
 
 // ============================================================================
 // 🏗️ Role Hierarchy
@@ -2219,6 +2220,9 @@ function validatePasswordResetToken(string $token): array
  * clears the reset token, and revokes all active sessions. A link that came by
  * e-mail also confirms the address (#350, D-066): only its owner can read it.
  * The link made on screen for a forced reset at sign-in does not.
+ * A link the setup wizard made to restore an administrator (#456) does, even
+ * when it was shown on screen: otherwise an account that was never confirmed
+ * could not sign in afterwards (D-063, D-172).
  *
  * @param  string $token        The plaintext reset token
  * @param  string $newPassword  The new plaintext password
@@ -2321,12 +2325,21 @@ function resetPassword(string $token, string $newPassword): array
         return g2ml_passwordNotSaved($outcome, 'password_reset', $userUID);
     }
 
+    // What the record holds: the account, and for a link the setup wizard made, that it was one.
+    $record = ['userUID' => $userUID];
+
+    // A link made on the server to restore an administrator (#456). Only the whole
+    // link matches the stored fingerprint, so the word cannot be added to another.
+    if (str_starts_with($token, G2ML_SERVER_RESET_PREFIX))
+    {
+        // Say how the password came to be reset.
+        $record['logData'] = ['via' => 'server_restore'];
+    }
+
     // Log that the password was reset. This comes straight after the save
     // and before the e-mail, which can be slow: the sign-in lock reads this
     // record to decide which connection to trust (#455).
-    logActivity('password_reset', 'success', 200, [
-        'userUID' => $userUID,
-    ]);
+    logActivity('password_reset', 'success', 200, $record);
 
     // Record that the reset also confirmed the address.
     if ($confirms)

@@ -135,6 +135,8 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
     copy($repository . '/web/Go2My.Link/_admin/public_html/setup/index.php', $setup . '/index.php'); // The page.
     g2ml_swh_copyFolder($repository . '/web/_functions', $root . '/_functions'); // Its libraries.
     g2ml_swh_copyFolder($repository . '/web/_sql', $root . '/_sql'); // The database files an installation runs.
+    mkdir($root . '/_includes', 0700); // The shared includes...
+    g2ml_swh_copyFolder($repository . '/web/_includes/email_templates', $root . '/_includes/email_templates'); // ...of which the wizard needs the e-mail templates (#456).
     mkdir($root . '/G2My.Link', 0700); // The other two components, as uploaded.
     mkdir($root . '/Lnks.page', 0700);
     mkdir($root . '/_auth_keys', 0700); // The private folder.
@@ -145,7 +147,7 @@ function g2ml_swh_make(string $copyFolder = 'web'): array
         . "foreach (\$spec['define'] as \$name => \$value) { define(\$name, \$value); }\n"
         . "\$_POST = \$spec['post'];\n"
         . "\$_COOKIE = \$spec['cookie'];\n"
-        . "\$_GET = array();\n"
+        . "\$_GET = \$spec['get'];\n" // What followed the ? in the address.
         . "\$GLOBALS['g2ml_leaked_password_transport'] = static function (string \$url): string { return str_repeat('0', 35) . ':0'; };\n" // No test contacts the leaked password service (#351, D-120): a stand-in lists nothing.
         . "register_shutdown_function(function () { if (isset(\$_COOKIE['g2ml_old_source_key'])) { echo \"\\n[oldkey=\" . \$_COOKIE['g2ml_old_source_key'] . \"]\"; } });\n" // The old-data stage's key cookie.
         . "register_shutdown_function(function () { echo \"\\n[status=\" . (string) http_response_code() . \"][session=\" . session_id() . \"]\"; });\n"
@@ -262,8 +264,15 @@ function g2ml_swh_command(array $copy, string $method, array $post, string $sess
         $cookie = array_merge($cookie, $copy['cookie']);
     }
 
+    $get = array(); // Nothing after the ? in the address.
+
+    if (isset($copy['get'])) // The test asks for something.
+    {
+        $get = $copy['get'];
+    }
+
     $specFile = $copy['base'] . '/' . $specName; // The request, for the child.
-    file_put_contents($specFile, json_encode(array('server' => $defaults, 'define' => (object) $define, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
+    file_put_contents($specFile, json_encode(array('server' => $defaults, 'define' => (object) $define, 'get' => (object) $get, 'post' => $post, 'cookie' => $cookie, 'page' => $copy['page']))); // Written.
 
     return escapeshellarg(PHP_BINARY) . $ini . ' ' . escapeshellarg($copy['base'] . '/wrapper.php') . ' ' . escapeshellarg($specFile); // The command.
 }

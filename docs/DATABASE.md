@@ -72,6 +72,11 @@ Schema files are located in `web/_sql/schema/`.
 | `tblTestCopyHandOvers` | 🤝 One-time hand-overs of a sign-in from a test copy's main address to its other addresses (#357): a SHA-256 fingerprint of the random part only (`tokenHash`), the account, the copy, the one address it is for (`targetHost`), when it expires (about a minute) and when it was used. Each works once. Rows are tidied away a day after they expire, when a name is removed, and by account erasure. Same schema file and migration as `tblTestCopyAccess`. |
 | `tblTestCopyValues` | 🧪 What a test copy (alpha, beta, rc) has changed: one row per copy, kind of data and live row (`rowKey`, such as `System\|site.name`), with only the differing columns as JSON in `changedColumns`, read in PHP. Anything else follows live. The live copy never reads or writes it. Used for settings, page wording, plans, features, plan values and LinksPage designs; keys and columns are listed in `docs/DEPLOYMENT.md` (#158, D-056, D-070, D-071). Seen, changed and reset on a test copy's staff page `/staff/test-copy`, which writes only this table and the activity log. `web/_sql/schema/055_test_copy_values.sql`; existing databases: migration `053`. |
 
+> 🚨 **Emergency access (#456, D-172)** adds no table or column. It writes two actions to `tblActivityLog`:
+> `admin_restore` (the account restored, and whether the link was e-mailed or shown) and `org_admin_given` (the
+> staff member, the organisation, the new administrator's account number and how the request was checked). A
+> restore uses the ordinary `tblUsers.passwordResetToken` columns; its link begins `server-`.
+
 #### 🔗 Short URLs
 
 | Table | Purpose |
