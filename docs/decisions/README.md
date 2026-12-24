@@ -190,3 +190,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-167](D-167-add-a-codeql-workflow-while-public.md) | 2026-12-23 | A CodeQL workflow is added, and runs only while the repository is public | In force |
 | [D-168](D-168-api-says-try-again-when-the-plan-cannot-be-read.md) | 2026-12-23 | The API says "try again" when a plan cannot be read | In force |
 | [D-169](D-169-enterprise-gets-75000-requests-a-day.md) | 2026-12-23 | Enterprise gets 75,000 API requests a day | In force; narrows D-164 |
+| [D-170](D-170-erasing-a-link-through-the-api.md) | 2026-12-24 | An app may erase only links made through the API, and never one staff have blocked | In force |
