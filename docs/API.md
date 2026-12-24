@@ -15,7 +15,7 @@ your click figures.
 | **🔑 Proving who you are** | An API key, sent as `Authorization: Bearer <key>`. `X-API-Key: <key>` also works. |
 | **📄 Reply format** | JSON by default. XML if you ask for it. |
 | **⏱️ How often you can call it** | A shared daily allowance per organisation, plus a per-key burst limit. See below. |
-| **📊 How many routes** | 11 |
+| **📊 How many routes** | 12 |
 
 ### 📖 Three ways to read the reference
 
@@ -144,6 +144,7 @@ one. Grant a key only what the program using it actually needs.
 | `urls:read` | List links, and read one link |
 | `urls:write` | Create and change links |
 | `urls:delete` | Remove links |
+| `urls:erase` | Erase a link for good. `urls:delete` does not include it, and no key has it unless it was ticked |
 | `analytics:read` | Read click figures |
 | `qr:link` | Attach a link to a QR code managed elsewhere (the CueRCode integration) |
 
@@ -243,7 +244,7 @@ description (`openapi.yaml`, "Error names").
 
 ## 📡 The routes
 
-All 11, exactly as the code defines them.
+All 12, exactly as the code defines them.
 
 ### Housekeeping
 
@@ -266,6 +267,39 @@ describes the key being used.
 | `GET /api/v1/urls/{code}` | `urls:read` | Read one link |
 | `PUT /api/v1/urls/{code}` | `urls:write` | Change one link |
 | `DELETE /api/v1/urls/{code}` | `urls:delete` | Remove one link |
+| `POST /api/v1/erasures/{code}` | `urls:erase` | Erase one link for good |
+
+### 🧽 Erasing a link for good
+
+`DELETE /urls/{code}` only switches a link off and keeps it. `POST /erasures/{code}` erases it, for
+when a person asks an app to (owner decisions D-165 and D-170, #447). **It cannot be undone.**
+
+Send `{"confirm": "erase"}`. A link with a QR code also needs its `qr_external_uuid`. You may send
+a `reference` of your own (letters, digits and `. _ : -`, at most 64); we keep it in the record of
+the erasure, so it must not be personal data. The reply is
+`{short_code, erased, erased_at, history_erased}`.
+
+**What goes:** the destination, title, notes, tracking tags, QR code details, who made it, tags,
+schedules, device and country rules, age check and LinksPage entries. Then the destination and
+visitor details in the link's activity history, and the logged request bodies that held them.
+`history_erased` is `false` until that has finished, which takes at least ten minutes; send the
+same request again to see. The timed job finishes it.
+
+**What stays:** the code, so that it is never given out again (following it gives "not found"), the
+organisation, the dates, which key made it, click counts (country, browser, system and device), and
+a record of who asked for the erasure and when.
+
+**What it does not reach:** backups; server log files; error-log entries (kept 90 days);
+data-export files already made; LinksPage items typed in by hand; your own app's data; and copies
+anyone else made. **Do not put names or addresses in custom codes**, because the code stays.
+
+| Refusal | `error_code` |
+| --- | --- |
+| `404` | `link_not_found` (no such link, or not yours) |
+| `409` | `link_blocked_by_staff` (not while staff have it blocked), `qr_uuid_mismatch` |
+| `403` | `link_not_erasable` (not made through the API), `not_on_test_site`, `erasing_disabled` |
+| `429` | `erase_limit_daily`: each organisation may erase 500 links in any 24 hours (the setting `api.link_erasures_per_day`; 0 switches erasing off). `Retry-After` says when |
+| `503` | `service_unavailable`: nothing was changed; try again |
 
 **Listing** accepts `limit`, `after` (a cursor for paging), `active` (`0` or `1`), and `tag`.
 `limit` is 50 when left out or `0`, and anything over 100 is cut to 100.

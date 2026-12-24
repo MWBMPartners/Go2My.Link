@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧽 Apps can erase a short link for good (#447, D-165, D-170)
+
+- New route `POST /api/v1/erasures/{code}` with a permission of its own, `urls:erase`. It removes what the link
+  held and clears its history; the code is never used again, and following it gives "not found". Click counts stay.
+- Only links made through the API can be erased, never one staff have blocked, and never from a test site.
+  Each organisation may erase 500 links a day (setting `api.link_erasures_per_day`).
+- Erased links are left out of the other API routes and the information page, and staff see them as "erased".
+- **Upgrading:** run migration `064`, **then** import `sp_lookupShortURL`, then apply seed `140` and upload the
+  code. The procedure imported first would break every short link.
+
 ### 🩹 Clearer refusals for bad input (#454)
 
 - A bulk row with a title over 255 characters now says the title is too long (`validation_failed`), not

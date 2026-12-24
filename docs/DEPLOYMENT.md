@@ -2020,6 +2020,21 @@ be told from the original, and running the migration again writes 75,000. Fresh 
 need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000; otherwise it
 changes nothing and says so.
 
+#### 🧽 Migration `064` — erasing a short link through the API (#447)
+
+The order matters:
+
+1. **Run `web/_sql/migrations/064_link_erasure.sql`** (at a quiet time: `tblShortURLs` is large, and adding
+   the check reads every row; how long that takes on the live table has not been measured).
+2. **Then re-import `web/_sql/procedures/sp_lookupShortURL.sql`.** ⚠️ Never before step 1: the procedure reads
+   `tblShortURLs.erasedAt`, and without that column **every short link fails**. The test copies share the live
+   database, so this matters as soon as the file is imported from any copy.
+3. Apply seed `140_link_erasure.sql` (the daily limit and the words).
+4. Upload the code. The new code also works without the migration; erasing then answers "try again" (`503`).
+
+Putting back older code after a link has been erased is safe for visitors (the link stays "not found" while
+the new procedure is in place), but older API code would show the emptied row to its organisation.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2569,6 +2584,7 @@ including the right to create a stored procedure.
 | `061` | Narrows the two history columns again only when no row holds a value that would be cut short |
 | `062` | Removes the per-minute limit column only when no key has its own number |
 | `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
+| `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |
@@ -2825,7 +2841,8 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
    - [ ] Nobody has changed the Enterprise plan's values: unlimited links, unlimited statistics window.
 3. **The key.** Signed in as the dedicated account, make a key with the permissions "View short links",
    "Create & edit short links" and "Link dynamic QR codes (CueRCode)" (`urls:read`, `urls:write`, `qr:link`; add
-   `analytics:read` only if CueRCode reads the statistics routes). The key is shown once. Hand it over
+   `analytics:read` only if CueRCode reads the statistics routes, and "Permanently erase short links"
+   (`urls:erase`) only if CueRCode is to erase links when people ask, #447). The key is shown once. Hand it over
    privately; never put it in a file in this repository.
 4. **How often it may call.** Enterprise allows 75,000 requests a day, shared by the whole organisation
    (D-169; on an existing database run migration `063`, or the site-wide `api.default_daily_limit`, 5,000 as

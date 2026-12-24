@@ -1,13 +1,13 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-23. Current state only; overwrite it.
+**Updated:** 2026-12-24. Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 **Every AI tool reads this file** (start at [AGENTS.md](../AGENTS.md)).
 
 ## Goal
 
 First version ready to install and launch, then connect our own apps (#443, D-163): server-to-server
-first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-169) and #243.
+first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-170) and #243.
 Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Where the work is
@@ -23,9 +23,10 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 ## Next, in order
 
 1. #436 (correct the API description) and #429 (check it matches the code): in progress.
-2. Then #437 to #442, #447, #448.
+2. Then #437 to #442, #448. #447 (erasing a short link) is built on local branch `local/447-erase`, not yet
+   combined or reviewed; it needs migration 064, **then** `sp_lookupShortURL`, then seed 140, then the code.
 3. #446: tests to bring changed-code coverage from 79.7% to 80%.
-4. Smaller follow-ups: #449 (its index is migration 064), #451.
+4. Smaller follow-ups: #449 (its index is now migration 065, as #447 took 064), #451.
 
 ## Waiting on the owner
 
@@ -35,7 +36,7 @@ Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.
 
-**Next free numbers:** decision D-170, migration 064, seed 140.
+**Next free numbers:** decision D-171, migration 065, seed 141.
 
 ## Not tested anywhere
 

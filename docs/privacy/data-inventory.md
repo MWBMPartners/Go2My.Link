@@ -71,10 +71,11 @@ The services are public, so any region can be served. Whether each law actually 
 
 | What and why | Basis | Where | Who receives it | Kept, and what deletes it | On erasure | Laws |
 | --- | --- | --- | --- | --- | --- | --- |
-| Short links: destination (may contain personal data), title, notes, dates, creator, API key used, click count, last click | C | `tblShortURLs` | Anyone with the link or its information page; team; staff | **No code deletes a link**, expired or not | Own links: switched off or kept for the chosen period; creator, title, notes removed; **destination kept** ([D-030](../decisions/D-030-erased-link-addresses-kept.md)). Team links stay ([D-022](../decisions/D-022-team-links-stay-with-team.md)) | All |
+| Short links: destination (may contain personal data), title, notes, dates, creator, API key used, click count, last click | C | `tblShortURLs` | Anyone with the link or its information page; team; staff | No row is ever deleted. An app holding `urls:erase` can have a link it made through the API **erased**: everything in this column goes except the code, organisation, dates, how it was made and the click count ([D-170](../decisions/D-170-erasing-a-link-through-the-api.md), #447) | Own links: switched off or kept for the chosen period; creator, title, notes removed; **destination kept** ([D-030](../decisions/D-030-erased-link-addresses-kept.md)). Team links stay ([D-022](../decisions/D-022-team-links-stay-with-team.md)) | All |
+| Record of an erased link: code, organisation, key number, the key owner's account number, the app's own reference (must not be personal data), request id, when: proving the request was met and keeping the daily limit | LI / legal duty (needs review) | `tblLinkErasures` | Host | Kept; no job deletes it | **Kept** (numbers only; no name or address) | All |
 | Staff blocks: which staff member and their free-text reason | LI | `tblShortURLs.staffDisabledByUserUID`, `staffDisableReason` | Staff, host | Nothing | Not touched | All |
 | LinksPage: title, bio, avatar address, social links, link items, custom HTML/CSS; may reveal sensitive things (including adult content) | C; **sensitive categories need legal review** | `tblLinksPages`, `tblLinksPageItems` | **The public** once published | Until the owner deletes it | Pages deleted (items go with them) | +Children |
-| Daily click totals: organisation, code, date, count | LI | `tblDailyClickCounts` | Link owners | Kept for ever. No visitor detail | Not touched | All |
+| Daily click totals: organisation, code, date, count | LI | `tblDailyClickCounts` | Link owners | Kept for ever, an erased link's included. No visitor detail | Not touched | All |
 
 ### 3.4 Logs about visitors and users
 
@@ -209,6 +210,8 @@ Test copies share the live database ([D-029](../decisions/D-029-test-sites-share
 2. The timed job then erases, **only if switched on** (section 1).
 3. It acts as listed in section 3. Sole-member organisations may be asked by e-mail ([D-040](../decisions/D-040-org-choice-asked-later.md), [D-047](../decisions/D-047-undeliverable-question-retry-then-erase.md)); the address is not stored for that.
 4. Not reached: sent and received e-mails, server and host logs, backups, the breach log file, server session files (the database session is deleted), the old database, `tblUserAccountTypes`, staff and override "who did it" numbers, kept link destinations.
+
+**Erasing one link** ([D-170](../decisions/D-170-erasing-a-link-through-the-api.md), #447) is separate from account erasure. It removes the link's content at once, then clears the destination, visitor details, account and key numbers from its activity rows (staff and membership records are left as they are; date, code, country, browser and system names and device stay) and empties the logged request bodies that held the destination. **Not reached:** backups, server log files, error-log entries (kept 90 days), data-export files already made, LinksPage items typed in by hand, the app's own data and copies elsewhere. A click or view recorded without the organisation and code (for example a signed-in person's "edited" or "deleted" record on the dashboard, which holds the code but no destination) is not changed.
 
 ## 8. Privacy and cookie pages against the code
 
