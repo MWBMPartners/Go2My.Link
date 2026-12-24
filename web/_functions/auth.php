@@ -77,6 +77,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'main_site_url.php';
 // New passwords are checked against known leaked passwords (#351, D-120).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'leaked_password.php';
 
+// The counts of wrong passwords per account (#455).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'form_rate_limit.php'; // Count, reserve and forget.
+
 // ============================================================================
 // 🏗️ Role Hierarchy
 // ============================================================================
@@ -485,7 +488,8 @@ function registerUser(string $email, string $password, string $firstName, string
 /**
  * Authenticate a user with email and password.
  *
- * Checks credentials, handles account lockout, creates a database-backed
+ * Checks credentials, handles account lockout (#455, D-171: see
+ * g2ml_signInReservePlace()), creates a database-backed
  * session, and populates $_SESSION with user data. Uses timing-safe
  * comparisons and generic error messages to prevent enumeration.
  *
@@ -507,11 +511,12 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
 
     // Look up the user by email
     $user = dbSelectOne(
+        // The last three columns say which earlier addresses are still trusted (#455).
         // The role is the one that counts now: an expired grant gives nothing (#382).
         'SELECT `u`.`userUID`, `u`.`orgHandle`, `u`.`email`, `u`.`passwordHash`, `u`.`firstName`, `u`.`lastName`,
                 `u`.`displayName`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role`, `u`.`emailVerified`, `u`.`isActive`, `u`.`isSuspended`,
                 `u`.`failedLoginAttempts`, `u`.`lockedUntil`, `u`.`avatarPath`, `u`.`timezone`,
-                `u`.`forcePasswordReset`
+                `u`.`forcePasswordReset`, `u`.`lastLoginIP`, `u`.`lastLoginAt`, `u`.`passwordChangedAt`
          FROM `tblUsers` AS `u`
          WHERE `u`.`email` = ?
          LIMIT 1',
@@ -558,32 +563,19 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
         ];
     }
 
+    // Has this account signed in from this connection before? If so, a lock
+    // that strangers caused does not apply to it (#455).
+    $knownConnection = g2ml_signInConnectionKnown($user); // Yes or no.
+
     // Check if account is locked
-    $lockCheck = isAccountLocked($user);
-
-    if ($lockCheck['locked'])
+    if (!$knownConnection) // Only strangers are held by the account-wide lock.
     {
-        // A stranger can repeat this for ever, so it is capped per address (#348).
-        $logDetails = g2ml_securityLogPlace('log_refused_login'); // Under the hourly cap?
+        $lockCheck = isAccountLocked($user); // Is it running?
 
-        if ($logDetails !== null) // Yes.
+        if ($lockCheck['locked']) // Yes: refuse before the password is looked at.
         {
-            $logDetails['email'] = $email; // Masked by the logger (#347).
-            $logDetails['remainingSeconds'] = $lockCheck['remainingSeconds']; // How long is left.
-
-            logActivity('login', 'locked_out', 403, [
-                'userUID' => $user['userUID'], // Which account.
-                'logData' => $logDetails, // The details.
-            ]);
+            return g2ml_signInRefuseLocked($user, $email, $lockCheck['remainingSeconds']); // The lock is running.
         }
-
-        // Refuse, and say how many minutes are left.
-        return [
-            'success'     => false,
-            'error'       => 'Account temporarily locked due to too many failed login attempts. Please try again in ' . ceil($lockCheck['remainingSeconds'] / 60) . ' minute(s).',
-            'locked'      => true,
-            'lockSeconds' => $lockCheck['remainingSeconds'],
-        ];
     }
 
     // Check if account is suspended
@@ -640,45 +632,49 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
         ];
     }
 
-    // Verify the password
-    if (!g2ml_verifyPassword($password, $user['passwordHash']))
+    // Take a place in the count of wrong passwords BEFORE the password is
+    // tried, so many guesses sent at once cannot all get through (#455).
+    $place = g2ml_signInReservePlace($user, $knownConnection); // The place, or the refusal.
+
+    // A limit is reached: the password is not looked at.
+    if ($place['limited']) // Too many wrong passwords.
     {
-        // Increment failed login attempts
-        $maxAttempts    = (int) getSetting('security.max_login_attempts', 5);
-        $lockoutSeconds = (int) getSetting('security.lockout_duration', 900);
-        $newAttempts    = (int) $user['failedLoginAttempts'] + 1;
+        return g2ml_signInRefuseLocked($user, $email, 0); // No end time to give.
+    }
 
-        if ($newAttempts >= $maxAttempts)
+    // A stranger's guess (or a known connection that has used its tries) is put on
+    // the account's count and lock BEFORE the password is tried. So guesses sent at
+    // the same moment cannot all pass the lock: the database lets them in one at a time.
+    $strangerAttempts = 0; // Not used for a known connection.
+
+    if (!$place['known']) // Held by the account-wide lock.
+    {
+        // An old lock is only forgotten when the daily limit is being kept;
+        // without it, one wrong password locks again, as it did before #455.
+        $strangerAttempts = g2ml_signInClaimGuess($user, $place['dayUID'] !== null); // The count, or null when locked.
+
+        if ($strangerAttempts === null) // The lock is running.
         {
-            // Lock the account
-            $lockedUntil = date('Y-m-d H:i:s', time() + $lockoutSeconds);
+            g2ml_formRateLimitRelease($place['dayUID']); // Nothing was tried, so it does not count.
+            $fresh = dbSelectOne('SELECT `lockedUntil` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$user['userUID']]); // As stored now.
 
-            // Lock the account until the lockout time has passed.
-            dbUpdate(
-                "UPDATE tblUsers SET failedLoginAttempts = ?, lockedUntil = ? WHERE userUID = ?",
-                'isi',
-                [$newAttempts, $lockedUntil, $user['userUID']]
-            );
+            return g2ml_signInRefuseLocked($user, $email, isAccountLocked((array) $fresh)['remainingSeconds']); // Refused.
+        }
+    }
 
-            // Log the lock-out with the number of attempts.
-            logActivity('login', 'account_locked', 403, [
-                'userUID' => $user['userUID'],
-                'logData' => ['email' => $email, 'attempts' => $newAttempts],
+    // Verify the password
+    if (!g2ml_verifyPassword($password, $user['passwordHash'])) // Wrong password.
+    {
+        if ($place['known']) // A known connection: only its own count goes up, never the account-wide lock.
+        {
+            logActivity('login', 'wrong_password', 401, [
+                'userUID' => $user['userUID'], // Which account.
+                'logData' => ['email' => $email, 'attempts' => $place['attempts'], 'knownConnection' => true], // Tries from this connection lately.
             ]);
         }
-        else
+        else // A stranger: already counted against the account, so only the record is left.
         {
-            dbUpdate(
-                "UPDATE tblUsers SET failedLoginAttempts = ? WHERE userUID = ?",
-                'ii',
-                [$newAttempts, $user['userUID']]
-            );
-
-            // Log the failed attempt with the number of attempts so far.
-            logActivity('login', 'wrong_password', 401, [
-                'userUID' => $user['userUID'],
-                'logData' => ['email' => $email, 'attempts' => $newAttempts],
-            ]);
+            g2ml_signInLogWrongPassword($user, $email, $strangerAttempts); // Wrong password, or locked by it.
         }
 
         // Refuse with the generic answer.
@@ -691,6 +687,21 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
     }
 
     // === The password is correct ===
+
+    // A right password is not a wrong guess, so its places are given back.
+    g2ml_formRateLimitRelease($place['windowUID']); // The short count, if one was taken.
+    g2ml_formRateLimitRelease($place['dayUID']); // The daily count, if one was taken.
+
+    if (!$place['known']) // It was put on the account's count before it was tried.
+    {
+        dbUpdate('UPDATE `tblUsers` SET `failedLoginAttempts` = 0, `lockedUntil` = NULL WHERE `userUID` = ?', 'i', [$user['userUID']]); // A right password starts the count again.
+    }
+
+    // As a success always has, it starts this connection's short count again. The daily counts are kept.
+    if ($knownConnection) // Only a known connection has a short count.
+    {
+        g2ml_formRateLimitForget('login_known', g2ml_signInCountHash((int) $user['userUID'], (string) $user['passwordHash'], g2ml_formRateLimitNormaliseIp(g2ml_getClientIP()))); // Forget its tries.
+    }
 
     // No sign-in until the e-mail address is confirmed (#350, D-063). This is
     // checked only after the password, so a stranger learns nothing from it.
@@ -853,6 +864,269 @@ function loginUser(string $email, string $password, bool $staysSignedIn = false)
         'locked'      => false,
         'lockSeconds' => 0,
     ];
+}
+
+// ============================================================================
+// 🧮 Counting wrong passwords for loginUser() (#455, D-171)
+// ============================================================================
+// A stranger's wrong guesses must not keep the owner out. So there are two
+// separate counts. A connection the account has signed in from has its own
+// limit and ignores the account-wide lock. Everyone else shares the
+// account-wide lock and a limit per day. A known connection that has used its
+// limit joins everyone else.
+// ============================================================================
+
+/**
+ * Has this account signed in from the visitor's connection before? That is the
+ * address of its last sign-in, or of one of its kept sessions. Only sign-ins
+ * made since the password was last changed or reset count, and sessions that
+ * are still open (a change ends every session but the one that made it). The
+ * connection that made that change or reset counts too: it had the e-mailed
+ * link, or the old password. Its address is read from the security record of
+ * the change in the activity log. IPv6 addresses are compared by their /64
+ * block. Reads only; any doubt answers no.
+ *
+ * @param  array<string, mixed> $user  Needs 'userUID', 'lastLoginIP',
+ *                                     'lastLoginAt' and 'passwordChangedAt'.
+ * @return bool
+ */
+function g2ml_signInConnectionKnown(array $user): bool
+{
+    $here = g2ml_formRateLimitNormaliseIp(g2ml_getClientIP()); // The visitor's connection.
+
+    // No real address, or the stand-in used when none was reported: never known.
+    if (filter_var($here, FILTER_VALIDATE_IP) === false || $here === '0.0.0.0') // Not a usable address.
+    {
+        return false; // A stranger.
+    }
+
+    // Was the last sign-in made with the password as it is now?
+    $lastSignInCounts = ($user['passwordChangedAt'] === null); // Never changed, so it was.
+
+    if (!$lastSignInCounts && $user['lastLoginAt'] !== null) // Changed, and there has been a sign-in.
+    {
+        $lastSignInCounts = (strtotime((string) $user['lastLoginAt']) > strtotime((string) $user['passwordChangedAt'])); // After the change.
+    }
+
+    // The address of the last sign-in.
+    if ($lastSignInCounts && g2ml_formRateLimitNormaliseIp((string) $user['lastLoginIP']) === $here) // The same connection.
+    {
+        return true; // Known.
+    }
+
+    // The addresses of the sign-ins still kept, leaving out those a password change or reset ended,
+    // and the address that made the latest change or reset.
+    $rows = dbSelect( // One row per address.
+        'SELECT `s`.`ipAddress` FROM `tblUserSessions` AS `s` INNER JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`userUID` WHERE `s`.`userUID` = ? AND (`u`.`passwordChangedAt` IS NULL OR `s`.`createdAt` > `u`.`passwordChangedAt` OR `s`.`isActive` = 1)' // Newer than the change, or still open.
+        . ' UNION SELECT `a`.`ipAddress` FROM `tblActivityLog` AS `a` INNER JOIN `tblUsers` AS `c` ON `c`.`userUID` = `a`.`userUID` WHERE `a`.`userUID` = ? AND `a`.`logAction` IN (\'password_reset\', \'change_password\') AND `a`.`logStatus` = \'success\' AND `a`.`createdAt` >= `c`.`passwordChangedAt`', // The change itself. An older one is before that time.
+        'ii', // Two numbers.
+        [$user['userUID'], $user['userUID']] // The account, for each half.
+    );
+
+    if (!is_array($rows)) // The list could not be read.
+    {
+        return false; // Treated as a stranger.
+    }
+
+    foreach ($rows as $row) // Each address.
+    {
+        if (g2ml_formRateLimitNormaliseIp((string) $row['ipAddress']) === $here) // The same connection.
+        {
+            return true; // Known.
+        }
+    }
+
+    return false; // No match.
+}
+
+/**
+ * Take a place in the counts of wrong passwords, before the password is tried.
+ *
+ * A known connection has two counts: its own tries within one lock-out period,
+ * and the tries from all known connections within a day. When either is used
+ * up, or cannot be kept, it is treated as a stranger. A stranger has one count,
+ * per day. If that cannot be kept, the attempt goes ahead with only the
+ * account-wide lock, so a fault here does not stop people signing in. But when
+ * a count is busy (its database lock was not free in time), the attempt is
+ * refused, so that sending many guesses at once gains nothing.
+ *
+ * @param  array<string, mixed> $user   Needs 'userUID' and 'passwordHash'.
+ * @param  bool                 $known  From g2ml_signInConnectionKnown().
+ * @return array{known: bool, limited: bool, windowUID: int|null, dayUID: int|null, attempts: int}
+ *         'attempts' counts this one, for a known connection's log record.
+ */
+function g2ml_signInReservePlace(array $user, bool $known): array
+{
+    $place   = ['known' => false, 'limited' => false, 'windowUID' => null, 'dayUID' => null, 'attempts' => 0]; // Nothing taken yet.
+    $seconds = max(1, (int) getSetting('security.lockout_duration', 900)); // The short period.
+    $maxAttempts = max(1, (int) getSetting('security.max_login_attempts', 5)); // At least one try.
+    $limits  = g2ml_signInDailyLimits($seconds, $maxAttempts); // The day's limits.
+
+    if ($limits === null) // The settings are too strict for counts.
+    {
+        return $place; // Only the account lock applies, to everyone.
+    }
+
+    if ($known) // The connection has its own counts.
+    {
+        $connection  = g2ml_signInCountHash((int) $user['userUID'], (string) $user['passwordHash'], g2ml_formRateLimitNormaliseIp(g2ml_getClientIP())); // This connection's count.
+        $window      = g2ml_formRateLimitReserve('login_known', [$seconds => $maxAttempts], $connection); // Its tries lately.
+
+        if (isset($window['busy'])) // Too many at once.
+        {
+            $place['limited'] = true; // Refused.
+
+            return $place; // Nothing was taken.
+        }
+
+        if ($window['outcome'] === 'allowed') // A place taken in the short count.
+        {
+            $account = g2ml_signInCountHash((int) $user['userUID'], (string) $user['passwordHash']); // The account's count.
+            $day     = g2ml_formRateLimitReserve('login_known_day', [86400 => $limits['known']], $account); // Known connections' tries today.
+
+            if ($day['outcome'] === 'allowed') // Both taken.
+            {
+                $place['known']     = true; // Counted as known.
+                $place['windowUID'] = $window['attemptUID']; // To give back on success.
+                $place['dayUID']    = $day['attemptUID']; // To give back on success.
+                $place['attempts']  = $window['counts'][$seconds] + 1; // Those before, and this one.
+
+                return $place; // Go ahead.
+            }
+
+            g2ml_formRateLimitRelease($window['attemptUID']); // The password will not be tried on this count.
+
+            if (isset($day['busy'])) // Too many at once.
+            {
+                $place['limited'] = true; // Refused.
+
+                return $place; // Nothing is held.
+            }
+        }
+    }
+
+    // A stranger, or a known connection that has used its tries or could not be counted.
+    $account = g2ml_signInCountHash((int) $user['userUID'], (string) $user['passwordHash']); // The account's count.
+    $day     = g2ml_formRateLimitReserve('login_account', [86400 => $limits['stranger']], $account); // One count for every stranger.
+
+    $place['limited'] = ($day['outcome'] === 'limited' || isset($day['busy'])); // The day is used up, or too many at once.
+    $place['dayUID']  = $day['attemptUID']; // Null unless a place was taken.
+
+    return $place; // The answer for a stranger.
+}
+
+/**
+ * Refuse a sign-in because of too many wrong passwords, and record it.
+ *
+ * @param  array<string, mixed> $user
+ * @param  string               $email
+ * @param  int                  $remainingSeconds  How long the lock still has; 0
+ *                                                 when a count refused it. It is
+ *                                                 recorded, and not put in the words.
+ * @return array{success: bool, error: string, locked: bool, lockSeconds: int}
+ */
+function g2ml_signInRefuseLocked(array $user, string $email, int $remainingSeconds): array
+{
+    // A stranger can repeat this for ever, so it is capped per address (#348).
+    $logDetails = g2ml_securityLogPlace('log_refused_login'); // Under the hourly cap?
+
+    if ($logDetails !== null) // Yes.
+    {
+        $logDetails['email'] = $email; // Masked by the logger (#347).
+        $logDetails['remainingSeconds'] = $remainingSeconds; // How long is left.
+
+        logActivity('login', 'locked_out', 403, [ // The record itself.
+            'userUID' => $user['userUID'], // Which account.
+            'logData' => $logDetails, // The details.
+        ]);
+    }
+
+    // The same words whether a lock or a count refused it, so the answer does not say which.
+    $message = g2ml_words('login.locked_message', 'Account temporarily locked. Please try again later or reset your password.'); // Translatable.
+
+    return [ // The same shape as loginUser() answers.
+        'success'     => false, // Refused.
+        'error'       => $message, // The words shown.
+        'locked'      => true, // The page shows its lock warning.
+        'lockSeconds' => $remainingSeconds, // Seconds left, or 0.
+    ];
+}
+
+/**
+ * Put a stranger's guess on the account's count before the password is tried,
+ * and lock the account when that is the last one allowed in a row. The check
+ * for a running lock and the adding of one are a single statement, so of many
+ * guesses sent at the same moment no more get through than the lock allows.
+ * A right password clears the count again.
+ *
+ * @param  array<string, mixed> $user
+ * @param  bool                 $forgetOldLock  Start the count again if the
+ *                                              last lock has run out.
+ * @return int|null  How many are now counted, or null when the account is locked
+ *                   (or the count could not be written): do not try the password.
+ */
+function g2ml_signInClaimGuess(array $user, bool $forgetOldLock): ?int
+{
+    $maxAttempts    = max(1, (int) getSetting('security.max_login_attempts', 5)); // How many in a row lock it, at least one.
+    $lockoutSeconds = (int) getSetting('security.lockout_duration', 900); // For how long.
+    $now            = date('Y-m-d H:i:s'); // The same clock the lock is written with.
+
+    if ($forgetOldLock) // A lock that has run out is cleared, count and all.
+    {
+        dbUpdate( // Only a lock whose time has passed.
+            'UPDATE `tblUsers` SET `failedLoginAttempts` = 0, `lockedUntil` = NULL WHERE `userUID` = ? AND `lockedUntil` IS NOT NULL AND `lockedUntil` <= ?', // Count and lock cleared together.
+            'is', // A number and a time.
+            [$user['userUID'], $now] // The account, and now.
+        );
+    }
+
+    // `lockedUntil` is set first, because it must see the count as it was before this guess.
+    $changed = dbUpdate( // Only when no lock is running.
+        'UPDATE `tblUsers` SET `lockedUntil` = CASE WHEN `failedLoginAttempts` + 1 >= ? THEN ? ELSE `lockedUntil` END, `failedLoginAttempts` = `failedLoginAttempts` + 1 WHERE `userUID` = ? AND (`lockedUntil` IS NULL OR `lockedUntil` <= ?)', // Set the lock, then add one.
+        'isis', // Number, time, number, time.
+        [$maxAttempts, date('Y-m-d H:i:s', time() + $lockoutSeconds), $user['userUID'], $now] // The limit, when the lock would end, the account, now.
+    );
+
+    if ($changed !== 1) // Locked by now, or the database failed.
+    {
+        return null; // Refuse.
+    }
+
+    // Read the count back, to choose which record to write if the password is wrong.
+    $row = dbSelectOne('SELECT `failedLoginAttempts` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$user['userUID']]); // As stored now.
+
+    if (is_array($row)) // Read.
+    {
+        return (int) $row['failedLoginAttempts']; // As stored now.
+    }
+
+    return (int) $user['failedLoginAttempts'] + 1; // What it should be.
+}
+
+/**
+ * Record a stranger's wrong password, saying so when it locked the account.
+ *
+ * @param  array<string, mixed> $user
+ * @param  string               $email
+ * @param  int                  $attempts  From g2ml_signInClaimGuess().
+ * @return void
+ */
+function g2ml_signInLogWrongPassword(array $user, string $email, int $attempts): void
+{
+    if ($attempts >= max(1, (int) getSetting('security.max_login_attempts', 5))) // This guess locked it.
+    {
+        logActivity('login', 'account_locked', 403, [ // Kept as a security record.
+            'userUID' => $user['userUID'], // Which account.
+            'logData' => ['email' => $email, 'attempts' => $attempts], // How many.
+        ]);
+    }
+    else // Not locked yet.
+    {
+        logActivity('login', 'wrong_password', 401, [ // Kept as a security record.
+            'userUID' => $user['userUID'], // Which account.
+            'logData' => ['email' => $email, 'attempts' => $attempts], // How many so far.
+        ]);
+    }
 }
 
 // ============================================================================
@@ -2020,14 +2294,14 @@ function resetPassword(string $token, string $newPassword): array
         }
     }
 
-    // The password, the reset link and the forced-reset flag.
-    $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?';
+    // The password, the reset link, the forced-reset flag, and when this happened (#455).
+    $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `passwordChangedAt` = NOW() WHERE `userUID` = ?';
 
     // The same change, and the address is confirmed with it.
     if ($confirms)
     {
         // One statement, so neither happens alone.
-        $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?';
+        $sql = 'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `failedLoginAttempts` = 0, `lockedUntil` = NULL, `forcePasswordReset` = 0, `passwordChangedAt` = NOW(), `emailVerified` = 1, `emailVerifiedAt` = NOW(), `emailVerifyToken` = NULL, `emailVerifyExpiry` = NULL WHERE `userUID` = ?';
     }
 
     // Nothing saved yet.
@@ -2046,6 +2320,13 @@ function resetPassword(string $token, string $newPassword): array
         // Record it and tell the person nothing changed.
         return g2ml_passwordNotSaved($outcome, 'password_reset', $userUID);
     }
+
+    // Log that the password was reset. This comes straight after the save
+    // and before the e-mail, which can be slow: the sign-in lock reads this
+    // record to decide which connection to trust (#455).
+    logActivity('password_reset', 'success', 200, [
+        'userUID' => $userUID,
+    ]);
 
     // Record that the reset also confirmed the address.
     if ($confirms)
@@ -2081,11 +2362,6 @@ function resetPassword(string $token, string $newPassword): array
             ]
         );
     }
-
-    // Log that the password was reset.
-    logActivity('password_reset', 'success', 200, [
-        'userUID' => $userUID,
-    ]);
 
     return ['success' => true, 'error' => ''];
 }
@@ -2169,8 +2445,8 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     $outcome = g2ml_savePasswordAndEndSessions(
         // Whose account.
         $userUID,
-        // The password, the pause and any old reset link.
-        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `forcePasswordReset` = 0 WHERE `userUID` = ?',
+        // The password, the pause, any old reset link, and when this happened (#455).
+        'UPDATE `tblUsers` SET `passwordHash` = ?, `passwordResetToken` = NULL, `passwordResetExpiry` = NULL, `forcePasswordReset` = 0, `passwordChangedAt` = NOW() WHERE `userUID` = ?',
         // A text and a number.
         'si',
         // Their values.
@@ -2185,6 +2461,13 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
         // Record it and tell the person nothing changed.
         return g2ml_passwordNotSaved($outcome, 'change_password', $userUID);
     }
+
+    // Log that the password was changed. This comes straight after the save
+    // and before the e-mail, which can be slow: the sign-in lock reads this
+    // record to decide which connection to trust (#455).
+    logActivity('change_password', 'success', 200, [
+        'userUID' => $userUID,
+    ]);
 
     // This device stays signed in, with a new token (#368): a copy of its
     // sign-in cookie, if somebody had made one, stops working with the
@@ -2208,11 +2491,6 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
             'ipAddress' => $ipAddress,
         ]
     );
-
-    // Log that the password was changed.
-    logActivity('change_password', 'success', 200, [
-        'userUID' => $userUID,
-    ]);
 
     return ['success' => true, 'error' => ''];
 }

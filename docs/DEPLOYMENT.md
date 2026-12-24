@@ -2363,9 +2363,10 @@ broken. The state of the site decides the way in; nobody chooses it:
   from `_auth_keys/.install_token`. Once any global administrator exists,
   the install code is never offered again, even if the lock file has gone.
 - **A working site**: the wizard's own sign-in, for a global administrator only, typed again even when already
-  signed in to the dashboard. The account must be switched on, not suspended, not locked, not erased, must not
+  signed in to the dashboard. The account must be switched on, not suspended, not erased, must not
   be waiting for a forced password change, and must not use two-step sign-in (the wizard cannot check the
-  second step yet, so such an account is refused rather than let in on its password alone).
+  second step yet, so such an account is refused rather than let in on its password alone). A lock from wrong
+  passwords on the ordinary sign-in page does not apply here (#455): the wizard counts its own wrong guesses.
 - **A site nobody can sign in to** (the credentials file or the database cannot be read, the accounts table is
   broken, or no global administrator could sign in): a **recovery code**. A button writes it to
   `_auth_keys/.setup_recovery_token`; read it with SFTP or the file manager and paste it in. It works once, for
@@ -2852,6 +2853,38 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
    (a breach response does this), or has Terms waiting to be accepted. Do not ask for the account to be
    deleted: removing an organisation's last administrator can close the organisation, and a closed
    organisation's links are switched off (D-041). Consider a second, human administrator.
+
+## 🔐 Wrong passwords at sign-in (#455, D-171)
+
+Nothing to set up: no migration and no new setting. `tblFormAttempts` (migration `043`) holds the counts.
+
+- **A connection the account has signed in from before** (the address of its last sign-in or of a kept
+  sign-in, made since the password was last changed or reset; for IPv6 the whole /64 block) has its own count.
+  So does the connection that made the latest change or reset, including a reset forced on screen. It is read
+  from that change's record in the activity log, so it stops counting once retention has blanked the address.
+  It can try `security.max_login_attempts` (5, and never read as less than 1) wrong passwords in
+  `security.lockout_duration` (15 minutes), and is not held by a lock that strangers caused. Once it has used
+  those, or the known connections' share of the day, it is treated like everybody else.
+- **Everybody else:** five wrong passwords in a row lock the account for 15 minutes. When the lock runs out the
+  count starts again.
+- **The day's limit per account** is one wrong password for each lock-out period in a day, and never more than
+  96. A fifth is for known connections and the rest for strangers (19 and 77 by default; 4 and 20 with a lock of
+  one hour). The known connections' share is **one pot for the whole account**, not one for each connection.
+  When the strangers' share is used up they are refused until the day has passed, even with the right
+  password.
+- **When no counts are used.** If the strangers' share would be smaller than
+  `security.max_login_attempts` (with 5 tries, a lock of more than 4 hours), only the account lock applies, to
+  everybody, exactly as before #455: known connections are held by it too, and after it runs out one wrong
+  password locks again.
+- **Guesses sent at the same moment** are each added to the account's count before the password is tried, so they
+  get no more tries than the lock allows.
+- **Locked out on a new connection during an attack?** Reset the password: a new password starts fresh counts,
+  clears the lock, and the connection that resets it is trusted.
+- **Password changes and resets made before this release were not recorded.** Addresses used before one of those
+  are still trusted until the password is next changed or reset.
+- If `tblFormAttempts` cannot be used, only the account lock applies, and it locks again after one wrong
+  password, as it did before #455. If a count is only busy (many attempts at the same moment), the attempt is
+  refused.
 
 ## 🔒 SSL / HTTPS
 

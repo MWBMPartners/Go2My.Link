@@ -279,6 +279,20 @@ test('D-134 gate: a suspended, switched-off, locked-out or erased administrator 
     }
 });
 
+// The setup wizard does not look at the sign-in page's lock (#455).
+test('old import gate (#455): the lock is ignored only when the wizard asks for that', function (): void
+{
+    $facts = g2ml_oig_user_with('is_locked_out', true); // A locked global administrator.
+    assert_same('locked_out', g2ml_oldImportDecide($facts)['reason']); // Other callers still refuse.
+    $facts['ignore_sign_in_lock'] = true; // As the wizard asks.
+    assert_true(g2ml_oldImportDecide($facts)['allowed']); // Allowed.
+    $facts['ignore_sign_in_lock'] = 1; // Not a real true.
+    assert_false(g2ml_oldImportDecide($facts)['allowed']); // Refused.
+
+    $stage = (string) file_get_contents(__DIR__ . '/../../web/_functions/setup/old_stage.php'); // The wizard's import stage.
+    assert_true(str_contains($stage, "'ignore_sign_in_lock' => true,")); // It asks for that.
+});
+
 // Test: D-134 gate: every refusal is the one fixed sentence and names nothing sensitive
 test('D-134 gate: every refusal is the one fixed sentence and names nothing sensitive', function (): void
 {
