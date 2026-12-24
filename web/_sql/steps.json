@@ -5205,6 +5205,16 @@
                     "check": "constraint",
                     "table": "tblShortURLs",
                     "name": "CK_url_erased_empty"
+                },
+                {
+                    "check": "column",
+                    "table": "tblLinkErasures",
+                    "column": "requestLogCheckedUID"
+                },
+                {
+                    "check": "index",
+                    "table": "tblLinkErasures",
+                    "index": "IDX_link_erasures_code"
                 }
             ],
             "probeBecause": "The column, table and rule checks name things this file adds; when every one is there, the file has run.",
@@ -5215,7 +5225,7 @@
             "after": [
                 "migrations/046_staff_link_switch.sql"
             ],
-            "note": "Adds tblLinkErasures, tblShortURLs.erasedAt and its check (#447, D-170), each only when missing. Before the code, then re-import sp_lookupShortURL (never before this file: every short link would fail). Changes tblShortURLs, a large and busy table: run it at a quiet time. Its undo file (migrations_undo/064_link_erasure.sql) is not a step."
+            "note": "Adds tblLinkErasures (with its requestLogCheckedUID column and code index), tblShortURLs.erasedAt and its check (#447, D-170), each only when missing. Before the code, then re-import sp_lookupShortURL (never before this file: every short link would fail). Changes tblShortURLs, a large and busy table: run it at a quiet time. Its undo file (migrations_undo/064_link_erasure.sql) is not a step."
         },
         {
             "file": "dry_run.sql",

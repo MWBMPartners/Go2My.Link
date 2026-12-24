@@ -285,7 +285,8 @@ the erasure, so it must not be personal data. The reply is
 (with the tag's name, when no other link uses it), schedules, device and country rules, age check and LinksPage entries. Then the destination and
 visitor details in the link's activity history, and the logged request bodies that held them.
 `history_erased` is `false` until that has finished, which takes at least ten minutes; send the
-same request again to see. The timed job finishes it.
+same request again to see. The timed job finishes it. A repeat request does not check the QR
+identifier: the erased link no longer holds one to check it against.
 
 **What stays:** the code, so that it is never given out again (following it gives "not found"), the
 organisation, the dates, which key made it, click counts (country, browser, system and device), and

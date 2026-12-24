@@ -773,6 +773,18 @@ test('steps check: wrong claims are caught', function ()
     assert_same(array(), g2ml_stepsCheckEntryAgainstScan($entry, $scan));
 });
 
+// Test: steps probes: the "constraint" check names a table and a rule, and nothing else (#447)
+test('steps probes: the "constraint" check names a table and a rule, and nothing else', function ()
+{
+    $sound = array(array('check' => 'constraint', 'table' => 'tblShortURLs', 'name' => 'CK_url_erased_empty')); // As migration 064 uses it.
+
+    assert_same(array(), g2ml_stepsProbeProblems($sound, 'x')); // No complaint.
+    assert_contains('has no "name"', implode(' ', g2ml_stepsProbeProblems(array(array('check' => 'constraint', 'table' => 'tblA')), 'x'))); // The rule must be named.
+    assert_contains('has no "table"', implode(' ', g2ml_stepsProbeProblems(array(array('check' => 'constraint', 'name' => 'CK_a')), 'x'))); // And its table.
+    assert_contains('unknown field "column"', implode(' ', g2ml_stepsProbeProblems(array(array('check' => 'constraint', 'table' => 'tblA', 'name' => 'CK_a', 'column' => 'b')), 'x'))); // No other field.
+    assert_true(count(g2ml_stepsProbeProblems(array(array('check' => 'constraint', 'table' => 'tblA', 'name' => "CK'; DROP")), 'x')) > 0, 'a name of another shape was let through'); // Plain names only.
+});
+
 // Test: steps validate: an invented sound list passes, and the modes order it
 test('steps validate: an invented sound list passes, and the modes order it', function ()
 {

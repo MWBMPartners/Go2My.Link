@@ -73,6 +73,9 @@ CREATE TABLE IF NOT EXISTS `tblLinkErasures` (
     `attempts`          INT UNSIGNED        NOT NULL DEFAULT 0
         COMMENT 'How many times clearing the history has been tried',
 
+    `requestLogCheckedUID` BIGINT UNSIGNED  NOT NULL DEFAULT 0
+        COMMENT 'The last tblAPIRequestLog.requestUID looked at while clearing, so that a later pass carries on',
+
     PRIMARY KEY (`erasureUID`),
 
     -- A link is erased once.
@@ -140,6 +143,38 @@ BEGIN
                     AND `qrCodeExternalID` IS NULL
                     AND `qrCodeExternalUUID` IS NULL
                     AND `qrCodeLinkedAt` IS NULL));
+
+    END IF;
+
+    -- A tblLinkErasures made by an earlier form of this file is left alone by
+    -- CREATE TABLE IF NOT EXISTS, so what it lacks is added here.
+    SELECT COUNT(*)
+    INTO   v_exists
+    FROM   `information_schema`.`COLUMNS`
+    WHERE  `TABLE_SCHEMA` = DATABASE()
+       AND `TABLE_NAME`   = 'tblLinkErasures'
+       AND `COLUMN_NAME`  = 'requestLogCheckedUID';
+
+    IF v_exists = 0 THEN
+
+        ALTER TABLE `tblLinkErasures`
+            ADD COLUMN `requestLogCheckedUID` BIGINT UNSIGNED NOT NULL DEFAULT 0
+                COMMENT 'The last tblAPIRequestLog.requestUID looked at while clearing, so that a later pass carries on'
+                AFTER `attempts`;
+
+    END IF;
+
+    SELECT COUNT(*)
+    INTO   v_exists
+    FROM   `information_schema`.`STATISTICS`
+    WHERE  `TABLE_SCHEMA` = DATABASE()
+       AND `TABLE_NAME`   = 'tblLinkErasures'
+       AND `INDEX_NAME`   = 'IDX_link_erasures_code';
+
+    IF v_exists = 0 THEN
+
+        ALTER TABLE `tblLinkErasures`
+            ADD INDEX `IDX_link_erasures_code` (`orgHandle`, `shortCode`);
 
     END IF;
 END//

@@ -160,6 +160,12 @@ if (!defined('G2ML_TAG_MAX_LENGTH'))
     define('G2ML_TAG_MAX_LENGTH', 100);
 }
 
+// How many times to try linking one tag (an erasure may remove it meanwhile, #447).
+if (!defined('G2ML_TAG_ATTACH_ATTEMPTS')) // Not set already.
+{
+    define('G2ML_TAG_ATTACH_ATTEMPTS', 3); // Three tries.
+}
+
 // Define the per-link tag cap unless it is already set.
 if (!defined('G2ML_MAX_TAGS_PER_LINK'))
 {
@@ -378,6 +384,8 @@ function g2ml_findOrCreateTag(string $tagName, string $tagSlug, string $orgHandl
 // Normalises the supplied tags, finds-or-creates each within the org, and links
 // it to the short URL via tblShortURLTags using INSERT IGNORE (so re-adding an
 // already-linked tag is a harmless no-op rather than a duplicate-key error).
+// When nothing is added and the pair is not there, the tag was removed
+// meanwhile (an erasure, #447), so it is found or made again and retried.
 //
 // Robustness: tags are purely additive. This function is called AFTER the short
 // URL row is committed and is fully defensive — every per-tag failure is logged
@@ -423,26 +431,47 @@ function g2ml_attachTagsToShortURL(int $urlUID, string $orgHandle, string|array 
     {
         try
         {
-            $tagUID = g2ml_findOrCreateTag($tag['name'], $tag['slug'], $orgHandle);
+            // An erasure removes a tag no other link uses (#447). If it does
+            // so between our finding the tag and linking it, the insert adds
+            // nothing, so the tag is found or made again and retried.
+            $attached = false; // Whether the link between them is there.
 
-            // A tag that could not be found or created is skipped.
-            if ($tagUID <= 0)
+            for ($attempt = 1; $attempt <= G2ML_TAG_ATTACH_ATTEMPTS; $attempt = $attempt + 1) // A few tries.
             {
-                g2ml_serverLog('[Go2My.Link] WARNING: could not resolve tag slug "' . $tag['slug'] . '" for org: ' . $orgHandle . ' — skipping.');
-                continue;
+                $tagUID = g2ml_findOrCreateTag($tag['name'], $tag['slug'], $orgHandle); // The tag's number.
+
+                if ($tagUID <= 0) // Not found or made this time.
+                {
+                    continue; // Try again.
+                }
+
+                // INSERT IGNORE: no error when the pair exists or the tag has just gone.
+                $added = dbUpdate(
+                    "INSERT IGNORE INTO tblShortURLTags (urlUID, tagUID) VALUES (?, ?)",
+                    'ii',
+                    [$urlUID, $tagUID]
+                );
+
+                if ($added !== false && $added > 0) // Added now.
+                {
+                    $attached = true; // Done.
+                    break; // No more tries.
+                }
+
+                // Nothing was added: was the pair there already?
+                $there = dbSelectOne("SELECT urlUID FROM tblShortURLTags WHERE urlUID = ? AND tagUID = ? LIMIT 1", 'ii', [$urlUID, $tagUID]);
+
+                if (is_array($there)) // It was.
+                {
+                    $attached = true; // Done.
+                    break; // No more tries.
+                }
             }
 
-            // Link the tag to the short URL; INSERT IGNORE means a link that already exists is not an error.
-            $junctionResult = dbInsert(
-                "INSERT IGNORE INTO tblShortURLTags (urlUID, tagUID) VALUES (?, ?)",
-                'ii',
-                [$urlUID, $tagUID]
-            );
-
-            // A failed link is skipped.
-            if ($junctionResult === false)
+            // A tag that could not be linked is skipped.
+            if (!$attached)
             {
-                g2ml_serverLog('[Go2My.Link] WARNING: failed to link tag ' . $tagUID . ' to URL ' . $urlUID . ' — skipping.');
+                g2ml_serverLog('[Go2My.Link] WARNING: could not link tag slug "' . $tag['slug'] . '" to URL ' . $urlUID . ' for org: ' . $orgHandle . ' — skipping.');
                 continue;
             }
 

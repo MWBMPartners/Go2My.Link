@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS `tblLinkErasures` (
     `attempts`          INT UNSIGNED        NOT NULL DEFAULT 0
         COMMENT 'How many times clearing the history has been tried',
 
+    `requestLogCheckedUID` BIGINT UNSIGNED  NOT NULL DEFAULT 0
+        COMMENT 'The last tblAPIRequestLog.requestUID looked at while clearing, so that a later pass carries on',
+
     PRIMARY KEY (`erasureUID`),
 
     -- A link is erased once.

@@ -946,7 +946,8 @@ paths:
         made through the API, and from a test site. Each organisation may
         erase 500 links in any 24 hours (in the shared organisation, each key
         owner), unless the operator sets another number. Sending the same request again after it has worked gives the
-        same reply and counts nothing.
+        same reply and counts nothing. A repeat request does not check the QR
+        identifier: the erased link no longer holds one.
 
         Do not put names or addresses in custom codes: the code stays.
       x-required-scope: urls:erase

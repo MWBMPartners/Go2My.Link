@@ -81,6 +81,9 @@ const G2ML_LINK_ERASURE_SETTLE_MINUTES = 10;
 /** How close to the link's creation a create call's log row must be, in seconds. */
 const G2ML_LINK_ERASURE_CREATE_LOG_SECONDS = 120;
 
+/** How many request log rows before the last one looked at are read again by a later pass. */
+const G2ML_LINK_ERASURE_LOG_OVERLAP = 100;
+
 /** The tables whose rows belong to one link and go with it. Fixed names. */
 const G2ML_LINK_ERASURE_RELATED_TABLES = [ // In the order they are removed.
     'tblShortURLTags', // Its tags.
@@ -300,7 +303,7 @@ function g2ml_linkErasureDailyCap(): int
 function g2ml_linkErasureRemoveRelated(mysqli $db, int $urlUID): void
 {
     // Its tags, noted before the rows that name them are removed.
-    $tags   = g2ml_erasureSelect($db, 'SELECT `tagUID` FROM `tblShortURLTags` WHERE `urlUID` = ?', 'i', [$urlUID]); // Which tags.
+    $tags   = g2ml_erasureSelect($db, 'SELECT `tagUID` FROM `tblShortURLTags` WHERE `urlUID` = ? FOR UPDATE', 'i', [$urlUID]); // Which tags, one saved a moment ago included.
     $tagIds = array_map('intval', array_column($tags, 'tagUID')); // Their numbers.
 
     foreach (G2ML_LINK_ERASURE_RELATED_TABLES as $table) // Each kind.
@@ -631,63 +634,162 @@ function g2ml_linkErasureClearActivity(mysqli $db, array $record, float $deadlin
 }
 
 /**
+ * PURE — did this logged create call ask for the code by name, alone or as one
+ * item of a bulk call? Compared trimmed, as the create handlers trim it, and in
+ * any capitals.
+ *
+ * @param  string $body  The logged request body (JSON).
+ * @param  string $code  The erased link's code.
+ * @return bool
+ */
+function g2ml_linkErasureBodyAsksFor(string $body, string $code): bool
+{
+    $decoded = json_decode($body, true); // As the handler read it.
+
+    if (!is_array($decoded)) // Not a list of fields.
+    {
+        return false; // Asked for nothing.
+    }
+
+    $asked = [$decoded]; // The call itself.
+
+    if (isset($decoded['items']) && is_array($decoded['items'])) // A bulk call.
+    {
+        foreach ($decoded['items'] as $item) // Each link it asked for.
+        {
+            $asked[] = $item; // Looked at too.
+        }
+    }
+
+    foreach ($asked as $fields) // Each one.
+    {
+        if (is_array($fields) && isset($fields['custom_code']) && is_string($fields['custom_code']) && strcasecmp(trim($fields['custom_code']), $code) === 0) // This code.
+        {
+            return true; // It asked.
+        }
+    }
+
+    return false; // It did not.
+}
+
+/**
+ * Empty the request body of these logged calls, by primary key, so that no
+ * other row is locked.
+ *
+ * @param  mysqli          $db
+ * @param  array<int, int> $ids  requestUID values; may be empty.
+ * @return void
+ */
+function g2ml_linkErasureBlankBodies(mysqli $db, array $ids): void
+{
+    if (count($ids) === 0) // Nothing to do.
+    {
+        return; // No statement.
+    }
+
+    g2ml_erasureRun($db, 'UPDATE `tblAPIRequestLog` SET `requestBody` = NULL WHERE `requestUID` IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')', str_repeat('i', count($ids)), $ids); // These rows only.
+}
+
+/**
  * Empty the logged request bodies that may hold the link's destination or title:
  *
  *   - calls that named the link in the address (read, change, erase), with any
  *     number of slashes, by any key of the organisation;
- *   - create calls that asked for this code by name, the refused ones included,
- *     by any key of the organisation;
+ *   - create calls that did not simply succeed (refused ones, and bulk calls)
+ *     and asked for this code by name, by any key of the organisation;
  *   - create calls by the key that made the link, close to the time it was made.
+ *
+ * As described above g2ml_erasureSelect() (data_rights.php), rows are found
+ * with plain SELECTs, which lock nothing, and changed by primary key. The log
+ * is walked in row-number order, a batch at a time, and where the walk got to
+ * is kept in the erasure's record, so a later pass carries on from there.
  *
  * A refused create that did not ask for the code by name, made at another time,
  * cannot be told apart. It goes with the log's 30-day clean-up (docs/API.md).
  *
  * @param  mysqli               $db
- * @param  array<string, mixed> $record  The erasure's row.
- * @return void
+ * @param  array<string, mixed> $record     The erasure's row.
+ * @param  float                $deadline   microtime(true) value to stop by.
+ * @param  int                  $batchSize  Log rows read per statement.
+ * @return bool                             True when the whole log has been looked at.
  */
-function g2ml_linkErasureClearRequestLog(mysqli $db, array $record): void
+function g2ml_linkErasureClearRequestLog(mysqli $db, array $record, float $deadline, int $batchSize = 500): bool
 {
     $code    = (string) $record['shortCode']; // Letters, digits, _ and - only, so safe inside a pattern.
     $named   = '^/api/v1/+(urls|erasures)/+' . $code . '/*$'; // The addresses that name the link.
     $creates = '^/api/v1/+urls(/+bulk)?/*$'; // The addresses that create links.
-    $ofOrg   = 'AND `apiKeyUID` IN (SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?)'; // This organisation's keys.
 
-    // Any key of this organisation.
-    g2ml_erasureRun( // Run it, throwing on error.
-        $db, // On the same connection.
-        'UPDATE `tblAPIRequestLog` SET `requestBody` = NULL WHERE `requestBody` IS NOT NULL AND `endpoint` REGEXP ? ' . $ofOrg, // Calls that named the link.
-        'ss', // Bind types.
-        [$named, $record['orgHandle']] // Values.
-    );
-
-    // A create that asked for the code, alone or as one of a bulk call. Compared
-    // in small letters, as codes are. "_" means "any character" to JSON_SEARCH,
-    // so it is marked as itself.
-    $lower = strtolower($code); // As compared.
-    g2ml_erasureRun( // Run it, throwing on error.
-        $db, // On the same connection.
-        'UPDATE `tblAPIRequestLog` SET `requestBody` = NULL WHERE `requestBody` IS NOT NULL AND `endpoint` REGEXP ? ' // Create calls
-        . "AND (JSON_UNQUOTE(JSON_EXTRACT(LOWER(CAST(`requestBody` AS CHAR)), '$.custom_code')) = CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin " // that asked for it,
-        . "OR JSON_SEARCH(LOWER(CAST(`requestBody` AS CHAR)), 'one', ?, NULL, '$.items[*].custom_code') IS NOT NULL) " // or one of whose items did.
-        . $ofOrg, // This organisation's.
-        'ssss', // Bind types.
-        [$creates, $lower, str_replace('_', '\\_', $lower), $record['orgHandle']] // Values.
-    );
-
-    // A create call that did not name the code is found by the key and the time.
+    // The call that made the link: its key and the time find it, through the
+    // index on those two columns.
     $links = g2ml_erasureSelect($db, 'SELECT `createdViaAPIKeyUID`, `createdAt` FROM `tblShortURLs` WHERE `urlUID` = ?', 'i', [(int) $record['urlUID']]); // Which key made it, and when.
 
     if (count($links) === 1 && $links[0]['createdViaAPIKeyUID'] !== null) // The key is still known.
     {
-        g2ml_erasureRun( // Run it, throwing on error.
+        $made = g2ml_erasureSelect( // Find the rows.
             $db, // On the same connection.
-            'UPDATE `tblAPIRequestLog` SET `requestBody` = NULL WHERE `apiKeyUID` = ? AND `requestBody` IS NOT NULL AND `endpoint` REGEXP ? ' // That key's create calls.
-            . 'AND `createdAt` BETWEEN DATE_SUB(?, INTERVAL ' . G2ML_LINK_ERASURE_CREATE_LOG_SECONDS . ' SECOND) AND DATE_ADD(?, INTERVAL ' . G2ML_LINK_ERASURE_CREATE_LOG_SECONDS . ' SECOND)', // Made close to that moment.
+            'SELECT `requestUID` FROM `tblAPIRequestLog` FORCE INDEX (`IDX_apireq_key_created`) WHERE `apiKeyUID` = ? ' // That key's calls,
+            . 'AND `createdAt` BETWEEN DATE_SUB(?, INTERVAL ' . G2ML_LINK_ERASURE_CREATE_LOG_SECONDS . ' SECOND) AND DATE_ADD(?, INTERVAL ' . G2ML_LINK_ERASURE_CREATE_LOG_SECONDS . ' SECOND) ' // close to that moment,
+            . 'AND `requestBody` IS NOT NULL AND `endpoint` REGEXP ?', // that created links.
             'isss', // Bind types.
-            [(int) $links[0]['createdViaAPIKeyUID'], $creates, $links[0]['createdAt'], $links[0]['createdAt']] // Values.
+            [(int) $links[0]['createdViaAPIKeyUID'], $links[0]['createdAt'], $links[0]['createdAt'], $creates] // Values.
         );
+        g2ml_linkErasureBlankBodies($db, array_map('intval', array_column($made, 'requestUID'))); // Empty them.
     }
+
+    // The organisation's keys, looked up first: a search inside the change
+    // itself would lock their rows, and every API call updates its key's row.
+    $keys   = g2ml_erasureSelect($db, 'SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?', 's', [$record['orgHandle']]); // Which keys.
+    $keyIds = array_map('intval', array_column($keys, 'apiKeyUID')); // Their numbers.
+
+    if (count($keyIds) === 0) // No key is left.
+    {
+        return true; // So no log row belongs to the organisation.
+    }
+
+    $ofOrg = '`apiKeyUID` IN (' . implode(', ', array_fill(0, count($keyIds), '?')) . ') AND `requestBody` IS NOT NULL'; // A row of theirs that holds a body.
+
+    // Every row in the batch is returned, wanted or not, so that one statement
+    // never reads more than the batch.
+    $find = 'SELECT `requestUID`, (' . $ofOrg . ' AND `endpoint` REGEXP ?) AS `named`, ' // Did it name the link?
+        . 'IF(' . $ofOrg . ' AND `responseCode` <> 201 AND `endpoint` REGEXP ?, CAST(`requestBody` AS CHAR), NULL) AS `asked` ' // A create to read.
+        . 'FROM `tblAPIRequestLog` FORCE INDEX (PRIMARY) WHERE `requestUID` > ? AND `requestUID` <= ? ORDER BY `requestUID` LIMIT ?'; // In row-number order.
+    $types = str_repeat('i', count($keyIds)) . 's' . str_repeat('i', count($keyIds)) . 'siii'; // Bind types.
+
+    // The newest row now: the walk ends there, however busy the log is.
+    $end  = (int) g2ml_erasureSelect($db, 'SELECT COALESCE(MAX(`requestUID`), 0) AS `last` FROM `tblAPIRequestLog`')[0]['last']; // Where to stop.
+    $done = (int) $record['requestLogCheckedUID']; // Where an earlier pass got to.
+    $last = max(0, $done - G2ML_LINK_ERASURE_LOG_OVERLAP); // A few rows again, in case one was saved late.
+
+    while (microtime(true) < $deadline) // Batch by batch.
+    {
+        $rows  = g2ml_erasureSelect($db, $find, $types, array_merge($keyIds, [$named], $keyIds, [$creates, $last, $end, $batchSize])); // The next batch.
+        $blank = []; // The rows to empty.
+
+        foreach ($rows as $row) // Each row read.
+        {
+            $last = (int) $row['requestUID']; // The next batch starts after this one.
+
+            if ((int) $row['named'] === 1 || ($row['asked'] !== null && g2ml_linkErasureBodyAsksFor((string) $row['asked'], $code))) // About this link.
+            {
+                $blank[] = $last; // Empty it.
+            }
+        }
+
+        g2ml_linkErasureBlankBodies($db, $blank); // By primary key.
+
+        if ($last > $done) // Further than before.
+        {
+            $done = $last; // Keep it.
+            g2ml_erasureRun($db, 'UPDATE `tblLinkErasures` SET `requestLogCheckedUID` = ? WHERE `erasureUID` = ?', 'ii', [$done, (int) $record['erasureUID']]); // For the next pass.
+        }
+
+        if (count($rows) < $batchSize) // That was the last batch.
+        {
+            return true; // Finished.
+        }
+    }
+
+    return false; // Out of time.
 }
 
 /**
@@ -697,7 +799,7 @@ function g2ml_linkErasureClearRequestLog(mysqli $db, array $record): void
  *
  * @param  int       $erasureUID  The record.
  * @param  float     $deadline    microtime(true) value to stop by.
- * @param  int       $batchSize   Activity rows per statement.
+ * @param  int       $batchSize   Log and activity rows per statement.
  * @param  bool|null $failed      Set to true when a database error stopped it.
  * @param-out bool   $failed
  * @return bool                   True when the history is finished.
@@ -740,9 +842,12 @@ function g2ml_linkErasureFinishHistory(int $erasureUID, float $deadline, int $ba
         // Counted on its own, so that a pass which then fails is still counted.
         g2ml_erasureRun($db, 'UPDATE `tblLinkErasures` SET `attempts` = `attempts` + 1, `lastAttemptAt` = UTC_TIMESTAMP() WHERE `erasureUID` = ?', 'i', [$erasureUID]); // Note the attempt.
 
-        g2ml_linkErasureClearRequestLog($db, $record); // Request bodies.
+        // Request bodies first, with half of the time, so that neither part can starve the other.
+        $logDeadline = microtime(true) + (max(0.0, $deadline - microtime(true)) / 2); // Their half.
+        $logDone     = g2ml_linkErasureClearRequestLog($db, $record, $logDeadline, $batchSize); // Request bodies.
+        $rowsDone    = g2ml_linkErasureClearActivity($db, $record, $deadline, $batchSize); // Activity rows.
 
-        if (!g2ml_linkErasureClearActivity($db, $record, $deadline, $batchSize)) // Activity rows; out of time.
+        if (!$logDone || !$rowsDone) // Out of time.
         {
             return false; // Carry on later.
         }
