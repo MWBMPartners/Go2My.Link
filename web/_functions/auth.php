@@ -2321,6 +2321,13 @@ function resetPassword(string $token, string $newPassword): array
         return g2ml_passwordNotSaved($outcome, 'password_reset', $userUID);
     }
 
+    // Log that the password was reset. This comes straight after the save
+    // and before the e-mail, which can be slow: the sign-in lock reads this
+    // record to decide which connection to trust (#455).
+    logActivity('password_reset', 'success', 200, [
+        'userUID' => $userUID,
+    ]);
+
     // Record that the reset also confirmed the address.
     if ($confirms)
     {
@@ -2355,11 +2362,6 @@ function resetPassword(string $token, string $newPassword): array
             ]
         );
     }
-
-    // Log that the password was reset.
-    logActivity('password_reset', 'success', 200, [
-        'userUID' => $userUID,
-    ]);
 
     return ['success' => true, 'error' => ''];
 }
@@ -2460,6 +2462,13 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
         return g2ml_passwordNotSaved($outcome, 'change_password', $userUID);
     }
 
+    // Log that the password was changed. This comes straight after the save
+    // and before the e-mail, which can be slow: the sign-in lock reads this
+    // record to decide which connection to trust (#455).
+    logActivity('change_password', 'success', 200, [
+        'userUID' => $userUID,
+    ]);
+
     // This device stays signed in, with a new token (#368): a copy of its
     // sign-in cookie, if somebody had made one, stops working with the
     // other sessions. A failure is logged and does not undo the new password.
@@ -2482,11 +2491,6 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
             'ipAddress' => $ipAddress,
         ]
     );
-
-    // Log that the password was changed.
-    logActivity('change_password', 'success', 200, [
-        'userUID' => $userUID,
-    ]);
 
     return ['success' => true, 'error' => ''];
 }

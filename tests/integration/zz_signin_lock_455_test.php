@@ -656,6 +656,35 @@ test('#455: the connection that changed the password is trusted, even if its sig
     });
 });
 
+test('#455: the record of a password change or reset is written before the e-mail about it', function (): void
+{
+    g2mlLockTest_withAccount(function (array $account): void
+    {
+        $seen = []; // How many records there were each time an e-mail was about to go.
+        $GLOBALS['g2ml_email_send_override'] = function () use ($account, &$seen): bool // Stands in for the mail server.
+        {
+            $row = dbSelectOne( // The records the sign-in lock reads.
+                'SELECT COUNT(*) AS `number` FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` IN (\'password_reset\', \'change_password\') AND `logStatus` = \'success\'', // Either kind.
+                'i', // A number.
+                [$account['uid']] // This account.
+            );
+            $seen[] = (int) $row['number']; // Kept for the check below.
+
+            return true; // Sent.
+        };
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.60'; // Where both are done from.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        $token = bin2hex(random_bytes(32)); // A reset link's secret.
+        dbUpdate( // Stored as the site does.
+            'UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE `userUID` = ?', // The link and its end time.
+            'si', // Text and a number.
+            [hash('sha256', $token), $account['uid']] // Only the fingerprint is stored.
+        );
+        assert_true(resetPassword($token, 'Right-Password-455!y')['success']); // Reset.
+        assert_same([1, 2], $seen); // Each record was there before its e-mail.
+    });
+});
+
 test('#455: a password change made before the latest one gives no trust', function (): void
 {
     g2mlLockTest_withAccount(function (array $account): void
