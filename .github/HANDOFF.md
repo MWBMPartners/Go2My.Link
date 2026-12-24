@@ -7,7 +7,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, then connect our own apps (#443, D-163): server-to-server
-first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-171; D-170 is on the local branch) and #243.
+first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-171) and #243.
 Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Where the work is
@@ -22,15 +22,12 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Next, in order
 
-1. Done, reviewed clean and pushed: #436, #429, #453, #454 and #455 (sign-in lock, D-171).
-2. In progress, not pushed: #447 (erasing route, local branch `local/447-erase`; review round 3 being fixed).
-   It takes migration 064, seed 140 and decision D-170. Its owner answers are in D-170 and on the issue.
-   When combining it, take 170 off the reserved list in `tests/unit/decisions_register_test.php`.
-3. Planned: #456 (restore an administrator), after #447 lands; #457 (second global administrator).
-4. Then #437 to #442, #448, #446 (changed-code coverage 79.7% to 80%), #449 (now migration 065), #451, #458.
-
-A rule added to CLAUDE.md on 2026-12-24 by another session (keep records and flag them, do not delete) bears
-on #447: check it before merging that work.
+1. Done, reviewed clean and pushed: #436, #429, #453, #454, #455 (sign-in lock, D-171) and #447 (erasing a
+   link through the API, D-170, migration 064, seed 140). Upload order for #447: migration 064, then
+   `sp_lookupShortURL`, then seed 140, then the code.
+2. Planned: #456 (restore an administrator); #457 (second global administrator).
+3. Then #437 to #442, #448, #446 (changed-code coverage 79.7% to 80%), #449 (now migration 065), #451, #458,
+   and three very small #447 follow-ups.
 
 ## Waiting on the owner
 

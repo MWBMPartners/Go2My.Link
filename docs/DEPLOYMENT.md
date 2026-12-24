@@ -1122,12 +1122,12 @@ setup wizard imports into the database you name (any name), listed here for
 reference. No migration is part of a new installation.
 
 1. 🚨 The database's collation is checked first — see below
-2. 📋 All **23** schema files from `web/_sql/schema/`, in filename order
+2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **91** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **98** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   sixty-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   seventy-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1198,14 +1198,16 @@ reference. No migration is part of a new installation.
    `134_erasure_and_contact_wording.sql`,
    `135_leaked_password_check.sql`,
    `136_maxmind_credit.sql`,
-   `137_product_name_spelling.sql` and
-   `138_help_lookup_wording.sql` (see the table below for
+   `137_product_name_spelling.sql`,
+   `138_help_lookup_wording.sql`,
+   `139_session_cookie_wording.sql` and
+   `140_link_erasure.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 96 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 98 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-16: 23 schema files, 2 stored procedures, 96 seeds,
-> 42 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 98 seeds,
+> 44 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1307,6 +1309,10 @@ keeps the collation that was current when it was created, not the database's
 current one, so correcting the database alone does not correct a procedure
 already created under the old default.
 
+⚠️ **Run migration `064` first** (and `044` and `046` before it): without its column the import of
+`sp_lookupShortURL.sql` stops with `Unknown column 'run_migration_064_first.erasedAt'` and the old
+procedure is left in place. See "Migration `064`" below.
+
 **Re-import both procedure files on every existing database at least once
 (#196), even one whose collation check above already returns
 `utf8mb4_unicode_ci`.** The files themselves changed, independently of the
@@ -1400,9 +1406,11 @@ key names instead of words:
 | `136_maxmind_credit.sql` | #341, D-155: the credit line for the MaxMind GeoLite2 data, shown in Section 5 of the Copyright page. Plain `INSERT IGNORE`. No table change | The page shows the translation key in place of the credit |
 | `137_product_name_spelling.sql` | #321, D-013: corrects the spelling `Lnks.page` to `Lnks.Page` on a database set up before the spelling sweep, in four places the earlier seeds never update: the Copyright page sentence `legal.copyright_s5_p2`, the name and description of the feature `linkspage.hide_branding`, and the "Powered by" footer line of the five system LinksPage templates. Each `UPDATE` matches only the exact old text, so wording or a template edited by hand keeps its changes. Safe to run again | The old spelling stays in those places; a fresh install shows the new one |
 | `138_help_lookup_wording.sql` | #315: replaces two sentences of the Short Links help guide (`help.short_links.s8_p3` and `help.short_links.s9_item8`) that wrongly said the /info lookup only finds links made from the homepage without signing in. Each `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help guide keeps saying a link made while signed in is not found by the lookup |
+| `139_session_cookie_wording.sql` | #369, D-159: the Cookie Policy's new sentence about when the session cookie is set. Plain `INSERT IGNORE`; apply it before the code is uploaded | The page shows the translation key instead of the words |
+| `140_link_erasure.sql` | #447: the setting `api.link_erasures_per_day` (500; a number you chose is kept), the label of the `urls:erase` permission, two help sentences and the staff page's words about an erased link. Apply it after migration `064` | The words show as translation keys; erasing still works, with a limit of 500 |
 
-All seventy-five are safe to run more than once and safe on a database that already has them.
-Sixty are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116` and `117` use
+All seventy-seven are safe to run more than once and safe on a database that already has them.
+Sixty-one are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -1411,6 +1419,7 @@ including any edited by hand: `103` six Privacy Policy texts, `107` three, and `
 `104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
 `116` writes its settings with `ON DUPLICATE KEY UPDATE` on the description only (a length you chose is
 kept), adds its texts with `INSERT IGNORE`, and replaces two texts of `113`.
+`140` uses it for one setting's description only (its value is kept).
 `137` and `138` add nothing: each only runs `UPDATE`, and only where the text is exactly the old text.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
@@ -1582,7 +1591,9 @@ are untouched and keep opening there.
    column must exist first).
 3. Re-import **both** stored procedures, `sp_generateShortCode.sql` and
    `sp_lookupShortURL.sql`. The new redirect lookup reads the column, so it
-   must not be imported before step 1.
+   must not be imported before step 1. **It now also needs migrations `046` and
+   `064` first** (in that order, 064 last): until they are in, import only
+   `sp_generateShortCode.sql` here and `sp_lookupShortURL.sql` after `064`.
 4. Run `044` once more. It is safe to repeat: it only fills in rows whose
    column is still empty, and skips a code that is already taken. This picks
    up any default-organisation link the old code created between steps 1
@@ -1631,7 +1642,8 @@ existing link changes. A fresh install gets all of it from schema
 `020_shorturls_categories_tags.sql`, so it does not need this file.
 
 **Do migration `044` first** (owner action **A33**): the procedure re-imported
-below also reads its `sharedShortCode` column. **Then run `046`, re-import
+below also reads its `sharedShortCode` column. **Then run `046`, then `064`
+(the procedure now needs its column too: 064 first, then the import), re-import
 `web/_sql/procedures/sp_lookupShortURL.sql`, seed
 `079_staff_link_switch_translations.sql`, and upload the code.** My Links, link
 editing and switching off, the link information page, the staff page and account
@@ -2019,6 +2031,23 @@ database with no `api.requests_per_day` plan value for Enterprise (or no pricing
 be told from the original, and running the migration again writes 75,000. Fresh installs do not
 need it. Its undo file makes Enterprise unlimited again only while both places still hold 75,000; otherwise it
 changes nothing and says so.
+
+#### 🧽 Migration `064` — erasing a short link through the API (#447)
+
+The order matters:
+
+1. **Run `web/_sql/migrations/064_link_erasure.sql`**, after `044` and `046` (at a quiet time: `tblShortURLs` is large, and adding
+   the check reads every row; how long that takes on the live table has not been measured).
+2. **Then re-import `web/_sql/procedures/sp_lookupShortURL.sql`.** ⚠️ Never before step 1: the procedure reads
+   `tblShortURLs.erasedAt`. The file now checks for that column before it drops anything: without it the
+   import stops with `Unknown column 'run_migration_064_first.erasedAt'` and the old procedure stays. Do not
+   tell the import tool to carry on past errors (`mysql --force`, or phpMyAdmin's "ignore errors"): it would
+   then replace the procedure, and **every short link would fail**.
+3. Apply seed `140_link_erasure.sql` (the daily limit and the words).
+4. Upload the code. The new code also works without the migration; erasing then answers "try again" (`503`).
+
+Putting back older code after a link has been erased is safe for visitors (the link stays "not found" while
+the new procedure is in place), but older API code would show the emptied row to its organisation.
 
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
@@ -2570,6 +2599,7 @@ including the right to create a stored procedure.
 | `061` | Narrows the two history columns again only when no row holds a value that would be cut short |
 | `062` | Removes the per-minute limit column only when no key has its own number |
 | `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
+| `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |
@@ -2826,7 +2856,8 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
    - [ ] Nobody has changed the Enterprise plan's values: unlimited links, unlimited statistics window.
 3. **The key.** Signed in as the dedicated account, make a key with the permissions "View short links",
    "Create & edit short links" and "Link dynamic QR codes (CueRCode)" (`urls:read`, `urls:write`, `qr:link`; add
-   `analytics:read` only if CueRCode reads the statistics routes). The key is shown once. Hand it over
+   `analytics:read` only if CueRCode reads the statistics routes, and "Permanently erase short links"
+   (`urls:erase`) only if CueRCode is to erase links when people ask, #447). The key is shown once. Hand it over
    privately; never put it in a file in this repository.
 4. **How often it may call.** Enterprise allows 75,000 requests a day, shared by the whole organisation
    (D-169; on an existing database run migration `063`, or the site-wide `api.default_daily_limit`, 5,000 as

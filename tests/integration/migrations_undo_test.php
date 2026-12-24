@@ -335,8 +335,16 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 063: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 064: undo and run again, newest first', function (): void
 {
+    // The redirect lookup reads the column migration 064 adds, so its undo
+    // refuses while that lookup is installed (#447). A stand-in takes its place.
+    g2ml_undo_query('DROP PROCEDURE IF EXISTS `sp_lookupShortURL`');
+    g2ml_undo_query('CREATE PROCEDURE `sp_lookupShortURL`() SELECT 1');
+    // The full circle for 064 first, then left undone: its rule names columns older undos remove.
+    g2ml_undo_round_trip('064');
+    g2ml_undo_run('migrations_undo', '064');
+
     // Empty tables and untouched columns.
     foreach (['063', '062', '061', '060', '059', '058', '057', '056', '055', '054', '053', '051', '050', '047', '046', '045', '043'] as $number)
     {
@@ -645,6 +653,25 @@ test('undo (#340): an undo refuses, and changes nothing, when information would 
     g2ml_undo_refuses('053', "INSERT INTO `tblTestCopyValues` (`copyName`, `dataKind`, `rowKey`, `changedColumns`) VALUES ('alpha', 'setting', 'System|invented', '{}')", 'SELECT COUNT(*) FROM `tblTestCopyValues`', 'DELETE FROM `tblTestCopyValues`');
     // An edited feature stops the whole pricing undo.
     g2ml_undo_refuses('020', "INSERT INTO `tblFeatures` (`featureSlug`, `featureName`) VALUES ('invented.extra', 'Invented')", "SELECT COUNT(*) FROM `tblFeatures` WHERE `featureSlug` = 'invented.extra'", "DELETE FROM `tblFeatures` WHERE `featureSlug` = 'invented.extra'");
+});
+
+test('undo (#447) 064: refused while a link is erased, while an erasure is recorded, and while the lookup reads the column', function (): void
+{
+    // Put the migration back.
+    g2ml_undo_run('migrations', '064');
+    // A link to erase.
+    g2ml_undo_query("INSERT INTO `tblShortURLs` (`orgHandle`, `shortCode`, `isActive`) VALUES ('[default]', 'undo-064', 0)");
+    // An erased link.
+    g2ml_undo_refuses('064', "UPDATE `tblShortURLs` SET `erasedAt` = NOW() WHERE `shortCode` = 'undo-064'", 'SELECT COUNT(`erasedAt`) FROM `tblShortURLs`', "UPDATE `tblShortURLs` SET `erasedAt` = NULL WHERE `shortCode` = 'undo-064'");
+    // A record of an erasure.
+    g2ml_undo_refuses('064', "INSERT INTO `tblLinkErasures` (`urlUID`, `orgHandle`, `shortCode`, `erasedAt`) VALUES (1, '[default]', 'undo-064', NOW())", 'SELECT COUNT(*) FROM `tblLinkErasures`', 'DELETE FROM `tblLinkErasures`');
+    // A lookup that still reads the column.
+    g2ml_undo_query('DROP PROCEDURE `sp_lookupShortURL`');
+    g2ml_undo_refuses('064', 'CREATE PROCEDURE `sp_lookupShortURL`() SELECT `erasedAt` FROM `tblShortURLs` LIMIT 1', "SELECT COUNT(*) FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = 'sp_lookupShortURL'", 'DROP PROCEDURE `sp_lookupShortURL`');
+    // With none of the three, it goes ahead.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '064'), 'Undone'));
+    // Remove the link.
+    g2ml_undo_query("DELETE FROM `tblShortURLs` WHERE `shortCode` = 'undo-064'");
 });
 
 test('undo (#340) 021 and 049: a plan value somebody changed is kept', function (): void

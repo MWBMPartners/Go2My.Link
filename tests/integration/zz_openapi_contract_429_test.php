@@ -227,7 +227,7 @@ function g2mlOpenapi_fixture(mysqli $db): array
     // A global administrator, who has no window.
     $staff = g2ml_apiurls_test_insert_user($db, $org, 'oapi_staff_' . $mark); // The global administrator.
 
-    $scopes = ['account:read', 'org:read', 'urls:read', 'urls:write', 'urls:delete', 'analytics:read', 'qr:link']; // Everything.
+    $scopes = ['account:read', 'org:read', 'urls:read', 'urls:write', 'urls:delete', 'analytics:read', 'qr:link', 'urls:erase']; // Everything.
     $keys   = [ // The keys and who owns them.
         'all'      => g2ml_apiGenerateKey($owner, $org, '#429 all', $scopes, null), // Full access, window applies.
         'staff'    => g2ml_apiGenerateKey($staff, $org, '#429 staff', $scopes, null), // Full access, no window.
@@ -410,6 +410,37 @@ test('#429: the two analytics routes reply as described', function () use ($db):
     }
 
     g2mlOpenapi_call('GET analytics/{code}', 404, $f['all'], ['code' => 'missing429']); // No such link.
+});
+
+test('#429: erasing a link replies as described (#447)', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlOpenapi_fixture($db); // Keys.
+    $code = 'od-' . $f['mark']; // A link to erase.
+    $body = g2mlOas_operations()['POST erasures/{code}']['requestBody']['content']['application/json']['examples']['default']['value']; // Documented body.
+
+    g2mlOpenapi_call('POST urls', 201, $f['all'], ['body' => ['destination_url' => 'https://example.com/erase', 'custom_code' => $code]]); // The link.
+    g2mlOpenapi_call('POST erasures/{code}', 422, $f['all'], ['code' => $code, 'body' => []]); // Not confirmed.
+    g2mlOpenapi_call('POST erasures/{code}', 400, $f['all'], ['code' => $code, 'body' => '{']); // Unreadable body.
+    g2mlOpenapi_call('POST erasures/{code}', 404, $f['all'], ['code' => 'missing429', 'body' => $body]); // No such link.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `isActive` = 0, `staffDisabledAt` = NOW() WHERE `shortCode` = '" . $code . "'"); // Staff block it.
+    g2mlOpenapi_call('POST erasures/{code}', 409, $f['all'], ['code' => $code, 'body' => $body]); // Refused.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `staffDisabledAt` = NULL, `createdVia` = 'web' WHERE `shortCode` = '" . $code . "'"); // As if made by hand.
+    g2mlOpenapi_call('POST erasures/{code}', 403, $f['all'], ['code' => $code, 'body' => $body]); // Refused.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `createdVia` = 'api' WHERE `shortCode` = '" . $code . "'"); // As it was.
+
+    $before = g2mlOpenapi_setting($db, 'api.link_erasures_per_day', '0'); // Off.
+
+    try // Put it back whatever happens.
+    {
+        g2mlOpenapi_call('POST erasures/{code}', 403, $f['all'], ['code' => $code, 'body' => $body]); // Refused.
+    }
+    finally // Always runs.
+    {
+        g2mlOpenapi_setting($db, 'api.link_erasures_per_day', $before); // As it was.
+    }
+
+    g2mlOpenapi_call('POST erasures/{code}', 200, $f['all'], ['code' => $code, 'body' => $body]); // Erased.
 });
 
 test('#429: refusals reply as described, on every operation', function () use ($db): void // The test runner's case.

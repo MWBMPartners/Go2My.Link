@@ -40,7 +40,7 @@ require_once dirname(__DIR__, 2) . '/web/_functions/api_auth.php';
 // 📋 g2ml_apiValidScopesList — canonical whitelist
 // ============================================================================
 
-test('validScopesList: contains exactly the 7 documented scopes', function (): void
+test('validScopesList: contains exactly the 8 documented scopes', function (): void
 {
     // domains:read and domains:write are deliberately absent (#208) — no
     // route or handler enforced either one, so they are removed until the
@@ -53,13 +53,14 @@ test('validScopesList: contains exactly the 7 documented scopes', function (): v
         'org:read',
         'account:read',
         'qr:link',
+        'urls:erase', // Erasing a link for good (#447).
     ];
 
     // Fetch the list of scopes the API accepts.
     $actualScopes = g2ml_apiValidScopesList();
 
     // The list must have exactly the number of scopes the test expects.
-    assert_same(count($expectedScopes), count($actualScopes), 'The whitelist must have exactly 7 entries');
+    assert_same(count($expectedScopes), count($actualScopes), 'The whitelist must have exactly 8 entries');
 
     // Every expected scope must be on the list.
     foreach ($expectedScopes as $expectedScope)

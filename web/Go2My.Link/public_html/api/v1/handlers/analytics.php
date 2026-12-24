@@ -86,6 +86,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_linkNotErasedSQL(): an erased link has no statistics to ask for (#447).
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'link_erasure.php'; // The erased-link condition.
+
 // ============================================================================
 // 🔧 Internal helpers (shared by both handlers in this file)
 // ============================================================================
@@ -454,7 +457,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     if ($apiUserScope !== null)
     {
         $existing = dbSelectOne(
-            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? AND createdByUserUID = ? LIMIT 1',
+            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? AND createdByUserUID = ? AND ' . g2ml_linkNotErasedSQL() . ' LIMIT 1', // Not an erased link (#447).
             'ssi',
             [$code, $orgHandle, $apiUserScope]
         );
@@ -462,7 +465,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     else
     {
         $existing = dbSelectOne(
-            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? LIMIT 1',
+            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ? AND ' . g2ml_linkNotErasedSQL() . ' LIMIT 1', // Not an erased link (#447).
             'ss',
             [$code, $orgHandle]
         );

@@ -256,7 +256,7 @@ test('decision register: D numbers run from 1 with no gap and none is lost (#315
     assert_true(count($numbers) >= 118, 'Only ' . count($numbers) . ' decision records are left');
     // Numbers taken by work on another branch that has not been combined yet. The record is written there.
     // This test fails once a record with such a number is here, so that the number is taken off the list.
-    $reserved = array(170); // D-170 (noted 2026-12-24, while building #455).
+    $reserved = array(); // None now.
     $arrived  = array_values(array_intersect($reserved, $numbers)); // Reserved numbers that now have a record.
     assert_same(array(), $arrived, 'A reserved decision number has its record now: take it off the list in this test'); // Keep the list honest.
 

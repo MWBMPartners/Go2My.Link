@@ -482,6 +482,9 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'cookie_consent.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'display.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'data_rights.php';
 
+// Erasing a short link at an app's request (#447). Before cron.php, which finishes it.
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'link_erasure.php'; // Loaded for every page.
+
 // Scheduled jobs (#163 GDPR deletion executor + #167 retention sweeps).
 // Guarded require_once so a partially-deployed tree (file missing) degrades
 // to a no-op rather than a fatal error — the probabilistic hook below is

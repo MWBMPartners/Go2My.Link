@@ -575,6 +575,18 @@ Every block and removal is written to `tblActivityLog` (`staff_link_disabled`,
 `staff_link_unblocked`), even when activity logging is switched off. Existing
 databases: `web/_sql/migrations/046_staff_link_switch.sql`, after `044`.
 
+## 🧽 Erasing a Short Link (#447)
+
+An app with the `urls:erase` permission can have a link it made through the API erased (owner
+decisions D-165 and D-170). The row stays in `tblShortURLs`, emptied, with `erasedAt` set, so that
+its code is never used again; `sp_lookupShortURL` answers `not_found` for it. The check
+`CK_url_erased_empty` stops it being switched on or filled in again. `tblLinkErasures` holds one
+row per erasure (who asked and when, nothing that was erased); the daily limit
+(`api.link_erasures_per_day`) is counted from it, and the timed job uses it to finish clearing the
+link's history. Code that reads links leaves erased ones out with `g2ml_linkNotErasedSQL()`, and
+`tests/unit/link_erased_readers_test.php` fails when a new file forgets. Existing databases:
+migration `064_link_erasure.sql`, then the procedure, then the code.
+
 ## 🗓️ Daily Click Counts (#256)
 
 Owner decision D-044 and #243 decisions 7 and 30. Schema

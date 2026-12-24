@@ -87,6 +87,8 @@ unset($g2mlGuardScriptPath);
 
 // The role that counts now, not just the stored one (#382)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php';
+// g2ml_linkErasureFinishPending(): erased links' histories (#447).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'link_erasure.php'; // Defines the follow-up.
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
@@ -850,7 +852,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport, $backupsReport]);
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport, $backupsReport, $erasureReport['linkHistory']]); // A failed one is counted.
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -947,7 +949,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport, $backupsReport]); // A failed delete or write is counted.
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport, $backupsReport, $erasureReport['linkHistory']]); // A failed delete or write is counted.
 }
 
 /**
@@ -1172,29 +1174,44 @@ function g2ml_retentionDeleteInBatches(string $sql, int $age, int $batchSize, fl
  *     (g2ml_orgChoiceApplyExpired(), data_rights.php);
  *   - a removed organisation's custom short web addresses, kept while one of
  *     its links still worked, are blocked once none does (D-039,
- *     g2ml_blockFreedDomains()).
+ *     g2ml_blockFreedDomains());
+ *   - the history of a short link erased at an app's request is cleared, when
+ *     that could not be finished at the time (#447,
+ *     g2ml_linkErasureFinishPending()).
  *
- * Both are safe to run at the same time from the endpoint and the page-load
+ * All are safe to run at the same time from the endpoint and the page-load
  * hook: each row is settled once inside its own transaction.
  *
  * @param  float $deadline  microtime(true) value to stop by.
- * @return array{orgChoices: array, domains: array, partial: bool}
+ * @return array{orgChoices: array, domains: array, linkHistory: array, partial: bool}
  */
 function g2ml_retentionErasureFollowUps(float $deadline): array
 {
-    if (!function_exists('g2ml_orgChoiceApplyExpired') || !function_exists('g2ml_blockFreedDomains'))
-    {
-        return ['orgChoices' => ['settled' => 0, 'partial' => false], 'domains' => ['blocked' => 0, 'partial' => false], 'partial' => false];
-    }
+    $orgChoices = ['settled' => 0, 'partial' => false]; // Unless the functions are there.
+    $domains    = ['blocked' => 0, 'partial' => false]; // The same.
 
     // Settle expired organisation questions, and block the web addresses an erased organisation freed.
-    $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline);
-    $domains    = g2ml_blockFreedDomains(50, $deadline);
+    if (function_exists('g2ml_orgChoiceApplyExpired') && function_exists('g2ml_blockFreedDomains')) // Account erasure's.
+    {
+        $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline); // Organisation questions.
+        $domains    = g2ml_blockFreedDomains(50, $deadline); // Freed addresses.
+    }
 
-    return [
+    $linkHistory = ['skipped' => 'not_loaded', 'partial' => false]; // Unless the functions are there.
+
+    // Erased links (#447) go last, and have at most half of the time that is
+    // left, so that a long history cannot take the whole run from the others.
+    if (function_exists('g2ml_linkErasureFinishPending')) // Carry on where it stopped.
+    {
+        $now         = microtime(true); // Time now.
+        $linkHistory = g2ml_linkErasureFinishPending($now + max(0.0, ($deadline - $now) / 2)); // Its share.
+    }
+
+    return [ // What each did.
         'orgChoices' => $orgChoices,
         'domains'    => $domains,
-        'partial'    => ($orgChoices['partial'] || $domains['partial']),
+        'linkHistory' => $linkHistory, // Erased links' histories (#447).
+        'partial'    => ($orgChoices['partial'] || $domains['partial'] || $linkHistory['partial']), // Any of them left work.
     ];
 }
 

@@ -319,6 +319,15 @@ test('staff links: seed 079 holds every new key with the same English as the cod
     unset($rows['staff_links.label_disabled_at']);
     $rows['staff_links.label_disabled_at_zone'] = 'Switched off by staff at';
 
+    // The wording for erased links is in seed 140 (#447), so that seed 079 is not changed.
+    $erasure = (string) file_get_contents($root . '_sql/seeds/140_link_erasure.sql');
+    preg_match_all("/\\('en-GB', '(staff_links\\.[a-z_]+)', '((?:[^']|'')*)'/", $erasure, $added, PREG_SET_ORDER);
+
+    foreach ($added as $match) // Each added row.
+    {
+        $rows[$match[1]] = str_replace("''", "'", $match[2]); // Doubled quotes turned back.
+    }
+
     // Read the keys and English text the page uses.
     $page = (string) file_get_contents($root . 'Go2My.Link/_admin/public_html/pages/staff/links/index.php');
     preg_match_all('/g2ml_staffText\(\s*\'(staff_links\.[a-z0-9_]+)\',\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $page, $used, PREG_SET_ORDER);

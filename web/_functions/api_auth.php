@@ -1182,6 +1182,7 @@ function g2ml_apiValidScopesList(): array
         'org:read',
         'account:read',
         'qr:link',
+        'urls:erase', // Erase a link for good (#447). urls:delete does not include it.
     ];
 }
 

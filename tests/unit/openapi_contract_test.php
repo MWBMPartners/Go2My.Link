@@ -380,6 +380,7 @@ test('#429: each request body lists exactly the fields the code reads', function
         'ShortUrlUpdateRequest'     => ['g2ml_apiHandleUrlsUpdate', 'body'], // A change.
         'ShortUrlBulkCreateRequest' => ['g2ml_apiHandleUrlsBulkCreate', 'body'], // The bulk body.
         'ShortUrlBulkCreateItem'    => ['g2ml_apiHandleUrlsBulkCreate', 'item'], // One bulk row.
+        'LinkEraseRequest'          => ['g2ml_apiHandleLinkErase', 'body'], // Erasing a link (#447).
     ];
 
     foreach ($bodies as $schema => [$handler, $variable]) // Each body.
