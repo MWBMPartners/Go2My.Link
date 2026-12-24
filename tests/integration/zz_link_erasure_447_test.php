@@ -278,7 +278,7 @@ function g2mlErase447_dirty(mysqli $db, string $org, string $code): int
  */
 function g2mlErase447_age(mysqli $db, string $org, string $code): int
 {
-    g2ml_apiurls_test_exec($db, "UPDATE `tblLinkErasures` SET `erasedAt` = DATE_SUB(`erasedAt`, INTERVAL 11 MINUTE) WHERE `orgHandle` = '" . $org . "' AND `shortCode` = '" . $code . "'"); // Older.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblLinkErasures` SET `erasedAt` = DATE_SUB(`erasedAt`, INTERVAL 11 MINUTE), `lastAttemptAt` = DATE_SUB(`lastAttemptAt`, INTERVAL 11 MINUTE) WHERE `orgHandle` = '" . $org . "' AND `shortCode` = '" . $code . "'"); // Older.
     g2ml_apiurls_test_exec($db, "UPDATE `tblActivityLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 11 MINUTE) WHERE `orgHandle` = '" . $org . "' AND `shortCode` = '" . $code . "'"); // And its history.
 
     return (int) g2mlErase447_audit($db, $org, $code)['erasureUID']; // Its number.
@@ -1281,9 +1281,15 @@ test('#447: a refused create that asked for the code with blank characters round
     $f    = g2mlErase447_fixture($db); // Keys.
     $code = g2mlErase447_link($f['key'], 'rv3' . $f['mark']); // A link.
     $key  = (int) $f['keyKeyUID']; // Its key.
-    $rows = [ // [row, should it be blanked].
+    $bulk = g2mlErase447_call($f['key'], 'POST', 'urls/bulk', ['items' => [['destination_url' => 'https://example.com/secret-bulk', 'title' => 'a'], ['destination_url' => 'https://example.com/secret-' . $code, 'custom_code' => ' ' . strtoupper($code) . ' ']]]); // A real bulk call, one item refused.
+
+    assert_same(201, $bulk['status'], json_encode($bulk['body'])); // Bulk answers 201 even so.
+    assert_true($bulk['body']['data']['results'][1]['success'] === false, 'the taken code was not refused'); // Refused.
+
+    $bulkRow = g2mlErase447_count($db, "SELECT MAX(`requestUID`) FROM `tblAPIRequestLog` WHERE `apiKeyUID` = " . $key . " AND `endpoint` = '/api/v1/urls/bulk'"); // Its log row.
+    $rows    = [ // [row, should it be blanked].
+        [$bulkRow, true], // The real bulk call.
         [g2mlErase447_log($db, $key, '/api/v1/urls', 409, (string) json_encode(['custom_code' => '  ' . $code . "\t\n"])), true], // Spaces and more.
-        [g2mlErase447_log($db, $key, '/api/v1/urls/bulk', 200, (string) json_encode(['items' => [['title' => 'a'], ['custom_code' => ' ' . strtoupper($code) . ' ']]])), true], // In a bulk call.
         [g2mlErase447_log($db, $key, '/api/v1/urls', 409, (string) json_encode(['custom_code' => $code . ' x'])), false], // A different code.
     ];
 
@@ -1293,6 +1299,103 @@ test('#447: a refused create that asked for the code with blank characters round
     foreach ($rows as $number => [$row, $blank]) // Each row.
     {
         assert_same((int) !$blank, g2mlErase447_count($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $row . ' AND `requestBody` IS NOT NULL'), 'row ' . $number); // As expected.
+    }
+});
+
+test('#447: a change to a link whose code looks secret is logged with the code hidden, and is still blanked', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $code = g2mlErase447_link($f['key'], bin2hex(random_bytes(16))); // 32 hexadecimal characters.
+
+    assert_same(200, g2mlErase447_call($f['key'], 'PUT', 'urls/' . $code, ['title' => 'Changed'])['status']); // A change.
+
+    $hidden = "SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `apiKeyUID` IN (" . (int) $f['keyKeyUID'] . ', ' . (int) $f['otherKeyUID'] . ") AND `endpoint` = '/api/v1/urls/[redacted]' AND `requestBody` IS NOT NULL"; // Rows with the code hidden.
+
+    assert_same(1, g2mlErase447_count($db, $hidden), 'the change was not logged with the code hidden'); // As the log does it.
+
+    $theirs = g2mlErase447_log($db, (int) $f['otherKeyUID'], '/api/v1/urls/[redacted]', 200, '{"title":"theirs"}'); // Another organisation's.
+
+    assert_same(200, g2mlErase447_erase($f['key'], $code)['status']); // Erase.
+    assert_same(1, g2mlErase447_count($db, $hidden)); // Only one left,
+    assert_same(1, g2mlErase447_count($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $theirs . ' AND `requestBody` IS NOT NULL'), 'another organisation\'s row was blanked'); // theirs.
+});
+
+test('#447: the last walk goes back to the time of the erasure, so a row saved late is not passed', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $code = g2mlErase447_link($f['key'], 'rv7' . $f['mark']); // A link.
+
+    assert_same(200, g2mlErase447_erase($f['key'], $code)['status']); // Erase, with a first pass.
+
+    $mark = (int) g2mlErase447_count($db, 'SELECT MAX(`requestUID`) FROM `tblAPIRequestLog`'); // Rows after this are this test's.
+
+    try // Remove the made-up rows whatever happens: they count towards the keys' daily limit.
+    {
+        $late = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls/' . $code, 200, '{"title":"late"}'); // Saved late.
+
+        for ($number = 0; $number < 150; $number = $number + 1) // More rows than the overlap.
+        {
+            $top = g2mlErase447_log($db, (int) $f['otherKeyUID'], '/api/v1/ping', 200, '{}'); // Busy log.
+        }
+
+        g2ml_apiurls_test_exec($db, 'UPDATE `tblLinkErasures` SET `requestLogCheckedUID` = ' . $top . " WHERE `orgHandle` = '" . $f['org'] . "' AND `shortCode` = '" . $code . "'"); // As if the walk had gone past it.
+
+        $erasureUID = g2mlErase447_age($db, $f['org'], $code); // Ten minutes pass.
+        $checked    = 'SELECT `requestLogCheckedUID` FROM `tblLinkErasures` WHERE `erasureUID` = ' . $erasureUID; // How far it got.
+
+        assert_false(g2ml_linkErasureFinishHistory($erasureUID, microtime(true) - 1), 'no time was given'); // The last walk starts, with no time.
+        assert_true(g2mlErase447_count($db, $checked) < $late, 'the walk did not go back'); // Gone back, and kept.
+
+        g2ml_apiurls_test_exec($db, 'UPDATE `tblLinkErasures` SET `requestLogCheckedUID` = ' . $top . ' WHERE `erasureUID` = ' . $erasureUID); // As if it had since got this far.
+
+        assert_false(g2ml_linkErasureFinishHistory($erasureUID, microtime(true) - 1)); // Another try with no time.
+        assert_same($top, g2mlErase447_count($db, $checked), 'the walk went back a second time'); // It carries on instead.
+
+        g2ml_apiurls_test_exec($db, 'UPDATE `tblLinkErasures` SET `lastAttemptAt` = NULL WHERE `erasureUID` = ' . $erasureUID); // As if the last walk had not started.
+
+        assert_true(g2ml_linkErasureFinishHistory($erasureUID, microtime(true) + 30), 'not finished'); // Finish.
+        assert_same(0, g2mlErase447_count($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $late . ' AND `requestBody` IS NOT NULL'), 'the late row still holds its body'); // Cleared.
+    }
+    finally // Always runs.
+    {
+        g2ml_apiurls_test_exec($db, "DELETE FROM `tblAPIRequestLog` WHERE `requestUID` > " . $mark . " AND `ipAddress` = '192.0.2.1'"); // Tidy up.
+    }
+});
+
+test('#447: walking the request log holds only a few logged bodies in memory at once', function () use ($db): void // The test runner's case.
+{
+    $f     = g2mlErase447_fixture($db); // Keys.
+    $code  = g2mlErase447_link($f['key'], 'rv8' . $f['mark']); // A link.
+    $mark = (int) g2mlErase447_count($db, 'SELECT MAX(`requestUID`) FROM `tblAPIRequestLog`'); // Rows after this are this test's.
+
+    try // Remove the large rows whatever happens: they count towards the key's daily limit.
+    {
+        $large = (string) json_encode(['custom_code' => 'other', 'title' => str_repeat('x', 55000)]); // Near the largest body kept.
+        $first = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls', 409, $large); // One row.
+
+        for ($number = 1; $number < 200; $number = $number + 1) // About 11 MB in all.
+        {
+            g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls', 409, $large); // And more.
+        }
+
+        $last   = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls', 409, (string) json_encode(['items' => [['custom_code' => $code]]])); // One to blank, last.
+        $answer = g2ml_linkErase($code, $f['org'], (int) $f['keyUID'], (int) $f['keyKeyUID'], null, null, 'w447m'); // Erase.
+        $record = g2mlErase447_row($db, 'SELECT * FROM `tblLinkErasures` WHERE `erasureUID` = ' . (int) $answer['erasureUID']); // Its record.
+
+        g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIRequestLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `requestUID` BETWEEN ' . $first . ' AND ' . $last); // Away from the create.
+        memory_reset_peak_usage(); // Measure from here.
+        $before = memory_get_usage(); // What is held now.
+
+        assert_true(g2ml_linkErasureClearRequestLog(getDB(), $record, microtime(true) + 30), 'not finished'); // Walk.
+
+        $used = memory_get_peak_usage() - $before; // The most added.
+
+        assert_true($used < 4 * 1024 * 1024, 'the walk held ' . $used . ' bytes'); // A few bodies, not all.
+        assert_same(0, g2mlErase447_count($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $last . ' AND `requestBody` IS NOT NULL')); // Still found.
+    }
+    finally // Always runs.
+    {
+        g2ml_apiurls_test_exec($db, "DELETE FROM `tblAPIRequestLog` WHERE `requestUID` > " . $mark . " AND `ipAddress` = '192.0.2.1'"); // Tidy up.
     }
 });
 

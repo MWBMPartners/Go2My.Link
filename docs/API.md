@@ -282,8 +282,9 @@ the erasure, so it must not be personal data. The reply is
 `{short_code, erased, erased_at, history_erased}`.
 
 **What goes:** the destination, title, notes, tracking tags, QR code details, who made it, tags
-(with the tag's name, when no other link uses it), schedules, device and country rules, age check and LinksPage entries. Then the destination and
-visitor details in the link's activity history, and the logged request bodies that held them.
+(with the tag's name, when no other link uses it), schedules, device and country rules, age check
+and LinksPage entries. Then the destination and visitor details in the link's activity history, and
+the logged request bodies that held them.
 `history_erased` is `false` until that has finished, which takes at least ten minutes; send the
 same request again to see. The timed job finishes it. A repeat request does not check the QR
 identifier: the erased link no longer holds one to check it against.
