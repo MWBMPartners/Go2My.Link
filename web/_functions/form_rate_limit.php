@@ -228,24 +228,28 @@ const G2ML_SIGNIN_MOST_DAILY_WRONG = 96; // Never more than this, however short 
  * setting so that they are never more than the old lock let through in a day:
  * one per lock-out period, and at most 96. A fifth of them is kept for
  * connections the account has signed in from, and the rest is for strangers.
+ * If the strangers' part would be smaller than the number of wrong passwords
+ * the lock itself allows in a row, no counts are used: they would refuse a new
+ * connection sooner, and for longer, than the old lock did.
  *
  * A PURE function.
  *
  * @param  int $lockoutSeconds  security.lockout_duration.
- * @return array{stranger: int, known: int}|null  Null when the setting allows
- *         fewer than 2 a day, which cannot be split: the counts are then not
- *         used, and only the account lock applies, as it did before #455.
+ * @param  int $maxAttempts     security.max_login_attempts (read as at least 1).
+ * @return array{stranger: int, known: int}|null  Null when the strangers' part
+ *         would be under $maxAttempts: the counts are then not used, and only
+ *         the account lock applies, as it did before #455.
  */
-function g2ml_signInDailyLimits(int $lockoutSeconds): ?array
+function g2ml_signInDailyLimits(int $lockoutSeconds, int $maxAttempts): ?array
 {
     $total = min(G2ML_SIGNIN_MOST_DAILY_WRONG, intdiv(86400, max(1, $lockoutSeconds))); // One per lock-out period in a day.
 
-    if ($total < 2) // A lock of more than half a day.
-    {
-        return null; // The old lock alone is stricter than any split.
-    }
-
     $known = max(1, intdiv($total, 5)); // The known connections' share.
+
+    if ($total - $known < max(1, $maxAttempts)) // Strangers would get fewer than the lock allows in a row.
+    {
+        return null; // The old lock alone, which allows no more in a day.
+    }
 
     return ['stranger' => $total - $known, 'known' => $known]; // Together they are the total.
 }

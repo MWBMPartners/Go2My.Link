@@ -448,6 +448,7 @@ test('#455: an address used before a password reset is no longer trusted', funct
             'si', // Text and a number.
             [hash('sha256', $token), $account['uid']] // Only the fingerprint is stored.
         );
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.99'; // Reset from somewhere else.
         assert_true(resetPassword($token, 'Right-Password-455!x')['success']); // Reset.
         g2mlLockTest_strangerLocks($account); // A stranger locks the account.
         $_SERVER['REMOTE_ADDR'] = '198.51.100.7'; // The old place.
@@ -619,5 +620,111 @@ test('#455: if the counts cannot be kept, the account lock works as it did befor
         {
             mysqli_query($db, 'RENAME TABLE `tblFormAttemptsAway455` TO `tblFormAttempts`'); // Put it back.
         }
+    });
+});
+
+test('#455: the connection that reset the password is trusted, whatever strangers do before the sign-in', function (): void
+{
+    g2mlLockTest_withAccount(function (array $account): void
+    {
+        $token = bin2hex(random_bytes(32)); // A reset link's secret.
+        dbUpdate( // Stored as the site does.
+            'UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE `userUID` = ?', // The link and its end time.
+            'si', // Text and a number.
+            [hash('sha256', $token), $account['uid']] // Only the fingerprint is stored.
+        );
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.40'; // A place never signed in from.
+        assert_true(resetPassword($token, 'Right-Password-455!x')['success']); // Reset.
+        g2mlLockTest_tried($account, '203.0.113.10', 90); // Strangers use up their whole day.
+        dbUpdate('UPDATE `tblUsers` SET `failedLoginAttempts` = 5, `lockedUntil` = ? WHERE `userUID` = ?', 'si', [date('Y-m-d H:i:s', time() + 900), $account['uid']]); // And a lock is running.
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.40'; // Where the reset was made.
+        assert_true(loginUser($account['email'], 'Right-Password-455!x')['success']); // Still gets in.
+    });
+});
+
+test('#455: the connection that changed the password is trusted, even if its sign-in began elsewhere', function (): void
+{
+    g2mlLockTest_withAccount(function (array $account): void
+    {
+        assert_true(g2mlLockTest_try($account, '198.51.100.31', true)['success']); // Signed in from here.
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // The address has changed since.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        dbDelete('DELETE FROM `tblUserSessions` WHERE `userUID` = ?', 'i', [$account['uid']]); // Signed out.
+        g2mlLockTest_strangerLocks($account); // A stranger locks the account.
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // Where the change was made.
+        assert_true(loginUser($account['email'], 'Right-Password-455!x')['success']); // Trusted.
+    });
+});
+
+test('#455: a password change made before the latest one gives no trust', function (): void
+{
+    g2mlLockTest_withAccount(function (array $account): void
+    {
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // An old change from here.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        dbUpdate('UPDATE `tblActivityLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `userUID` = ?', 'i', [$account['uid']]); // A day ago.
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.51'; // The latest change from here.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!x', 'Right-Password-455!y')['success']); // Changed again.
+        g2mlLockTest_strangerLocks($account); // A stranger locks the account.
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // The old change's place.
+        assert_true(loginUser($account['email'], 'Right-Password-455!y')['locked']); // Not trusted.
+    });
+});
+
+test('#455: wrong passwords sent at the same moment cannot pass the five-try lock', function (): void
+{
+    g2mlLockTest_withAccount(function (array $account): void
+    {
+        $startAt   = number_format(microtime(true) + 1.5, 4, '.', ''); // When they all begin.
+        $processes = []; // The workers.
+
+        for ($i = 0; $i < 20; $i++) // Twenty at once.
+        {
+            $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/signin_race_worker.php', $startAt, $account['email'], '203.0.113.10']; // One wrong password.
+            $pipes   = []; // Its output.
+            $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes); // Start it.
+            assert_true(is_resource($process), 'Could not start a worker'); // It started.
+            $processes[] = [$process, $pipes[1]]; // Keep it.
+        }
+
+        $answers = ['tried' => 0, 'locked' => 0]; // How they ended.
+
+        foreach ($processes as [$process, $pipe]) // Each worker.
+        {
+            $answer = trim((string) stream_get_contents($pipe)); // What it said.
+            fclose($pipe); // Done with its output.
+            proc_close($process); // And with it.
+            assert_true(isset($answers[$answer]), 'A worker failed: ' . $answer); // One of the two.
+            $answers[$answer]++; // Count it.
+        }
+
+        assert_same(['tried' => 5, 'locked' => 15], $answers); // Only five passwords were looked at.
+    });
+});
+
+test('#455: when the strangers\' share is under the lock\'s own tries, the old lock is used unchanged', function () use ($db): void
+{
+    g2mlLockTest_withSettings($db, 5, 21600, function (): void // Five, then six hours: 4 a day, so 3 for strangers.
+    {
+        g2mlLockTest_withAccount(function (array $account): void
+        {
+            for ($i = 0; $i < 4; $i++) // Four wrong: more than the strangers' share would have been.
+            {
+                assert_false(g2mlLockTest_try($account, '203.0.113.10')['locked']); // Each is tried.
+            }
+
+            assert_true(g2mlLockTest_try($account, '203.0.113.11', true)['success']); // A new connection still gets in.
+
+            for ($i = 0; $i < 5; $i++) // Five wrong lock it, as they always did.
+            {
+                g2mlLockTest_try($account, '203.0.113.10'); // Wrong.
+            }
+
+            assert_true(isAccountLocked(g2mlLockTest_row($account))['locked']); // Locked.
+            g2mlLockTest_expiredLock($account); // The lock runs out.
+            g2mlLockTest_try($account, '203.0.113.10'); // One wrong one.
+            assert_true(isAccountLocked(g2mlLockTest_row($account))['locked']); // Locked at once, so no more guesses a day than before.
+            assert_same(0, g2mlLockTest_places('login_account')); // No counts are used.
+        });
     });
 });

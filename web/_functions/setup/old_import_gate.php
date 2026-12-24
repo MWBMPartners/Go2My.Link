@@ -690,7 +690,8 @@ function g2ml_oldImportAllowed(mysqli $db, string $lockFile, array $request): ar
 function g2ml_oldImportReauthenticate(mysqli $db, string $lockFile, string $siteDatabase, int $userUID, string $password): array
 {
     // The web channel with no first-install proof: only the global-administrator route can say yes.
-    $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'web', 'user_uid' => $userUID, 'password' => $password]);
+    // Only the wizard calls this, so the sign-in page's lock is not looked at (#455, D-137).
+    $decision = g2ml_oldImportAllowed($db, $lockFile, ['site_database' => $siteDatabase, 'channel' => 'web', 'user_uid' => $userUID, 'password' => $password, 'ignore_sign_in_lock' => true]);
 
     // Allow it only when the global-administrator route said yes.
     if ($decision['allowed'] === true && $decision['mode'] === 'global_admin')

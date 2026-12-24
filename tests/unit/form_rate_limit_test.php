@@ -67,13 +67,34 @@ test('g2ml_signInCountHash: one value per account and password, never the number
 // The day's limits come from the two sign-in settings (#455).
 test('g2ml_signInDailyLimits: never more in a day than the old lock let through', function (): void
 {
-    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(900)); // The default: 96 together.
-    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(60)); // A short lock does not raise it.
-    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(0)); // Nor does none.
-    assert_same(['stranger' => 20, 'known' => 4], g2ml_signInDailyLimits(3600)); // An hour: 24.
-    assert_same(['stranger' => 1, 'known' => 1], g2ml_signInDailyLimits(43200)); // Half a day: 2.
-    assert_same(null, g2ml_signInDailyLimits(43201)); // Under 2 a day cannot be split, so no counts are used.
-    assert_same(null, g2ml_signInDailyLimits(172800)); // Two days.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(900, 1)); // The default: 96 together.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(60, 1)); // A short lock does not raise it.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(0, 1)); // Nor does none.
+    assert_same(['stranger' => 20, 'known' => 4], g2ml_signInDailyLimits(3600, 1)); // An hour: 24.
+    assert_same(['stranger' => 1, 'known' => 1], g2ml_signInDailyLimits(43200, 1)); // Half a day: 2.
+    assert_same(null, g2ml_signInDailyLimits(43201, 1)); // Under 2 a day cannot be split, so no counts are used.
+    assert_same(null, g2ml_signInDailyLimits(172800, 1)); // Two days.
+});
+
+// A share smaller than the lock's own tries would refuse new connections sooner than the old lock did (#455).
+test('g2ml_signInDailyLimits: no counts when the strangers would get fewer than the lock allows in a row', function (): void
+{
+    assert_same(['stranger' => 5, 'known' => 1], g2ml_signInDailyLimits(14400, 5)); // Four hours: just enough.
+    assert_same(null, g2ml_signInDailyLimits(17280, 5)); // 5 a day: 4 for strangers, too few.
+    assert_same(null, g2ml_signInDailyLimits(43200, 5)); // Twelve hours.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(900, 77)); // Exactly the share.
+    assert_same(null, g2ml_signInDailyLimits(900, 78)); // One more than the share.
+
+    foreach ([1, 900, 3600, 14400, 21600, 43200, 86400] as $seconds) // Each lock length.
+    {
+        $limits = g2ml_signInDailyLimits($seconds, 5); // At five tries.
+
+        if ($limits !== null) // Counts are used.
+        {
+            assert_true($limits['stranger'] >= 5); // Never sooner than the old lock.
+            assert_true($limits['stranger'] + $limits['known'] <= max(1, intdiv(86400, $seconds))); // Never more than before.
+        }
+    }
 });
 
 // Anything that is not an exact known key is refused, including near-misses.

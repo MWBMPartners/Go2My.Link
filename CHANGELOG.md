@@ -12,11 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a lock ran out, every single wrong password locked the account for another 15 minutes. The count now
   starts again, so it takes five.
 - A connection the account has signed in from, since its password was last changed, has its own limit, and is not
-  held by a lock that strangers caused. Once it has used that limit it is treated like any other connection.
+  held by a lock that strangers caused. So does the connection that changed or reset the password, even one the
+  account has not signed in from. Once it has used that limit it is treated like any other connection.
 - A new daily limit per account, never more than the old lock let through: one wrong password per lock-out period,
-  at most 96. By default 77 are for unknown connections and 19 for known ones.
+  at most 96. By default 77 are for unknown connections and 19 for known ones, shared by all of them. If the
+  unknown connections would get fewer than the lock allows in a row (a lock of more than 4 hours at 5 tries), the
+  old lock is used unchanged.
+- Password changes and resets made before this release were not recorded, so addresses used before one of those
+  stay trusted until the next change.
 - A lock and a used-up limit are refused in the same, translatable words.
-- Wrong passwords sent at the same moment are now all counted.
+- Wrong passwords sent at the same moment are now all counted, and get no more tries than the lock allows.
 - The setup wizard, including its old-data import, no longer refuses a global administrator because of the sign-in
   page's lock.
 

@@ -611,6 +611,10 @@ test('D-134 gate (database): wrong password, stale time, future time, other peop
 
     // The setup wizard does not look at the sign-in page's lock (#455); the command line above still does.
     assert_true(g2ml_oig_i_ask($locked, ['password' => $g2mlOig['secret'], 'ignore_sign_in_lock' => true])['allowed'], 'the lock is not looked at for the wizard');
+
+    // Typing the password again while locked: the wizard's own helper accepts the right one (#455).
+    $again = g2ml_oldImportReauthenticate(g2ml_oig_i_link(), $g2mlOig['folder'] . DIRECTORY_SEPARATOR . '.installed', $g2mlOig['database'], $locked, $g2mlOig['secret']);
+    assert_true($again['ok'], 'a retyped right password is accepted while the sign-in page lock runs');
 });
 
 test('D-134 gate (database): a missing table, a closed connection, a connection on the wrong database and an unreadable lock folder refuse', function () use (&$g2mlOig): void
