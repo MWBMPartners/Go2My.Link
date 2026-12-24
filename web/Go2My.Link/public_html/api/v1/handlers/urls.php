@@ -696,14 +696,14 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
             // Say which link already has this QR code, but only when it is in
             // the key's own organisation: the id is unique across everybody,
             // so another organisation's link must never be named (#358).
-            $details = [];
+            $details = []; // No extra fields unless the link may be named.
 
             [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow); // A shared-organisation key is only told of its own link (#453).
 
             $existing = dbSelectOne(
-                'SELECT `shortCode`, `sharedShortCode` FROM `tblShortURLs` WHERE `qrCodeExternalUUID` = ? AND `orgHandle` = ?' . $ownerSQL . ' LIMIT 1',
-                'ss' . $ownerTypes,
-                array_merge([$qrExternalUuid, $orgHandle], $ownerParams)
+                'SELECT `shortCode`, `sharedShortCode` FROM `tblShortURLs` WHERE `qrCodeExternalUUID` = ? AND `orgHandle` = ?' . $ownerSQL . ' LIMIT 1', // With the owner limit, when there is one.
+                'ss' . $ownerTypes, // Bind types, the owner's included.
+                array_merge([$qrExternalUuid, $orgHandle], $ownerParams) // Bind values, the owner's included.
             );
 
             if (is_array($existing)) // It is one of theirs.
@@ -834,7 +834,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     $whereParams     = [$orgHandle, $afterCursor];
 
     // A shared-organisation key lists only its owner's links (#453).
-    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID');
+    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID'); // The owner limit, when there is one (#453).
 
     if ($ownerSQL !== '') // There is a limit to add.
     {
@@ -960,16 +960,16 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
 
     // Load the link, but only if it belongs to this key's organisation.
     // A shared-organisation key can only read its owner's links (#453).
-    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID');
+    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID'); // The owner limit, when there is one (#453).
 
     $row = dbSelectOne(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
         . 'FROM tblShortURLs s '
-        . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' '
+        . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
         . 'LIMIT 1',
-        'ss' . $ownerTypes,
-        array_merge([$code, $orgHandle], $ownerParams)
+        'ss' . $ownerTypes, // Bind types, the owner's included.
+        array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
 
     // A failed read is not "no such link" (#434).
@@ -1019,12 +1019,12 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 
     // Check the link exists in this key's organisation before changing anything.
     // A shared-organisation key can only change its owner's links (#453).
-    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID');
+    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID'); // The owner limit, when there is one (#453).
 
     $existing = dbSelectOne(
-        'SELECT s.urlUID, s.clickCount FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' LIMIT 1',
-        'ss' . $ownerTypes,
-        array_merge([$code, $orgHandle], $ownerParams)
+        'SELECT s.urlUID, s.clickCount FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' LIMIT 1', // With the owner limit, when there is one.
+        'ss' . $ownerTypes, // Bind types, the owner's included.
+        array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
 
     // A failed read is not "no such link" (#434).
@@ -1126,7 +1126,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         $setParams[]  = $orgHandle;
 
         // The same owner limit as the read above (#453).
-        [$writeSQL, $writeTypes, $writeParams] = g2ml_apiUrlsOwnerLimit($keyRow);
+        [$writeSQL, $writeTypes, $writeParams] = g2ml_apiUrlsOwnerLimit($keyRow); // The owner limit, when there is one (#453).
 
         $updateSQL .= $writeSQL; // Nothing for a real organisation.
         $setTypes  .= $writeTypes; // Its bind type.
@@ -1161,10 +1161,10 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
         . 'FROM tblShortURLs s '
-        . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' '
+        . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
         . 'LIMIT 1',
-        'ss' . $ownerTypes,
-        array_merge([$code, $orgHandle], $ownerParams)
+        'ss' . $ownerTypes, // Bind types, the owner's included.
+        array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
 
     // The change is saved but cannot be read back: 503, and sending it again is harmless (#434).
@@ -1218,13 +1218,13 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
     // On a link staff have blocked, it also stays off when the block is
     // removed (#325, D-026).
     // A shared-organisation key can only remove its owner's links (#453).
-    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow);
+    [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow); // The owner limit, when there is one (#453).
 
     $affectedRows = dbUpdate(
         'UPDATE tblShortURLs SET isActive = 0, `staffPreviousIsActive` = IF(`staffDisabledAt` IS NULL, NULL, 0) '
-        . 'WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL,
-        'ss' . $ownerTypes,
-        array_merge([$code, $orgHandle], $ownerParams)
+        . 'WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL, // With the owner limit, when there is one.
+        'ss' . $ownerTypes, // Bind types, the owner's included.
+        array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
 
     // A failed UPDATE is a server fault.
@@ -1237,9 +1237,9 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
     if ($affectedRows === 0)
     {
         $existing = dbSelectOne(
-            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL . ' LIMIT 1',
-            'ss' . $ownerTypes,
-            array_merge([$code, $orgHandle], $ownerParams)
+            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL . ' LIMIT 1', // With the owner limit, when there is one.
+            'ss' . $ownerTypes, // Bind types, the owner's included.
+            array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
         );
 
         // A failed read is not "no such link" (#434).

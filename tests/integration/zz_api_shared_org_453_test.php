@@ -28,7 +28,7 @@
 declare(strict_types=1);
 
 // Do nothing when the test runner has not given a database connection.
-if (!isset($db) || !($db instanceof mysqli))
+if (!isset($db) || !($db instanceof mysqli)) // No database connection.
 {
     return; // Nothing to test against.
 }
