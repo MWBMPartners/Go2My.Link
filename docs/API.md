@@ -302,7 +302,9 @@ failure. The one exception (decision D-037): if the link allowance itself cannot
 link is allowed and the fault is recorded.
 
 **A code belonging to another organisation gives exactly the same `404` as a code that does not
-exist**, so the API never reveals whether somebody else's link exists.
+exist**, so the API never reveals whether somebody else's link exists. The same applies inside the
+shared `[default]` organisation (people with no organisation): a key there lists, reads, changes,
+removes and counts only the links its owner made (#453).
 
 **Reading a link back** (`GET /urls`, `GET /urls/{code}`, `PUT /urls/{code}`) gives `short_url` and
 `qr_code_external_uuid` (#358). `short_url` is null when the organisation's own short domain the link
@@ -366,7 +368,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 `browserName`, `osName`, `deviceType`, `requestReferer`, `scanSource` or `countryCode`.
 
 > 📝 For a key belonging to an individually-registered user (the `[default]` organisation),
-> both routes are narrowed to that person's own links.
+> both routes are narrowed to that person's own links, as the link routes are.
 >
 > 📝 **There is no analytics export route.** Downloading figures as a CSV file is a dashboard
 > feature only. An earlier version of this document listed

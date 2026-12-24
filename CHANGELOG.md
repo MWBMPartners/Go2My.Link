@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 Shared-organisation API keys see only their owner's links (#453)
+
+- A key of the shared `[default]` organisation could list, read, change and remove links other people there had
+  made. It is now limited to its owner's own links, as the statistics routes already were. Somebody else's link
+  answers `404`. The "QR code already linked" refusal no longer names another person's link.
+- The API Keys page never offered to make such a key.
+
 ### 🧪 Automated check that the API description matches the code (#429)
 
 - Tests now compare the routes, scopes and query parameters with the source, and check the replies of real calls
