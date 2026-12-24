@@ -1048,15 +1048,12 @@ components:
         day) or `YYYY-MM-DD HH:MM:SS` (a `T` separator is also accepted).
         Defaults to `to` minus 30 days. A date older than the plan's
         statistics window (30, 90 or 365 days on the seeded plans; no limit on
-        the largest, or for a global administrator's key), or one that is not a
-        real date while the plan has a window, is moved to the oldest moment
-        allowed, and `meta.range.clamped` says so. A range wholly before the
-        window returns empty figures, not an error.
+        the largest, or for a global administrator's key) is moved to the oldest
+        moment allowed, and `meta.range.clamped` says so. A range wholly before
+        the window returns empty figures, not an error.
 
-        Only the shape is checked (`422` when it is wrong). A date that does not
-        exist, such as `2026-02-31`, is **not** refused: unless the plan's
-        window replaces it, the reply is `200`, the date comes back as sent, and
-        the figures for it should not be relied on. Check dates before sending.
+        A value of the wrong shape, or a date or time that does not exist (such
+        as `2026-02-31` or `24:00:00`), is `422` with `field: "from"`.
       schema:
         type: string
     AnalyticsToParam:
@@ -1065,13 +1062,11 @@ components:
       required: false
       description: |
         Inclusive range end. `YYYY-MM-DD` (expanded to `23:59:59` that
-        day) or `YYYY-MM-DD HH:MM:SS`. Defaults to now (UTC). A `from` after
-        `to` is `422`.
+        day) or `YYYY-MM-DD HH:MM:SS` (a `T` separator is also accepted).
+        Defaults to now (UTC). A `from` after `to` is `422`.
 
-        Only the shape is checked. A date that does not exist is not refused as
-        such: `2026-02-31` is accepted and comes back as sent, while one the
-        service cannot read at all, such as `2026-13-45`, is answered `422` with
-        `field: "from"` ("from must not be after to.").
+        A value of the wrong shape, or a date or time that does not exist (such
+        as `2026-02-31`), is `422` with `field: "to"`.
       schema:
         type: string
     AnalyticsBucketParam:
@@ -1981,8 +1976,8 @@ components:
           type: string
           maxLength: 255
           description: |
-            At most 255 characters. Unlike `POST /urls`, a longer title is not
-            named as the fault: that row fails with `create_failed`.
+            At most 255 characters. A longer title fails that row only, with
+            `error_code` `validation_failed`.
           example: "Page one"
         tags:
           description: One tag (string) or several (array of strings).

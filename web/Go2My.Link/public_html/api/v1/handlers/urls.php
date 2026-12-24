@@ -794,7 +794,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     {
         if (preg_match('/^[0-9]+$/', $_GET['limit']) !== 1)
         {
-            throw new G2mlApiHandlerException(422, 'limit must be a positive integer.', 'limit');
+            throw new G2mlApiHandlerException(422, 'limit must be a whole number, 0 or more.', 'limit'); // 0 is accepted (#454).
         }
 
         // Turn the digits into a number.
@@ -821,7 +821,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     {
         if (preg_match('/^[0-9]+$/', $_GET['after']) !== 1)
         {
-            throw new G2mlApiHandlerException(422, 'after must be a positive integer cursor.', 'after');
+            throw new G2mlApiHandlerException(422, 'after must be a whole number, 0 or more.', 'after'); // 0 is accepted (#454).
         }
 
         // Turn the digits into a number.

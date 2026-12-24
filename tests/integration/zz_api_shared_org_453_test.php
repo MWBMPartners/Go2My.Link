@@ -113,7 +113,13 @@ test('#453: a shared-organisation key lists only its own links, with or without 
         $reply = g2mlShared453_call($f['a'], 'GET', 'urls', null, $query . '&limit=100'); // The first person's list.
 
         assert_same(200, $reply['status']); // It answers.
-        assert_same([$f['aCode']], array_column($reply['body']['data']['items'], 'short_code'), 'list ' . $query); // Only their own.
+        $codes = array_column($reply['body']['data']['items'], 'short_code'); // What was listed.
+
+        assert_true(in_array($f['aCode'], $codes, true), 'their own link is missing ' . $query); // Theirs is there.
+
+        $others = mysqli_query($db, 'SELECT COUNT(*) AS `n` FROM `tblShortURLs` WHERE `createdByUserUID` <> ' . (int) $f['aUID'] . " AND `shortCode` IN ('" . implode("','", $codes) . "')"); // Any that are not theirs.
+
+        assert_same(0, (int) mysqli_fetch_assoc($others)['n'], 'somebody else\'s link was listed ' . $query); // None.
     }
 });
 

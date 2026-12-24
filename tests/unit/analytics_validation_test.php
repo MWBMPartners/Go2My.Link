@@ -178,6 +178,50 @@ test('resolveRange: "from" after "to" throws a 422 naming the "from" field', fun
     $_GET = [];
 });
 
+// A date or time that does not exist must be refused, naming the field it was sent in (#454).
+test('validateDateParam: a date or time that does not exist throws a 422 naming its field', function (): void // The test runner's case.
+{
+    $impossible = ['2026-02-31', '2026-13-45', '2026-00-10', '2025-02-29', '0000-01-01', '2026-06-01 24:00:00', '2026-06-01T12:60:00', '2026-06-01 12:00:60', '2026-02-30 10:00:00']; // None of these can happen.
+
+    foreach (['from', 'to'] as $field) // Either end of the range.
+    {
+        foreach ($impossible as $value) // Each one.
+        {
+            try // It must be refused.
+            {
+                _g2ml_apiAnalyticsValidateDateParam($value, $field, false); // Check it.
+                assert_true(false, $value . ' was accepted'); // It was not refused.
+            }
+            catch (G2mlApiHandlerException $caught) // Refused.
+            {
+                assert_same(422, $caught->getHttpStatusCode(), $value); // As a bad value.
+                assert_same($field, $caught->getField(), $value); // Naming the right field.
+                assert_contains('does not exist', $caught->getMessage(), $value); // Saying why.
+            }
+        }
+    }
+
+    assert_same('2024-02-29 00:00:00', _g2ml_apiAnalyticsValidateDateParam('2024-02-29', 'from', false)); // A leap day is real.
+});
+
+// The blame must go to "to" when "to" is the impossible one (#454).
+test('resolveRange: an impossible "to" is blamed on "to", not on "from"', function (): void // The test runner's case.
+{
+    $_GET = ['to' => '2026-13-45']; // Only "to" is wrong.
+
+    try // It must be refused.
+    {
+        _g2ml_apiAnalyticsResolveRange(); // Work out the range.
+        assert_true(false, 'an impossible "to" was accepted'); // It was not refused.
+    }
+    catch (G2mlApiHandlerException $caught) // Refused.
+    {
+        assert_same('to', $caught->getField()); // The right field.
+    }
+
+    $_GET = []; // Start clean.
+});
+
 // ============================================================================
 // 🪣 _g2ml_apiAnalyticsValidateBucket()
 // ============================================================================

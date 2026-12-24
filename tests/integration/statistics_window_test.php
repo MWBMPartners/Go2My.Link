@@ -431,10 +431,16 @@ test('statistics window (#259): the API summary and link routes never return old
         'default'            => [],
         'from long ago'      => ['from' => '2000-01-01'],
         'around the old one' => ['from' => $old, 'to' => $old],
-        'impossible date'    => ['from' => '2020-02-30'],
-        'zero date'          => ['from' => '0000-00-00'],
-        'both invalid'       => ['from' => '2020-99-99', 'to' => '9999-99-99'],
     ];
+
+    // A date that does not exist is refused outright, so it returns no figures at all (#454).
+    foreach ([['from' => '2020-02-30'], ['from' => '0000-00-00'], ['from' => '2020-99-99', 'to' => '9999-99-99']] as $query) // Each one.
+    {
+        assert_throws(function () use ($keyRow, $query): void // It must refuse.
+        {
+            g2mlWindowTest_api('g2ml_apiHandleAnalyticsSummary', $keyRow, $query); // Ask.
+        }, G2mlApiHandlerException::class, 'impossible date ' . implode(' ', $query)); // With the API's refusal.
+    }
 
     // Ask for the summary and the link detail with each query.
     foreach ($queries as $label => $query)

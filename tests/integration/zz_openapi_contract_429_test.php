@@ -366,11 +366,11 @@ test('#429: a bulk create replies as described', function () use ($db): void // 
     assert_true($reply->data->results[0]->success === true, 'the documented row works'); // The first row was made.
     assert_true($reply->data->results[2]->success === false, 'the empty row fails'); // The third row was refused.
 
-    // A title one character too long for the database: the row fails, the call does not.
+    // A title one character over the limit: the row fails, the call does not.
     $long = g2mlOpenapi_call('POST urls/bulk', 201, $f['all'], ['body' => ['items' => [['destination_url' => 'https://example.com/', 'title' => str_repeat('t', 256)]]]]); // One row with an over-long title.
     $item = g2mlOas_spec()['components']['schemas']['ShortUrlBulkCreateItem']['properties']['title']; // What is described.
 
-    assert_same('create_failed', $long->data->results[0]->error_code, 'a 256-character bulk title'); // The name the row carries.
+    assert_same('validation_failed', $long->data->results[0]->error_code, 'a 256-character bulk title'); // The name the row carries (#454).
     assert_true(isset($item['maxLength']), 'the bulk item title limit is not described'); // A limit is described.
     assert_same(255, $item['maxLength'], 'the bulk item title limit'); // And it is the column's width.
 
@@ -392,7 +392,7 @@ test('#429: the two analytics routes reply as described', function () use ($db):
     foreach (['all', 'staff'] as $who) // With a statistics window and without one.
     {
         g2mlOpenapi_call('GET analytics', 200, $f[$who], ['query' => ['limit' => '0']]); // The default limit.
-        g2mlOpenapi_call('GET analytics', 200, $f[$who], ['query' => ['from' => '2026-02-31', 'to' => gmdate('Y-m-d\TH:i:s'), 'limit' => '1000']]); // An impossible date and a huge limit are accepted.
+        g2mlOpenapi_call('GET analytics', 200, $f[$who], ['query' => ['from' => '2026-02-28', 'to' => gmdate('Y-m-d\TH:i:s'), 'limit' => '1000']]); // A "T" and a huge limit are accepted.
 
         foreach (g2ml_analyticsValidDimensions() as $dimension) // Every breakdown.
         {
@@ -404,7 +404,7 @@ test('#429: the two analytics routes reply as described', function () use ($db):
             g2mlOpenapi_call('GET analytics/{code}', 200, $f[$who], ['code' => $code, 'query' => ['bucket' => $bucket]]); // This bucket size.
         }
 
-        g2mlOpenapi_call('GET analytics/{code}', 200, $f[$who], ['code' => $code, 'query' => ['from' => '2026-13-45', 'to' => '2030-01-01 00:00:00']]); // No real date: still 200.
+        g2mlOpenapi_call('GET analytics/{code}', 422, $f[$who], ['code' => $code, 'query' => ['from' => '2026-13-45', 'to' => '2030-01-01 00:00:00']]); // No real date (#454).
         g2mlOpenapi_call('GET analytics', 422, $f[$who], ['query' => ['from' => 'yesterday']]); // Not a date at all.
         g2mlOpenapi_call('GET analytics/{code}', 422, $f[$who], ['code' => $code, 'query' => ['bucket' => 'year']]); // Not a bucket size.
     }

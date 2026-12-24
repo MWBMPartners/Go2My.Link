@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🩹 Clearer refusals for bad input (#454)
+
+- A bulk row with a title over 255 characters now says the title is too long (`validation_failed`), not
+  "Please try again".
+- The statistics routes refuse a date or time that does not exist, such as 31 February, with `422` naming
+  `from` or `to`. Before, some answered with empty figures, and some blamed the wrong field.
+- The `after` and `limit` messages say "a whole number, 0 or more" instead of "positive".
+
 ### 🔒 Shared-organisation API keys see only their owner's links (#453)
 
 - A key of the shared `[default]` organisation could list, read, change and remove links other people there had
@@ -24,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only the descriptions changed (`openapi.yaml` and `docs/API.md`); the API itself replies as before.
 - Corrected: `tier_id` is text; stored dates are `YYYY-MM-DD HH:MM:SS`; `requestId` is 16 hex characters and
   errors carry none; errors include `error_code`; `POST` and `PUT` can answer `400`; plain HTTP gets a `301`;
-  `limit` accepts 0 and large numbers; a date that does not exist is not refused.
+  `limit` accepts 0 and large numbers.
 - The "Try it out" console no longer fills in example filters, so it asks for JSON unless you choose XML.
 
 ### 🔍 CodeQL code security scan (#444, D-167)

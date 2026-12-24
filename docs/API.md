@@ -283,8 +283,8 @@ describes the key being used.
 
 **Bulk creation** takes `{"items": [ … ]}` with at most 100 entries. Each entry is checked on
 its own, and the reply's `results` array says what happened to each one, so a single bad entry
-does not lose the rest. The link allowance is applied per row. A title over 255 characters is
-not named as the fault there: that row fails with `create_failed`.
+does not lose the rest. The link allowance is applied per row. A title over 255 characters
+fails that row with `validation_failed`.
 
 **The link allowance** counts switched-on links: your organisation's together, or, for a key
 belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
@@ -324,11 +324,9 @@ in your own organisation, the reply also gives `error.existing_short_code` and
 The summary takes `from`, `to` and `limit` (default 10, also for `0`; anything over 100 is cut
 to 100).
 
-Dates are `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS` (a `T` also works). Only that shape is checked.
-A date that does not exist, such as `2026-02-31`, is **not** refused with `422`: unless the plan's
-window replaces it, you get `200`, the date comes back as you sent it, and the figures should not
-be relied on. (A `to` the service cannot read at all, such as `2026-13-45`, does give `422`, but
-the message names `from`.)
+Dates are `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS` (a `T` also works). A value of another shape,
+or a date or time that does not exist (such as `2026-02-31`), is `422`, and `error.field` says
+whether it was `from` or `to` (#454).
 
 ### 🗓️ How far back the figures go
 
@@ -338,7 +336,7 @@ key has no limit. The window starts at midnight UTC that many days ago.
 Everything is still stored. If the plan cannot be read, the API replies `503`
 (`service_unavailable`); the dashboard shows 30 days.
 
-- Both routes above shorten an older (or, with a window, not real) `from` to the
+- Both routes above shorten an older `from` to the
   oldest moment allowed. This is never an error. A range wholly before the
   window gives empty figures.
 - Both reply with `meta.range`: `from`, `to`, `clamped` and `earliestAllowed`

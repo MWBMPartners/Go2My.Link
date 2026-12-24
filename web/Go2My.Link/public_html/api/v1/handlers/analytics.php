@@ -151,6 +151,23 @@ function _g2ml_apiAnalyticsValidateDateParam(?string $raw, string $fieldName, bo
         return null;
     }
 
+    // A date or time of the right shape that cannot happen, such as 31 February, is refused (#454).
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2}))?$/', $trimmedValue, $parts) === 1) // The right shape.
+    {
+        $isRealDate = checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]); // Month, day, year.
+        $isRealTime = true; // No time given.
+
+        if (isset($parts[4])) // A time was given.
+        {
+            $isRealTime = ((int) $parts[4] <= 23 && (int) $parts[5] <= 59 && (int) $parts[6] <= 59); // Within a day.
+        }
+
+        if (!$isRealDate || !$isRealTime) // It cannot happen.
+        {
+            throw new G2mlApiHandlerException(422, $fieldName . ' is a date or time that does not exist.', $fieldName); // Name the field.
+        }
+    }
+
     // A date only: widen it to the end or the start of that day.
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmedValue) === 1)
     {
@@ -334,7 +351,7 @@ function _g2ml_apiAnalyticsValidateLimit(?string $raw, int $default, int $max): 
     // Only digits are accepted; anything else (a sign, a decimal, text) is refused with 422.
     if (preg_match('/^[0-9]+$/', $raw) !== 1)
     {
-        throw new G2mlApiHandlerException(422, 'limit must be a positive integer.', 'limit');
+        throw new G2mlApiHandlerException(422, 'limit must be a whole number, 0 or more.', 'limit'); // 0 is accepted (#454).
     }
 
     // Turn the digits into a number.

@@ -177,6 +177,17 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         // Remove leading and trailing blank characters from the title.
         $itemTitleTrimmed = trim($item['title']);
 
+        // The same limit as a single create; say so, rather than let the save fail (#454).
+        if (mb_strlen($itemTitleTrimmed, 'UTF-8') > 255) // Longer than the database column.
+        {
+            return [ // This row only.
+                'input_index' => $inputIndex, // Which row.
+                'success'     => false, // Not made.
+                'error'       => 'title must be 255 characters or fewer.', // What is wrong.
+                'error_code'  => 'validation_failed', // Stable name (#360).
+            ];
+        }
+
         // Keep the title only when something is left after trimming.
         if ($itemTitleTrimmed !== '')
         {
