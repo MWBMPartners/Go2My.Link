@@ -520,3 +520,33 @@ test('#429: plain HTTP is redirected by the web server, and both documents say 3
     assert_contains('`301`', (string) g2mlOas_spec()['info']['description'], 'openapi.yaml does not say 301'); // The description says so.
     assert_contains('`301`', (string) file_get_contents(dirname(__DIR__, 2) . '/docs/API.md'), 'docs/API.md does not say 301'); // So does the overview.
 });
+
+test('the YAML reader refuses a text block it would misread, and a key with a stray quote mark', function (): void // The test runner's case.
+{
+    $bad = [ // Each of these a real YAML reader refuses or reads differently.
+        'a line less indented than the block' => "a: |\n    first\n  second\n",
+        'a tab in the indent of a later line' => "a: |\n    first\n  \tsecond\n",
+        'a tab where the block would end'     => "b:\n  a: |\n    first\n  \tc: 1\n",
+        'a stray quote at the end of a key'   => "a': 1\n",
+        'a stray quote inside a list entry'   => "a:\n  - b': 1\n",
+    ];
+
+    foreach ($bad as $what => $yaml) // Each one.
+    {
+        $refused = false; // Not yet.
+
+        try // Reading it should fail.
+        {
+            g2mlOas_parse($yaml); // Read it.
+        }
+        catch (RuntimeException $error) // As wanted.
+        {
+            $refused = true; // It was refused.
+        }
+
+        assert_true($refused, $what . ' was accepted'); // It must be.
+    }
+
+    // Blank lines, deeper lines and tabs after the block's indent are all part of the text.
+    assert_same(['a' => "first\n\n  \tdeeper\n", "b'c" => 1], g2mlOas_parse("a: |\n  first\n\n    \tdeeper\n\"b'c\": 1\n")); // Read as written.
+});

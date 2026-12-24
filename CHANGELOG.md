@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Please try again".
 - The statistics routes refuse a date or time that does not exist, such as 31 February, with `422` naming
   `from` or `to`. Before, some answered with empty figures, and some blamed the wrong field.
+- **This changes what some calls get back.** On a plan with a statistics window, such a call used to succeed:
+  the impossible date was shortened or replaced (for example `from=2026-02-31`, `from=0000-00-00`,
+  `to=2026-11-31` or a time of `24:00:00`). It is now refused with `422`.
 - The `after` and `limit` messages say "a whole number, 0 or more" instead of "positive".
 
 ### 🔒 Shared-organisation API keys see only their owner's links (#453)

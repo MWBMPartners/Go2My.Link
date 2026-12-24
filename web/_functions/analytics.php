@@ -255,6 +255,12 @@ function _g2ml_analyticsClampLimit(int $limit, int $default, int $max): int
     return $limit;
 }
 
+/**
+ * Passed as $createdByUserUID to count nobody's links: no user has a negative
+ * number (#453). Null and 0 still mean "no limit", as the dashboard uses them.
+ */
+const G2ML_ANALYTICS_OWNER_NOBODY = -1;
+
 // ============================================================================
 // 🧱 Internal — shared WHERE-clause builder for the "click" queries
 // ============================================================================
@@ -296,13 +302,14 @@ function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string
 
     // #165: per-user scoping for the shared "[default]" bucket org. Every
     // unassigned user shares orgHandle '[default]', so an org-wide aggregate
-    // would leak OTHER users' clicks. When a positive createdByUserUID is
-    // supplied, additionally restrict to the activity rows whose short code the
-    // user OWNS, resolved via a subquery on tblShortURLs (shortCode is unique
-    // per org — UQ_shortcode_org — so a '[default]' user sees only their own
-    // links). Uses IDX_url_creator (createdByUserUID). Callers pass null for a
-    // real org, which keeps the existing org-wide behaviour unchanged.
-    if ($createdByUserUID !== null && $createdByUserUID > 0)
+    // would leak OTHER users' clicks. When a createdByUserUID other than null or
+    // 0 is supplied, additionally restrict to the activity rows whose short code
+    // the user OWNS, resolved via a subquery on tblShortURLs (shortCode is
+    // unique per org — UQ_shortcode_org — so a '[default]' user sees only their
+    // own links). G2ML_ANALYTICS_OWNER_NOBODY therefore matches no link at all.
+    // Uses IDX_url_creator (createdByUserUID). Callers pass null for a real org,
+    // which keeps the existing org-wide behaviour unchanged.
+    if ($createdByUserUID !== null && $createdByUserUID !== 0)
     {
         $conditions[] = '`shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?)';
         $types        = $types . 'si';
@@ -350,7 +357,7 @@ function _g2ml_analyticsDailyWhere(string $orgHandle, ?string $shortCode, string
     }
 
     // #165: the same per-user scope as the log queries (see above).
-    if ($createdByUserUID !== null && $createdByUserUID > 0)
+    if ($createdByUserUID !== null && $createdByUserUID !== 0)
     {
         $conditions[] = '`shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?)';
         $types        = $types . 'si';
@@ -681,8 +688,8 @@ function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int
     $types        = 'sss';
     $params       = [$orgHandle, $from, $to];
 
-    // A positive user number limits the ranking to links that user owns.
-    if ($createdByUserUID !== null && $createdByUserUID > 0)
+    // A user number limits the ranking to links that user owns; null or 0 means no limit.
+    if ($createdByUserUID !== null && $createdByUserUID !== 0)
     {
         $userScopeSql = 'AND `shortCode` IN (SELECT `shortCode` FROM `tblShortURLs` WHERE `orgHandle` = ? AND `createdByUserUID` = ?) ';
         $types        = $types . 'si';

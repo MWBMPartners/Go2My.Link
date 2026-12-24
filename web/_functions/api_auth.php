@@ -1110,6 +1110,15 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
         );
     }
 
+    // The database treats any capitals (and trailing spaces) as the same
+    // organisation. Hand on the shared one under its usual spelling, so that
+    // every later check of the handle gives it the shared-organisation rules
+    // (#453): link limits, the plan's statistics window and the short address.
+    if (strcasecmp(rtrim((string) $row['orgHandle'], ' '), '[default]') === 0) // The shared organisation.
+    {
+        $row['orgHandle'] = '[default]'; // Its usual spelling.
+    }
+
     return $row;
 }
 

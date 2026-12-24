@@ -108,6 +108,9 @@ test('#453: a shared-organisation key lists only its own links, with or without 
 {
     $f = g2mlShared453_fixture($db); // Two people.
 
+    // A link nobody owns, in the shared organisation: it is not this key's either.
+    g2ml_apiurls_test_exec($db, "INSERT IGNORE INTO `tblShortURLs` (`orgHandle`, `shortCode`, `destinationURL`) VALUES ('[default]', 's453n" . $f['mark'] . "', 'https://example.com/nobody')"); // No owner.
+
     foreach (['', '&tag=s453-' . $f['mark']] as $query) // Both ways of listing.
     {
         $reply = g2mlShared453_call($f['a'], 'GET', 'urls', null, $query . '&limit=100'); // The first person's list.
@@ -117,7 +120,9 @@ test('#453: a shared-organisation key lists only its own links, with or without 
 
         assert_true(in_array($f['aCode'], $codes, true), 'their own link is missing ' . $query); // Theirs is there.
 
-        $others = mysqli_query($db, 'SELECT COUNT(*) AS `n` FROM `tblShortURLs` WHERE `createdByUserUID` <> ' . (int) $f['aUID'] . " AND `shortCode` IN ('" . implode("','", $codes) . "')"); // Any that are not theirs.
+        assert_true(!in_array('s453n' . $f['mark'], $codes, true), 'an ownerless link was listed ' . $query); // Not theirs.
+
+        $others = mysqli_query($db, 'SELECT COUNT(*) AS `n` FROM `tblShortURLs` WHERE (`createdByUserUID` IS NULL OR `createdByUserUID` <> ' . (int) $f['aUID'] . ") AND `orgHandle` = '[default]' AND `shortCode` IN ('" . implode("','", $codes) . "')"); // Any that are not theirs, ownerless ones included.
 
         assert_same(0, (int) mysqli_fetch_assoc($others)['n'], 'somebody else\'s link was listed ' . $query); // None.
     }
@@ -169,4 +174,52 @@ test('#453: a QR code already used on somebody else\'s link does not name that l
     {
         g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '" . $was . "' WHERE `settingID` = 'cuercode.integration_enabled' AND `settingScope` = 'System'"); // As it was.
     }
+});
+
+test('#453: a key stored with other capitals is still limited to its owner\'s links', function () use ($db): void // The test runner's case.
+{
+    $f = g2mlShared453_fixture($db); // Two people.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblAPIKeys` SET `orgHandle` = '[DEFAULT]' WHERE `userUID` = " . (int) $f['aUID']); // The database treats this as the same organisation.
+
+    try // Put it back whatever happens.
+    {
+        foreach (['urls/' . $f['bCode'], 'analytics/' . $f['bCode']] as $route) // The other person's link.
+        {
+            assert_same(404, g2mlShared453_call($f['a'], 'GET', $route)['status'], $route); // As if it did not exist.
+        }
+
+        $reply = g2mlShared453_call($f['a'], 'GET', 'urls', null, '&limit=100'); // Their list.
+
+        assert_same(200, $reply['status']); // It answers.
+        assert_true(!in_array($f['bCode'], array_column($reply['body']['data']['items'], 'short_code'), true), 'the other person\'s link was listed'); // Not there.
+    }
+    finally // Always runs.
+    {
+        g2ml_apiurls_test_exec($db, "UPDATE `tblAPIKeys` SET `orgHandle` = '[default]' WHERE `userUID` = " . (int) $f['aUID']); // As it was.
+    }
+});
+
+test('#453: statistics for a shared-organisation key with no owner count nothing', function () use ($db): void // The test runner's case.
+{
+    $f = g2mlShared453_fixture($db); // Two people, so there are links to count.
+
+    g2ml_apiurls_test_exec($db, "REPLACE INTO `tblDailyClickCounts` (`orgHandle`, `shortCode`, `statDate`, `unloggedClicks`) VALUES ('[default]', '" . $f['bCode'] . "', UTC_DATE(), 3)"); // Clicks somebody could see.
+
+    require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/api/v1/handlers/analytics.php'; // The handler itself: no real key can lack an owner.
+
+    $saved = $_GET; // To put back.
+    $_GET  = []; // The default range.
+
+    try // Put the query back whatever happens.
+    {
+        $result = g2ml_apiHandleAnalyticsSummary(['orgHandle' => '[default]', 'userUID' => 0], []); // No owner.
+    }
+    finally // Always runs.
+    {
+        $_GET = $saved; // As it was.
+    }
+
+    assert_same(0, $result['totals']['total_clicks']); // Nobody's figures.
+    assert_same([], $result['top_links']); // And no links.
 });

@@ -176,6 +176,11 @@ function g2mlOas_block(array &$lines, int &$at, int $minimum): mixed
             throw new RuntimeException('openapi.yaml: not understood at line ' . ($at + 1) . ': ' . $line); // Say where.
         }
 
+        if (!str_starts_with($parts[1], '"') && !str_starts_with($parts[1], "'") && str_contains($parts[1], "'")) // A quote mark inside an unquoted key.
+        {
+            throw new RuntimeException('openapi.yaml: a stray quote mark in the key, line ' . ($at + 1) . ': ' . $line); // Refuse it.
+        }
+
         $key  = trim($parts[1], '"\''); // The key without quotes.
         $rest = ''; // No value on this line.
 
@@ -220,11 +225,31 @@ function g2mlOas_value(string $text, array &$lines, int &$at, int $indent): mixe
         $body  = []; // Its lines.
         $inner = null; // Its indent, taken from the first line.
 
-        while ($at < count($lines) && (trim($lines[$at]) === '' || g2mlOas_indent($lines[$at]) > $indent)) // Deeper or blank.
+        while ($at < count($lines)) // Deeper or blank lines.
         {
-            if ($inner === null && trim($lines[$at]) !== '') // The first real line.
+            if (trim($lines[$at]) !== '') // A blank line is always part of the text.
             {
-                $inner = g2mlOas_indent($lines[$at]); // Sets the indent.
+                $spaces = g2mlOas_indent($lines[$at]); // How far in it is.
+
+                if (substr($lines[$at], $spaces, 1) === "\t" && ($inner === null || $spaces < $inner)) // A tab used to indent.
+                {
+                    throw new RuntimeException('openapi.yaml: a tab in the indent, line ' . ($at + 1)); // Refuse it.
+                }
+
+                if ($spaces <= $indent) // The block has ended.
+                {
+                    break; // Done.
+                }
+
+                if ($inner === null) // The first real line.
+                {
+                    $inner = $spaces; // Sets the indent.
+                }
+
+                if ($spaces < $inner) // Less indented than the block, but deeper than its key.
+                {
+                    throw new RuntimeException('openapi.yaml: a text block line is indented too little, line ' . ($at + 1)); // Refuse it.
+                }
             }
 
             $body[] = substr($lines[$at], (int) $inner); // Without the indent.

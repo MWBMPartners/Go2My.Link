@@ -122,6 +122,33 @@ function _g2ml_apiAnalyticsRequireRouteCode(array $context): string
 }
 
 /**
+ * Whose links a key's statistics are limited to (#165, #453).
+ *
+ * A key of the shared "[default]" organisation counts only its owner's links,
+ * because everybody without an organisation sits in it. A key of any other
+ * organisation counts all of that organisation's links. A shared-organisation
+ * key that names no owner counts nothing.
+ *
+ * @param  array $keyRow  The verified API key row.
+ * @return int|null       null for no limit; the owner's user number; or
+ *                        G2ML_ANALYTICS_OWNER_NOBODY when there is no owner.
+ */
+function g2ml_apiAnalyticsUserScope(array $keyRow): ?int
+{
+    if (!g2ml_orgHandlesMatch((string) $keyRow['orgHandle'], '[default]')) // A real organisation's key (capitals ignored, as the database does).
+    {
+        return null; // No limit.
+    }
+
+    if (isset($keyRow['userUID']) && (int) $keyRow['userUID'] > 0) // The key row names its owning user.
+    {
+        return (int) $keyRow['userUID']; // Only that user's links.
+    }
+
+    return G2ML_ANALYTICS_OWNER_NOBODY; // No owner: nobody's links.
+}
+
+/**
  * Validate a single 'from'/'to' query parameter into a normalised
  * 'Y-m-d H:i:s' string, or null when the raw value is absent/empty.
  *
@@ -339,7 +366,7 @@ function _g2ml_apiAnalyticsValidateDimension(?string $raw): ?string
  * @param  int         $max
  * @return int
  *
- * @throws G2mlApiHandlerException  422 when present but not a positive integer.
+ * @throws G2mlApiHandlerException  422 when present but not a whole number, 0 or more.
  */
 function _g2ml_apiAnalyticsValidateLimit(?string $raw, int $default, int $max): int
 {
@@ -415,21 +442,7 @@ function g2ml_apiHandleAnalyticsGet(array $keyRow, array $context): array
     // #165: a key in the shared "[default]" bucket org must be scoped to its
     // OWN user's links (every unassigned user shares '[default]'); a real-org
     // key keeps org-wide access ($apiUserScope stays null).
-    $apiUserScope = null;
-
-    if ($orgHandle === '[default]')
-    {
-        if (isset($keyRow['userUID'])) // The key row names its owning user.
-        {
-            $keyRowUserUID = $keyRow['userUID']; // Use that user.
-        }
-        else // The key row does not name one.
-        {
-            $keyRowUserUID = 0; // Fall back to 0.
-        }
-
-        $apiUserScope = (int) $keyRowUserUID; // Limit this key to its own user's links.
-    }
+    $apiUserScope = g2ml_apiAnalyticsUserScope($keyRow); // Whose links to count, when the key is limited.
 
     // ------------------------------------------------------------------------
     // Existence + org-scoping check BEFORE running any aggregate — a code
@@ -635,21 +648,7 @@ function g2ml_apiHandleAnalyticsSummary(array $keyRow, array $context): array
 
     // #165: a "[default]"-bucket key sees only its own user's links (see
     // g2ml_apiHandleAnalyticsGet()); a real-org key stays org-wide.
-    $apiUserScope = null;
-
-    if ($orgHandle === '[default]')
-    {
-        if (isset($keyRow['userUID'])) // The key row names its owning user.
-        {
-            $keyRowUserUID = $keyRow['userUID']; // Use that user.
-        }
-        else // The key row does not name one.
-        {
-            $keyRowUserUID = 0; // Fall back to 0.
-        }
-
-        $apiUserScope = (int) $keyRowUserUID; // Limit this key to its own user's links.
-    }
+    $apiUserScope = g2ml_apiAnalyticsUserScope($keyRow); // Whose links to count, when the key is limited.
 
     // Remember how many reads had failed (#434).
     $failedReads      = dbFailedReadCount();
