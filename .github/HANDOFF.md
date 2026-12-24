@@ -7,7 +7,7 @@ Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-
 ## Goal
 
 First version ready to install and launch, then connect our own apps (#443, D-163): server-to-server
-first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-171) and #243.
+first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-172) and #243.
 Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Where the work is
@@ -25,9 +25,9 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 1. Done, reviewed clean and pushed: #436, #429, #453, #454, #455 (sign-in lock, D-171) and #447 (erasing a
    link through the API, D-170, migration 064, seed 140). Upload order for #447: migration 064, then
    `sp_lookupShortURL`, then seed 140, then the code.
-2. Planned: #456 (restore an administrator); #457 (second global administrator).
-3. Then #437 to #442, #448, #446 (changed-code coverage 79.7% to 80%), #449 (now migration 065), #451, #458,
-   and three very small #447 follow-ups.
+2. Done and reviewed: #456 (restore a global administrator or give an organisation a new one, D-172, seed 141).
+3. Next: #457 (second global administrator), then #437 to #442, #448, #446 (changed-code coverage 79.7% to
+   80%), #449 (now migration 065), #451, #458, #459.
 
 ## Waiting on the owner
 
@@ -37,7 +37,7 @@ Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.
 
-**Next free numbers:** decision D-172, migration 065, seed 141.
+**Next free numbers:** decision D-173, migration 065, seed 142.
 
 ## Not tested anywhere
 
