@@ -274,13 +274,15 @@ describes the key being used.
 `DELETE /urls/{code}` only switches a link off and keeps it. `POST /erasures/{code}` erases it, for
 when a person asks an app to (owner decisions D-165 and D-170, #447). **It cannot be undone.**
 
-Send `{"confirm": "erase"}`. A link with a QR code also needs its `qr_external_uuid`. You may send
+Send `{"confirm": "erase"}`. A link with a QR code also needs its `qr_external_uuid` (or, when it
+has only the number, its `qr_external_id`). Any QR identifier you send must be the link's own: one
+sent for a link that has none, or has another, is refused and nothing is erased. You may send
 a `reference` of your own (letters, digits and `. _ : -`, at most 64); we keep it in the record of
 the erasure, so it must not be personal data. The reply is
 `{short_code, erased, erased_at, history_erased}`.
 
-**What goes:** the destination, title, notes, tracking tags, QR code details, who made it, tags,
-schedules, device and country rules, age check and LinksPage entries. Then the destination and
+**What goes:** the destination, title, notes, tracking tags, QR code details, who made it, tags
+(with the tag's name, when no other link uses it), schedules, device and country rules, age check and LinksPage entries. Then the destination and
 visitor details in the link's activity history, and the logged request bodies that held them.
 `history_erased` is `false` until that has finished, which takes at least ten minutes; send the
 same request again to see. The timed job finishes it.
@@ -291,14 +293,19 @@ a record of who asked for the erasure and when.
 
 **What it does not reach:** backups; server log files; error-log entries (kept 90 days);
 data-export files already made; LinksPage items typed in by hand; your own app's data; and copies
-anyone else made. **Do not put names or addresses in custom codes**, because the code stays.
+anyone else made. Also: clicks that came through **another code that forwards to this one** (only
+links brought from the old service do this) keep the destination in that code's history; a tag you
+took off the link before erasing it keeps its name; and the logged body of a **refused create call**
+that did not ask for this code by name, made more than two minutes from the link's creation or with
+another key, stays until the request log's 30-day clean-up.
+**Do not put names or addresses in custom codes**, because the code stays.
 
 | Refusal | `error_code` |
 | --- | --- |
 | `404` | `link_not_found` (no such link, or not yours) |
 | `409` | `link_blocked_by_staff` (not while staff have it blocked), `qr_uuid_mismatch` |
 | `403` | `link_not_erasable` (not made through the API), `not_on_test_site`, `erasing_disabled` |
-| `429` | `erase_limit_daily`: each organisation may erase 500 links in any 24 hours (the setting `api.link_erasures_per_day`; 0 switches erasing off). `Retry-After` says when |
+| `429` | `erase_limit_daily`: each organisation may erase 500 links in any 24 hours, and in the shared `[default]` organisation each key owner has their own 500 (the setting `api.link_erasures_per_day`; 0 switches erasing off, though asking again about a finished erasure still answers). `Retry-After` says when |
 | `503` | `service_unavailable`: nothing was changed; try again |
 
 **Listing** accepts `limit`, `after` (a cursor for paging), `active` (`0` or `1`), and `tag`.

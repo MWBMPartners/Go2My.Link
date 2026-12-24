@@ -1187,27 +1187,31 @@ function g2ml_retentionDeleteInBatches(string $sql, int $age, int $batchSize, fl
  */
 function g2ml_retentionErasureFollowUps(float $deadline): array
 {
-    $linkHistory = ['skipped' => 'not_loaded', 'partial' => false]; // Unless the functions are there.
-
-    if (function_exists('g2ml_linkErasureFinishPending')) // Erased links (#447).
-    {
-        $linkHistory = g2ml_linkErasureFinishPending($deadline); // Carry on where it stopped.
-    }
-
-    if (!function_exists('g2ml_orgChoiceApplyExpired') || !function_exists('g2ml_blockFreedDomains'))
-    {
-        return ['orgChoices' => ['settled' => 0, 'partial' => false], 'domains' => ['blocked' => 0, 'partial' => false], 'linkHistory' => $linkHistory, 'partial' => $linkHistory['partial']]; // Only the link histories ran.
-    }
+    $orgChoices = ['settled' => 0, 'partial' => false]; // Unless the functions are there.
+    $domains    = ['blocked' => 0, 'partial' => false]; // The same.
 
     // Settle expired organisation questions, and block the web addresses an erased organisation freed.
-    $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline);
-    $domains    = g2ml_blockFreedDomains(50, $deadline);
+    if (function_exists('g2ml_orgChoiceApplyExpired') && function_exists('g2ml_blockFreedDomains')) // Account erasure's.
+    {
+        $orgChoices = g2ml_orgChoiceApplyExpired(50, $deadline); // Organisation questions.
+        $domains    = g2ml_blockFreedDomains(50, $deadline); // Freed addresses.
+    }
 
-    return [
+    $linkHistory = ['skipped' => 'not_loaded', 'partial' => false]; // Unless the functions are there.
+
+    // Erased links (#447) go last, and have at most half of the time that is
+    // left, so that a long history cannot take the whole run from the others.
+    if (function_exists('g2ml_linkErasureFinishPending')) // Carry on where it stopped.
+    {
+        $now         = microtime(true); // Time now.
+        $linkHistory = g2ml_linkErasureFinishPending($now + max(0.0, ($deadline - $now) / 2)); // Its share.
+    }
+
+    return [ // What each did.
         'orgChoices' => $orgChoices,
         'domains'    => $domains,
         'linkHistory' => $linkHistory, // Erased links' histories (#447).
-        'partial'    => ($orgChoices['partial'] || $domains['partial'] || $linkHistory['partial']), // Any of them ran out of time.
+        'partial'    => ($orgChoices['partial'] || $domains['partial'] || $linkHistory['partial']), // Any of them left work.
     ];
 }
 

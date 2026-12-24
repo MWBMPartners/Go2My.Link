@@ -433,6 +433,12 @@ function g2ml_staffSetLinkState(int $urlUID, string $change, int $staffUserUID, 
     if ($affected === 0)
     {
         $result['errorCode'] = 'no_change';
+        $after               = g2ml_staffGetLink($urlUID); // Why? It may have changed since it was read.
+
+        if ($after !== null && !empty($after['erasedAt'])) // An app's erasure got there first (#447).
+        {
+            $result['errorCode'] = 'erased'; // Say so.
+        }
 
         // Hand back the 'no_change' answer.
         return $result;

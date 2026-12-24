@@ -870,7 +870,7 @@
                 "migrations/046_staff_link_switch.sql",
                 "migrations/064_link_erasure.sql"
             ],
-            "note": "The redirect lookup every short link uses. It reads tblShortURLs.sharedShortCode (044) and the staff-block columns (046), and tblShortURLs.erasedAt (064, #447), so it must come after those migrations. While it is being rebuilt there is a moment with no procedure, and a short link then answers 503 (plan, risk 5). Not sharedSafe: a test copy would replace the procedure live short links use."
+            "note": "The redirect lookup every short link uses. It reads tblShortURLs.sharedShortCode (044) and the staff-block columns (046), and tblShortURLs.erasedAt (064, #447), so it must come after those migrations; without the 064 column the file stops before it drops anything. While it is being rebuilt there is a moment with no procedure, and a short link then answers 503 (plan, risk 5). Not sharedSafe: a test copy would replace the procedure live short links use."
         },
         {
             "file": "seeds/001_subscription_tiers.sql",
@@ -5200,9 +5200,14 @@
                 {
                     "check": "table",
                     "table": "tblLinkErasures"
+                },
+                {
+                    "check": "constraint",
+                    "table": "tblShortURLs",
+                    "name": "CK_url_erased_empty"
                 }
             ],
-            "probeBecause": "The column and table checks name things this file adds; when every one is there, the file has run.",
+            "probeBecause": "The column, table and rule checks name things this file adds; when every one is there, the file has run.",
             "touches": [
                 "tblLinkErasures",
                 "tblShortURLs"

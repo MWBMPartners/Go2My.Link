@@ -50,7 +50,8 @@ const G2ML_API_ERASE_HISTORY_SECONDS = 2;
  * Handle POST /api/v1/erasures/{code}.
  *
  * Body: {"confirm": "erase", "qr_external_uuid": "…" (required when the link
- * has a QR code), "reference": "…" (optional)}.
+ * has one), "qr_external_id": 123 (required when the link has only that),
+ * "reference": "…" (optional)}.
  *
  * @param  array<string, mixed> $keyRow   The verified API key row.
  * @param  array<string, mixed> $context  requestId, routeParams.code and the decoded body.
@@ -103,6 +104,25 @@ function g2ml_apiHandleLinkErase(array $keyRow, array $context): array
         $qrUuid = $body['qr_external_uuid']; // Kept for the check.
     }
 
+    $qrId = null; // CueRCode's number for the QR code, when sent.
+
+    if (isset($body['qr_external_id'])) // Sent.
+    {
+        $sent = $body['qr_external_id']; // As sent.
+
+        if (is_string($sent) && preg_match('/^[1-9][0-9]{0,17}\z/', $sent) === 1) // Digits in a string, as when creating.
+        {
+            $sent = (int) $sent; // As a number.
+        }
+
+        if (!is_int($sent) || $sent < 1) // Not a positive whole number.
+        {
+            throw new G2mlApiHandlerException(422, 'qr_external_id must be a positive integer.', 'qr_external_id'); // Refused.
+        }
+
+        $qrId = $sent; // Kept for the check.
+    }
+
     $reference = null; // The app's own reference, when sent.
 
     if (isset($body['reference'])) // Sent.
@@ -114,12 +134,6 @@ function g2ml_apiHandleLinkErase(array $keyRow, array $context): array
         }
 
         $reference = $body['reference']; // Kept for the record.
-    }
-
-    // 0 switches erasing off for everybody.
-    if (g2ml_linkErasureDailyCap() === 0) // Nobody may.
-    {
-        throw new G2mlApiHandlerException(403, 'Erasing links is switched off at present.', null, 'erasing_disabled'); // Refused.
     }
 
     $keyOwner  = 0; // The key's owner.
@@ -142,7 +156,12 @@ function g2ml_apiHandleLinkErase(array $keyRow, array $context): array
         $requestId = (string) $context['requestId']; // For the record.
     }
 
-    $result = g2ml_linkErase($code, (string) $keyRow['orgHandle'], $keyOwner, $apiKeyUID, $qrUuid, $reference, $requestId); // Erase, or learn why not.
+    $result = g2ml_linkErase($code, (string) $keyRow['orgHandle'], $keyOwner, $apiKeyUID, $qrUuid, $reference, $requestId, $qrId); // Erase, or learn why not.
+
+    if ($result['outcome'] === 'disabled') // The cap is 0; a finished erasure was answered before this.
+    {
+        throw new G2mlApiHandlerException(403, 'Erasing links is switched off at present.', null, 'erasing_disabled'); // Refused.
+    }
 
     if ($result['outcome'] === 'not_found') // Unknown, or somebody else's.
     {
@@ -161,7 +180,7 @@ function g2ml_apiHandleLinkErase(array $keyRow, array $context): array
 
     if ($result['outcome'] === 'qr_mismatch') // Wrong or missing QR code id.
     {
-        throw new G2mlApiHandlerException(409, 'qr_external_uuid does not match the QR code on this link.', 'qr_external_uuid', 'qr_uuid_mismatch'); // Refused.
+        throw new G2mlApiHandlerException(409, $result['field'] . ' does not match the QR code on this link.', $result['field'], 'qr_uuid_mismatch'); // Refused.
     }
 
     if ($result['outcome'] === 'limit') // The daily limit.

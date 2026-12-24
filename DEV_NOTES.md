@@ -143,7 +143,9 @@ ALTER DATABASE `mwtools_Go2MyLink`
 Either way, then **re-import both stored procedure files** (a procedure keeps
 the collation that was current when it was created, not the database's
 current one): `web/_sql/procedures/sp_generateShortCode.sql` and
-`web/_sql/procedures/sp_lookupShortURL.sql`.
+`web/_sql/procedures/sp_lookupShortURL.sql`. The second one needs migration
+`064` first (and `044` and `046`): without its column the import stops and the
+old procedure stays.
 
 **What now enforces this:** `.github/workflows/ci.yml`'s integration job
 fails the build if the imported database's collation is wrong; the setup

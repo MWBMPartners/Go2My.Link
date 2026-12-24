@@ -869,6 +869,380 @@ test('#447: the request bodies that named the destination are blanked, the erase
     assert_true(g2mlErase447_count($db, $withBody . '`apiKeyUID` = ' . (int) $f['otherKeyUID'] . " AND CAST(`requestBody` AS CHAR) LIKE '%" . $keep . "%'") === 1, 'another organisation\'s log was changed'); // Theirs is kept.
 });
 
+test('#447: a QR identifier that the link does not have is refused, and a link with only a QR number needs it', function () use ($db): void // The test runner's case.
+{
+    $f     = g2mlErase447_fixture($db); // Keys.
+    $plain = g2mlErase447_link($f['key'], 'n1' . $f['mark']); // A link with no QR code.
+    $uuid  = '44700000-0000-4000-8000-' . str_pad(substr((string) hexdec($f['mark']), 0, 12), 12, '0', STR_PAD_LEFT); // An id not used elsewhere.
+
+    foreach ([['qr_external_uuid' => $uuid], ['qr_external_id' => 5]] as $extra) // The caller thinks it has a QR code.
+    {
+        $reply = g2mlErase447_erase($f['key'], $plain, $extra); // Try.
+
+        assert_same(409, $reply['status'], (string) json_encode($extra)); // Refused.
+        assert_same('qr_uuid_mismatch', $reply['body']['error']['error_code']); // Why.
+    }
+
+    assert_true(g2mlErase447_stored($db, $f['org'], $plain)['destinationURL'] !== null); // Untouched.
+
+    $numbered = g2mlErase447_link($f['key'], 'n2' . $f['mark']); // A link that has only CueRCode's number.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `createdVia` = 'cuercode', `qrCodeExternalID` = 991 WHERE `shortCode` = '" . $numbered . "'"); // No UUID.
+
+    foreach ([[], ['qr_external_id' => 992], ['qr_external_uuid' => $uuid], ['qr_external_id' => 991, 'qr_external_uuid' => $uuid]] as $extra) // Not named, or wrongly.
+    {
+        $reply = g2mlErase447_erase($f['key'], $numbered, $extra); // Try.
+
+        assert_same(409, $reply['status'], (string) json_encode($extra)); // Refused.
+        assert_same('qr_uuid_mismatch', $reply['body']['error']['error_code']); // Why.
+    }
+
+    foreach (['abc', 0, -1, 1.5, [991]] as $bad) // Not a QR number at all.
+    {
+        assert_same(422, g2mlErase447_erase($f['key'], $numbered, ['qr_external_id' => $bad])['status'], (string) json_encode($bad)); // Refused as a bad field.
+    }
+
+    assert_true(g2mlErase447_stored($db, $f['org'], $numbered)['destinationURL'] !== null); // Untouched.
+    assert_same(200, g2mlErase447_erase($f['key'], $numbered, ['qr_external_id' => '991'])['status']); // Named: it goes.
+
+    $both = g2mlErase447_link($f['key'], 'n3' . $f['mark']); // A link with both.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `createdVia` = 'cuercode', `qrCodeExternalID` = 993, `qrCodeExternalUUID` = '" . $uuid . "' WHERE `shortCode` = '" . $both . "'"); // As CueRCode would.
+
+    assert_same(409, g2mlErase447_erase($f['key'], $both, ['qr_external_uuid' => $uuid, 'qr_external_id' => 994])['status'], 'a wrong number'); // Refused.
+    assert_same(200, g2mlErase447_erase($f['key'], $both, ['qr_external_uuid' => $uuid, 'qr_external_id' => 993])['status']); // Both right.
+});
+
+/**
+ * How many rows the database has read on this connection so far.
+ *
+ * @param  mysqli $db
+ * @return int
+ */
+function g2mlErase447_rowsRead(mysqli $db): int
+{
+    $result = mysqli_query($db, "SHOW SESSION STATUS LIKE 'Handler\\_read%'"); // The read counters.
+    $total  = 0; // Their sum.
+
+    while ($row = mysqli_fetch_assoc($result)) // Each counter.
+    {
+        $total = $total + (int) $row['Value']; // Added up.
+    }
+
+    return $total; // Rows read.
+}
+
+/**
+ * Erase a link directly, without the first history pass the API makes.
+ *
+ * @param  mysqli               $db
+ * @param  array<string, mixed> $f     The fixture.
+ * @param  string               $code
+ * @return array<string, mixed>        The erasure's row.
+ */
+function g2mlErase447_eraseOnly(mysqli $db, array $f, string $code): array
+{
+    $done = g2ml_linkErase($code, $f['org'], (int) $f['keyUID'], (int) $f['keyKeyUID'], null, null, 'direct'); // The erasure alone.
+
+    assert_same('erased', $done['outcome'], (string) json_encode($done)); // It worked.
+
+    return g2mlErase447_audit($db, $f['org'], $code); // Its record.
+}
+
+test('#447: clearing a long history does not read the cleared rows again for every batch', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $code = g2mlErase447_link($f['key'], 'p1' . $f['mark']); // A link.
+
+    g2mlErase447_click($db, $f['org'], $code, 600); // A long history.
+
+    $record = g2mlErase447_eraseOnly($db, $f, $code); // Erased, history not yet cleared.
+    $app    = getDB(); // The connection the clearing uses.
+    $before = g2mlErase447_rowsRead($app); // Rows read so far.
+
+    assert_true(g2ml_linkErasureClearActivity($app, $record, microtime(true) + 30, 10), 'not finished'); // Sixty small batches.
+
+    $read = g2mlErase447_rowsRead($app) - $before; // What it cost.
+
+    assert_true($read < 3000, 'read ' . $read . ' rows to clear 600'); // In step with the rows, not with their square.
+    assert_same(0, g2mlErase447_dirty($db, $f['org'], $code)); // All cleared.
+});
+
+test('#447: a long history takes only its share of the timed job, and the run says when erasures are left', function () use ($db): void // The test runner's case.
+{
+    $f      = g2mlErase447_fixture($db); // Keys.
+    $first  = g2mlErase447_link($f['key'], 'p2' . $f['mark']); // A link.
+    $second = g2mlErase447_link($f['key'], 'p3' . $f['mark']); // Another.
+
+    g2mlErase447_click($db, $f['org'], $first, 3000); // Six seconds of clearing at the speed forced below.
+    g2mlErase447_eraseOnly($db, $f, $first); // Erased.
+    g2mlErase447_eraseOnly($db, $f, $second); // Erased too.
+
+    $report = g2ml_linkErasureFinishPending(microtime(true) + 30, 1); // One erasure a run.
+
+    assert_true($report['partial'] === true, 'more were waiting: ' . json_encode($report)); // Says so.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblActivityLog` SET `userUID` = " . (int) $f['keyUID'] . " WHERE `shortCode` = '" . $first . "' AND `logAction` = 'redirect'"); // To be cleared again.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblLinkErasures` SET `lastAttemptAt` = NULL WHERE `shortCode` = '" . $first . "'"); // First in the queue.
+    g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_test_447` BEFORE UPDATE ON `tblActivityLog` FOR EACH ROW SET @g2ml_test_447 = SLEEP(0.002)"); // Make clearing slow.
+
+    try // Remove the trigger whatever happens.
+    {
+        $start = microtime(true); // Now.
+
+        g2ml_retentionErasureFollowUps($start + 6); // The timed job's follow-ups.
+
+        $took = microtime(true) - $start; // How long they took.
+
+        assert_true($took < 4.6, 'the link history took ' . round($took, 1) . ' of 6 seconds'); // About half, at most.
+    }
+    finally // Always runs.
+    {
+        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_test_447`'); // Gone.
+    }
+});
+
+test('#447: tag names only this link used are erased with it, and shared ones stay', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $only = 'jane-doe-' . $f['mark']; // A tag naming a person.
+    $both = 'campaign-' . $f['mark']; // A tag two links share.
+    $code = g2mlErase447_link($f['key'], 't1' . $f['mark'], ['tags' => $only . ',' . $both]); // The link to erase.
+    $kept = g2mlErase447_link($f['key'], 't2' . $f['mark'], ['tags' => $both]); // Another link.
+
+    $named = "SELECT COUNT(*) FROM `tblTags` WHERE `orgHandle` = '" . $f['org'] . "' AND `tagSlug` = '"; // Find a tag.
+
+    assert_same(1, g2mlErase447_count($db, $named . $only . "'")); // There before.
+    assert_same(200, g2mlErase447_erase($f['key'], $code)['status']); // Erase.
+    assert_same(0, g2mlErase447_count($db, $named . $only . "'"), 'the name is still in tblTags'); // Gone.
+    assert_same(1, g2mlErase447_count($db, $named . $both . "'")); // Still used.
+    assert_same(1, g2mlErase447_count($db, "SELECT COUNT(*) FROM `tblShortURLTags` AS `st` INNER JOIN `tblShortURLs` AS `s` ON `s`.`urlUID` = `st`.`urlUID` WHERE `s`.`shortCode` = '" . $kept . "'")); // The other link keeps its tag.
+});
+
+test('#447: logged bodies are blanked for addresses with extra slashes and for refused creates of the same code', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $code = g2mlErase447_link($f['key'], 's1' . $f['mark']); // A link.
+
+    assert_same(409, g2mlErase447_call($f['key'], 'POST', 'urls', ['destination_url' => 'https://example.com/secret-again', 'custom_code' => $code])['status']); // A refused create.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblAPIRequestLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `apiKeyUID` = " . (int) $f['keyKeyUID'] . " AND `responseCode` = 409"); // Long after the create.
+
+    $rows = [ // [address, body, should it be blanked].
+        ['/api/v1//urls//' . $code . '//', '{"title":"x"}', true], // Extra slashes.
+        ['/api/v1//erasures/' . $code, '{"confirm":"erase"}', true], // Again.
+        ['/api/v1//urls//bulk/', '{"items":[{"destination_url":"https://example.com/z"},{"custom_code":"' . $code . '"}]}', true], // A bulk create naming it.
+        ['/api/v1/urls/' . $code . 'x', '{"title":"y"}', false], // Another link.
+        ['/api/v1/urls', '{"custom_code":"' . $code . 'x"}', false], // Another code.
+    ];
+
+    foreach ($rows as $number => [$address, $body, $blank]) // Each made-up row.
+    {
+        g2ml_apiurls_test_exec($db, "INSERT INTO `tblAPIRequestLog` (`apiKeyUID`, `endpoint`, `httpMethod`, `responseCode`, `ipAddress`, `userAgent`, `requestBody`, `createdAt`) VALUES (" . (int) $f['keyKeyUID'] . ", '" . $address . "', 'POST', 422, '192.0.2.1', 's447-" . $number . "', '" . $body . "', DATE_SUB(NOW(), INTERVAL 1 DAY))"); // Logged a day ago.
+    }
+
+    assert_same(200, g2mlErase447_erase($f['key'], $code)['status']); // Erase, with a first history pass.
+
+    foreach ($rows as $number => [$address, $body, $blank]) // Each row.
+    {
+        $held = g2mlErase447_count($db, "SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `userAgent` = 's447-" . $number . "' AND `apiKeyUID` = " . (int) $f['keyKeyUID'] . " AND `requestBody` IS NOT NULL"); // Still there?
+
+        assert_same((int) !$blank, $held, $address . ' ' . $body); // As expected.
+    }
+
+    assert_same(0, g2mlErase447_count($db, "SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `apiKeyUID` = " . (int) $f['keyKeyUID'] . " AND `responseCode` = 409 AND `requestBody` IS NOT NULL AND CAST(`requestBody` AS CHAR) LIKE '%" . $code . "%'"), 'the refused create is still there'); // Blank.
+});
+
+test('#447: in the shared organisation the daily cap is counted for each key owner', function () use ($db): void // The test runner's case.
+{
+    $f      = g2mlErase447_fixture($db); // Keys.
+    $first  = g2mlErase447_link($f['shared'], 'd1' . $f['mark']); // One person's.
+    $second = g2mlErase447_link($f['shared'], 'd2' . $f['mark']); // And again.
+    $theirs = g2mlErase447_link($f['sharedB'], 'd3' . $f['mark']); // Another person's.
+
+    g2ml_apiurls_test_exec($db, "UPDATE `tblLinkErasures` SET `erasedAt` = DATE_SUB(`erasedAt`, INTERVAL 2 DAY) WHERE `orgHandle` = '[default]'"); // Older erasures out of the way.
+
+    try // Put the cap back whatever happens.
+    {
+        g2mlErase447_cap($db, 1); // One each.
+
+        assert_same(200, g2mlErase447_erase($f['shared'], $first)['status']); // Their one.
+        assert_same(429, g2mlErase447_erase($f['shared'], $second)['status']); // No more.
+        assert_same(200, g2mlErase447_erase($f['sharedB'], $theirs)['status'], 'another person was stopped by the first one'); // Their own count.
+    }
+    finally // Always runs.
+    {
+        g2mlErase447_cap($db, 500); // As shipped.
+    }
+});
+
+test('#447: with erasing switched off, asking about a finished erasure still answers the same', function () use ($db): void // The test runner's case.
+{
+    $f     = g2mlErase447_fixture($db); // Keys.
+    $code  = g2mlErase447_link($f['key'], 'z1' . $f['mark']); // A link.
+    $still = g2mlErase447_link($f['key'], 'z2' . $f['mark']); // One not erased.
+    $first = g2mlErase447_erase($f['key'], $code); // Erased while on.
+
+    assert_same(200, $first['status']); // Done.
+
+    try // Put the cap back whatever happens.
+    {
+        g2mlErase447_cap($db, 0); // Off.
+
+        $again = g2mlErase447_erase($f['key'], $code); // Ask again.
+
+        assert_same(200, $again['status'], (string) json_encode($again['body'])); // Still the same answer.
+        assert_same($first['body']['data']['erased_at'], $again['body']['data']['erased_at']); // The same erasure.
+        assert_same(403, g2mlErase447_erase($f['key'], $still)['status']); // Nothing new is erased.
+        assert_same(403, g2mlErase447_erase($f['key'], 'nosuch' . $f['mark'])['status']); // Nor looked for.
+    }
+    finally // Always runs.
+    {
+        g2mlErase447_cap($db, 500); // As shipped.
+    }
+});
+
+test('#447: a staff block that loses the race with an erasure says the link was erased', function () use ($db): void // The test runner's case.
+{
+    $f    = g2mlErase447_fixture($db); // Keys.
+    $code = g2mlErase447_link($f['key'], 'y1' . $f['mark']); // A link.
+    $uid  = (int) g2mlErase447_stored($db, $f['org'], $code)['urlUID']; // Its row number.
+
+    g2ml_apiurls_test_exec($db, 'START TRANSACTION'); // An erasure in progress.
+    g2ml_apiurls_test_exec($db, 'UPDATE `tblShortURLs` SET `destinationURL` = NULL, `title` = NULL, `isActive` = 0, `erasedAt` = UTC_TIMESTAMP() WHERE `urlUID` = ' . $uid); // Not yet committed.
+
+    $staff   = var_export(dirname(__DIR__, 2) . '/web/Go2My.Link/_functions/staff_links.php', true); // The staff screen's functions.
+    $started = g2mlErase447_start('require_once ' . $staff . '; $r = g2ml_staffSetLinkState(' . $uid . ", 'off', " . (int) $f['keyUID'] . "); echo 'code=' . \$r['errorCode'];"); // Staff press "Switch off" meanwhile.
+
+    usleep(1500000); // Time for it to read the link and wait for the row.
+    g2ml_apiurls_test_exec($db, 'COMMIT'); // The erasure finishes.
+
+    assert_contains('code=erased', g2mlErase447_finish($started)); // It says what happened.
+});
+
+test('#447: an erasure can be looked up by organisation and code through an index', function () use ($db): void // The test runner's case.
+{
+    $sql = "SELECT COUNT(*) FROM `information_schema`.`STATISTICS` AS `a` INNER JOIN `information_schema`.`STATISTICS` AS `b` ON `b`.`TABLE_SCHEMA` = `a`.`TABLE_SCHEMA` AND `b`.`TABLE_NAME` = `a`.`TABLE_NAME` AND `b`.`INDEX_NAME` = `a`.`INDEX_NAME` WHERE `a`.`TABLE_SCHEMA` = DATABASE() AND `a`.`TABLE_NAME` = 'tblLinkErasures' AND `a`.`SEQ_IN_INDEX` = 1 AND `a`.`COLUMN_NAME` = 'orgHandle' AND `b`.`SEQ_IN_INDEX` = 2 AND `b`.`COLUMN_NAME` = 'shortCode'"; // Such an index.
+
+    assert_true(g2mlErase447_count($db, $sql) >= 1, 'no index on (orgHandle, shortCode)'); // There is one.
+});
+
+test('#447: the upgrade check for migration 064 notices a missing rule', function () use ($db): void // The test runner's case.
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/steps_manifest.php'; // The list of steps.
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/ledger.php'; // What the checks run through.
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/sql_runner.php'; // And the SQL reader.
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/plan_engine.php'; // The checks themselves.
+
+    $manifest = json_decode((string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/steps.json'), true); // Read it.
+    $probe    = []; // Migration 064's checks.
+
+    foreach ($manifest['steps'] as $step) // Find the step.
+    {
+        if ($step['file'] === 'migrations/064_link_erasure.sql') // This one.
+        {
+            $probe = $step['probe']; // Its checks.
+        }
+    }
+
+    $holds = function () use ($db, $probe): bool // Does every check hold?
+    {
+        foreach ($probe as $check) // Each one.
+        {
+            if (g2ml_planProbeCheck($db, $check) !== true) // Not this one.
+            {
+                return false; // So the step has not fully run.
+            }
+        }
+
+        return true; // All of them.
+    };
+
+    assert_true($holds(), 'the checks do not hold on a full database'); // As built.
+
+    g2ml_apiurls_test_exec($db, 'ALTER TABLE `tblShortURLs` DROP CONSTRAINT `CK_url_erased_empty`'); // Take the rule away.
+
+    try // Put it back whatever happens.
+    {
+        assert_false($holds(), 'a missing CK_url_erased_empty was not noticed'); // Noticed.
+    }
+    finally // Always runs.
+    {
+        g2mlErase447_migrate($db); // Run the migration again.
+    }
+
+    assert_true($holds()); // Back.
+});
+
+/**
+ * Run migration 064 on the test database.
+ *
+ * @param  mysqli $db
+ * @return void
+ */
+function g2mlErase447_migrate(mysqli $db): void
+{
+    foreach (g2ml_test_splitSql((string) file_get_contents(dirname(__DIR__, 2) . '/web/_sql/migrations/064_link_erasure.sql')) as $statement) // Each statement.
+    {
+        if (preg_match('/^USE\b/i', $statement) !== 1) // The test database stays selected.
+        {
+            g2ml_apiurls_test_exec($db, $statement); // Run it.
+        }
+    }
+}
+
+test('#447: the new redirect lookup cannot be imported before migration 064, and the old one stays', function () use ($db): void // The test runner's case.
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/setup/sql_runner.php'; // The setup wizard's loader.
+
+    $file   = dirname(__DIR__, 2) . '/web/_sql/procedures/sp_lookupShortURL.sql'; // The new lookup.
+    $oldOne = "SELECT COUNT(*) FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = 'sp_lookupShortURL' AND `ROUTINE_DEFINITION` LIKE '%g2ml_old_lookup%'"; // Is the stand-in there?
+
+    g2ml_apiurls_test_exec($db, 'DROP PROCEDURE `sp_lookupShortURL`'); // Replace it
+    g2ml_apiurls_test_exec($db, "CREATE PROCEDURE `sp_lookupShortURL`() SELECT 'g2ml_old_lookup'"); // with a stand-in for the older one.
+    g2ml_apiurls_test_exec($db, 'ALTER TABLE `tblShortURLs` DROP CONSTRAINT `CK_url_erased_empty`'); // As before migration 064:
+    g2ml_apiurls_test_exec($db, 'ALTER TABLE `tblShortURLs` DROP COLUMN `erasedAt`'); // no column.
+
+    try // Put everything back whatever happens.
+    {
+        $message = ''; // What the plain loader was told.
+
+        try // The server's refusal may arrive as an exception.
+        {
+            $plain = g2ml_test_runSqlFile($db, $file); // The tests' loader.
+
+            assert_false($plain['ok'], 'the tests\' loader imported it'); // Refused.
+            $message = (string) $plain['error']; // Why.
+        }
+        catch (mysqli_sql_exception $refusal) // As an exception.
+        {
+            $message = $refusal->getMessage(); // Why.
+        }
+
+        assert_contains('run_migration_064_first', $message); // It says what to do.
+        assert_same(1, g2mlErase447_count($db, $oldOne), 'the old lookup was dropped'); // Still there.
+
+        $read = g2ml_sqlReadFile($file); // The setup wizard's loader.
+
+        assert_true($read['ok'], $read['error']); // Read.
+
+        $run = g2ml_sqlRunStatements($db, $read['statements']); // Run it.
+
+        assert_true($run['failed'] === true, 'the setup wizard imported it'); // Refused.
+        assert_same(1, g2mlErase447_count($db, $oldOne), 'the old lookup was dropped by the wizard'); // Still there.
+    }
+    finally // Always runs.
+    {
+        g2mlErase447_migrate($db); // The column again.
+
+        $done = g2ml_test_runSqlFile($db, $file); // And the real lookup.
+
+        assert_true($done['ok'], (string) json_encode($done)); // It imports.
+    }
+
+    assert_same(0, g2mlErase447_count($db, $oldOne)); // The new one is in.
+});
+
 test('#447: without migration 064 the site works as before and erasing answers 503', function () use ($db): void // The test runner's case.
 {
     $f    = g2mlErase447_fixture($db); // Keys.

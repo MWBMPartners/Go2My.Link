@@ -295,6 +295,9 @@ function g2ml_stepsNeedsReasonCategories(): array
  *   'table'     a table exists ('table');
  *   'column'    a column exists ('table', 'column');
  *   'index'     an index or key exists ('table', 'index');
+ *   'constraint' a named rule on a table exists, such as a CHECK ('table',
+ *               'name'). For a step that adds a rule after its column, where
+ *               'column' would be true although the rule is missing (#447);
  *   'indexColumn' an index or key exists AND has this column in it
  *               ('table', 'index', 'column'). For a step that keeps the
  *               index's NAME but changes the columns it covers, where 'index'
@@ -325,6 +328,7 @@ function g2ml_stepsProbeChecks(): array
         'table'     => array('table'),
         'column'    => array('table', 'column'),
         'index'     => array('table', 'index'),
+        'constraint' => array('table', 'name'), // A named rule on a table (#447).
         'indexColumn' => array('table', 'index', 'column'),
         'columnLength' => array('table', 'column', 'length'),
         'procedure' => array('name'),

@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS `tblLinkErasures` (
     -- The daily limit, and finding an earlier erasure of a code.
     INDEX `IDX_link_erasures_org` (`orgHandle`, `erasedAt`),
 
+    -- Finding an earlier erasure when the same request comes again.
+    INDEX `IDX_link_erasures_code` (`orgHandle`, `shortCode`),
+
     -- The timed job: unfinished ones, tried longest ago first.
     INDEX `IDX_link_erasures_pending` (`historyErasedAt`, `lastAttemptAt`)
 

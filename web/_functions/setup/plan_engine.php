@@ -1451,6 +1451,12 @@ function g2ml_planProbeCheck(mysqli $db, array $check): ?bool
             $values = $built['values']; // Its values.
             break;
 
+        case 'constraint': // A named rule on a table, such as a CHECK (#447).
+            $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`TABLE_CONSTRAINTS` WHERE `CONSTRAINT_SCHEMA` = DATABASE() AND `TABLE_NAME` = ? AND `CONSTRAINT_NAME` = ?'; // Is it there?
+            $types  = 'ss'; // Two names.
+            $values = array((string) $check['table'], (string) $check['name']); // Which rule.
+            break;
+
         // A procedure check asks about the routine by name.
         case 'procedure':
             $sql    = 'SELECT COUNT(*) AS `found` FROM `information_schema`.`ROUTINES` WHERE `ROUTINE_SCHEMA` = DATABASE() AND `ROUTINE_NAME` = ? AND `ROUTINE_TYPE` = \'PROCEDURE\'';

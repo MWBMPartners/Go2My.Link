@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each organisation may erase 500 links a day (setting `api.link_erasures_per_day`).
 - Erased links are left out of the other API routes and the information page, and staff see them as "erased".
 - **Upgrading:** run migration `064`, **then** import `sp_lookupShortURL`, then apply seed `140` and upload the
-  code. The procedure imported first would break every short link.
+  code. Without `064` the procedure's import now stops and leaves the old one in place.
+- Tag names only the erased link used are removed with it. In the shared organisation the daily limit is counted
+  for each key owner. A link with a QR code must be named by its own QR identifier.
 
 ### 🩹 Clearer refusals for bad input (#454)
 
