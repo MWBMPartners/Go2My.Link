@@ -521,7 +521,7 @@ test('#429: plain HTTP is redirected by the web server, and both documents say 3
     assert_contains('`301`', (string) file_get_contents(dirname(__DIR__, 2) . '/docs/API.md'), 'docs/API.md does not say 301'); // So does the overview.
 });
 
-test('the YAML reader refuses a text block it would misread, and a key with a stray quote mark', function (): void // The test runner's case.
+test('the YAML reader refuses what it would misread: tabs, stray quote marks and odd keys or values', function (): void // The test runner's case.
 {
     $bad = [ // Each of these a real YAML reader refuses or reads differently.
         'a line less indented than the block' => "a: |\n    first\n  second\n",
@@ -529,6 +529,17 @@ test('the YAML reader refuses a text block it would misread, and a key with a st
         'a tab where the block would end'     => "b:\n  a: |\n    first\n  \tc: 1\n",
         'a stray quote at the end of a key'   => "a': 1\n",
         'a stray quote inside a list entry'   => "a:\n  - b': 1\n",
+        'a stray double quote in a key'       => "a\": 1\n",
+        'a double quote in a list entry key'  => "a:\n  - b\": 1\n",
+        'a tab indenting the first line'      => "\ta: 1\n",
+        'a tab indenting a nested key'        => "a:\n  \tb: 1\n",
+        'a tab indenting a later key'         => "a: 1\n\tb: 2\n",
+        'a tab indenting a list entry'        => "a:\n\t- b\n",
+        'a tab indenting a carried-on value'  => "a: one\n  \ttwo\n",
+        'a tab-only line in a text block'     => "a: |\n  first\n\t\n  second\n",
+        'a list started on the key\'s line'   => "a: - b\n",
+        'a one-line map at the top'           => "{a: 1}\n",
+        'a space before the colon'            => "a : 1\n",
     ];
 
     foreach ($bad as $what => $yaml) // Each one.
@@ -546,6 +557,9 @@ test('the YAML reader refuses a text block it would misread, and a key with a st
 
         assert_true($refused, $what . ' was accepted'); // It must be.
     }
+
+    // YAML allows a tab on a blank line or before a comment outside a text block.
+    assert_same(['a' => 1, 'b' => 2], g2mlOas_parse("a: 1\n\t\n\t# note\nb: 2\n")); // Read as written.
 
     // Blank lines, deeper lines and tabs after the block's indent are all part of the text.
     assert_same(['a' => "first\n\n  \tdeeper\n", "b'c" => 1], g2mlOas_parse("a: |\n  first\n\n    \tdeeper\n\"b'c\": 1\n")); // Read as written.

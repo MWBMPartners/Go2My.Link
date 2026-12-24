@@ -275,6 +275,8 @@ const G2ML_ANALYTICS_OWNER_NOBODY = -1;
  * @param  string|null $shortCode  A specific short code within that org, or null for org-wide.
  * @param  string      $from       Inclusive range start, 'Y-m-d H:i:s'.
  * @param  string      $to         Inclusive range end, 'Y-m-d H:i:s'.
+ * @param  int|null    $createdByUserUID  Count only links this user made; null or 0 means
+ *                                        no limit, -1 (G2ML_ANALYTICS_OWNER_NOBODY) means nobody's.
  * @return array{where: string, types: string, params: array<int, mixed>}
  */
 function _g2ml_analyticsClickWhere(string $orgHandle, ?string $shortCode, string $from, string $to, ?int $createdByUserUID = null): array
@@ -675,6 +677,8 @@ function g2ml_analyticsTotals(string $orgHandle, ?string $shortCode, string $fro
  * @param  string $from       Inclusive range start, 'Y-m-d H:i:s'.
  * @param  string $to         Inclusive range end, 'Y-m-d H:i:s'.
  * @param  int    $limit      Maximum rows to return (default 10, clamped 1-100).
+ * @param  int|null $createdByUserUID  Rank only links this user made; null or 0 means no
+ *                             limit, -1 (G2ML_ANALYTICS_OWNER_NOBODY) means nobody's.
  * @return array<int, array{shortCode: string, clicks: int}>  Ordered descending by clicks.
  */
 function g2ml_analyticsTopLinks(string $orgHandle, string $from, string $to, int $limit = 10, ?int $createdByUserUID = null): array

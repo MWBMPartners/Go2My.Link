@@ -96,6 +96,25 @@ function g2mlOas_skip(array $lines, int &$at): void
     {
         $at++; // Next line.
     }
+
+    if ($at < count($lines)) // The next real line.
+    {
+        g2mlOas_refuseTab($lines, $at); // It must be indented with spaces.
+    }
+}
+
+/**
+ * Stop if a tab is used to indent a line, which YAML does not allow.
+ *
+ * @param array<int, string> $lines
+ * @param int                $at     The line to look at.
+ */
+function g2mlOas_refuseTab(array $lines, int $at): void
+{
+    if (substr($lines[$at], g2mlOas_indent($lines[$at]), 1) === "\t") // A tab after the leading spaces.
+    {
+        throw new RuntimeException('openapi.yaml: a tab in the indent, line ' . ($at + 1)); // Refuse it.
+    }
 }
 
 /**
@@ -176,9 +195,21 @@ function g2mlOas_block(array &$lines, int &$at, int $minimum): mixed
             throw new RuntimeException('openapi.yaml: not understood at line ' . ($at + 1) . ': ' . $line); // Say where.
         }
 
-        if (!str_starts_with($parts[1], '"') && !str_starts_with($parts[1], "'") && str_contains($parts[1], "'")) // A quote mark inside an unquoted key.
+        if (rtrim($parts[1]) !== $parts[1]) // A space or tab before the colon would end up in the key.
+        {
+            throw new RuntimeException('openapi.yaml: a space before the colon, line ' . ($at + 1) . ': ' . $line); // Refuse it.
+        }
+
+        $quoted = str_starts_with($parts[1], '"') || str_starts_with($parts[1], "'"); // A key in quote marks.
+
+        if (!$quoted && (str_contains($parts[1], "'") || str_contains($parts[1], '"'))) // A quote mark inside an unquoted key.
         {
             throw new RuntimeException('openapi.yaml: a stray quote mark in the key, line ' . ($at + 1) . ': ' . $line); // Refuse it.
+        }
+
+        if (str_contains('{[', $parts[1][0])) // A one-line map or list where a key is expected.
+        {
+            throw new RuntimeException('openapi.yaml: not understood at line ' . ($at + 1) . ': ' . $line); // Refuse it.
         }
 
         $key  = trim($parts[1], '"\''); // The key without quotes.
@@ -227,15 +258,15 @@ function g2mlOas_value(string $text, array &$lines, int &$at, int $indent): mixe
 
         while ($at < count($lines)) // Deeper or blank lines.
         {
+            $spaces = g2mlOas_indent($lines[$at]); // How far in it is.
+
+            if ($inner === null || $spaces < $inner) // Not yet past the block's indent, where a tab is only text.
+            {
+                g2mlOas_refuseTab($lines, $at); // Even on an otherwise empty line.
+            }
+
             if (trim($lines[$at]) !== '') // A blank line is always part of the text.
             {
-                $spaces = g2mlOas_indent($lines[$at]); // How far in it is.
-
-                if (substr($lines[$at], $spaces, 1) === "\t" && ($inner === null || $spaces < $inner)) // A tab used to indent.
-                {
-                    throw new RuntimeException('openapi.yaml: a tab in the indent, line ' . ($at + 1)); // Refuse it.
-                }
-
                 if ($spaces <= $indent) // The block has ended.
                 {
                     break; // Done.
@@ -274,6 +305,7 @@ function g2mlOas_value(string $text, array &$lines, int &$at, int $indent): mixe
     // A plain or quoted value may carry on over deeper lines.
     while ($at < count($lines) && trim($lines[$at]) !== '' && g2mlOas_indent($lines[$at]) > $indent) // Carry on over the deeper lines.
     {
+        g2mlOas_refuseTab($lines, $at); // A carried-on line is indented with spaces too.
         $text .= ' ' . trim($lines[$at]); // Joined with a space.
         $at++; // Next line.
     }
@@ -327,6 +359,11 @@ function g2mlOas_scalar(string $text): mixed
     if ($text === '{}') // An empty map.
     {
         return []; // Empty.
+    }
+
+    if ($text === '-' || str_starts_with($text, '- ')) // A list cannot start on its key's line.
+    {
+        throw new RuntimeException('openapi.yaml: not understood: ' . $text); // Refuse it.
     }
 
     // A real YAML reader refuses these in unquoted text, or reads them as a comment.

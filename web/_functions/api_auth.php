@@ -875,7 +875,9 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
     // Find the key row by its prefix (the prefix is unique).
     $row = dbSelectOne(
         'SELECT apiKeyUID, userUID, orgHandle, apiKey, apiKeyPrefix, keyName, permissions, '
-        . 'rateLimitOverride, lastUsedAt, expiresAt, isActive, createdAt, updatedAt '
+        . 'rateLimitOverride, lastUsedAt, expiresAt, isActive, createdAt, updatedAt, '
+        // Only the database knows every spelling it treats as the same (#453).
+        . "(orgHandle = '[default]') AS isSharedOrg "
         . 'FROM tblAPIKeys WHERE apiKeyPrefix = ?',
         's',
         [$prefix]
@@ -1110,14 +1112,17 @@ function g2ml_apiVerifyKey(string $presented, ?string &$refusalReason = null, ?i
         );
     }
 
-    // The database treats any capitals (and trailing spaces) as the same
-    // organisation. Hand on the shared one under its usual spelling, so that
-    // every later check of the handle gives it the shared-organisation rules
-    // (#453): link limits, the plan's statistics window and the short address.
-    if (strcasecmp(rtrim((string) $row['orgHandle'], ' '), '[default]') === 0) // The shared organisation.
+    // The database ignores capitals, accents and trailing spaces in a handle,
+    // and PHP does not, so the database answered this in the lookup above. Hand
+    // on the shared organisation under its usual spelling, so that every later
+    // check of the handle gives it the shared-organisation rules (#453): link
+    // limits, the plan's statistics window and the short address.
+    if ((int) $row['isSharedOrg'] === 1) // The shared organisation.
     {
         $row['orgHandle'] = '[default]'; // Its usual spelling.
     }
+
+    unset($row['isSharedOrg']); // Only needed for the rewrite above.
 
     return $row;
 }

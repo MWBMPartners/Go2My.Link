@@ -176,23 +176,31 @@ test('#453: a QR code already used on somebody else\'s link does not name that l
     }
 });
 
-test('#453: a key stored with other capitals is still limited to its owner\'s links', function () use ($db): void // The test runner's case.
+test('#453: a key stored under another spelling of the shared organisation is still limited to its owner\'s links', function () use ($db): void // The test runner's case.
 {
     $f = g2mlShared453_fixture($db); // Two people.
 
-    g2ml_apiurls_test_exec($db, "UPDATE `tblAPIKeys` SET `orgHandle` = '[DEFAULT]' WHERE `userUID` = " . (int) $f['aUID']); // The database treats this as the same organisation.
-
     try // Put it back whatever happens.
     {
-        foreach (['urls/' . $f['bCode'], 'analytics/' . $f['bCode']] as $route) // The other person's link.
+        foreach (['[DEFAULT]', '[défault]', '[DÉFAULT] '] as $handle) // Capitals, accents and a trailing space: the database ignores all three.
         {
-            assert_same(404, g2mlShared453_call($f['a'], 'GET', $route)['status'], $route); // As if it did not exist.
+            g2ml_apiurls_test_exec($db, "UPDATE `tblAPIKeys` SET `orgHandle` = '" . $handle . "' WHERE `userUID` = " . (int) $f['aUID']); // Stored this way.
+
+            $row = g2ml_apiVerifyKey($f['a']); // The key, checked as a request would check it.
+
+            assert_true(is_array($row), 'the key was refused as ' . $handle); // It still works.
+            assert_same('[default]', $row['orgHandle'], 'not handed on under the usual spelling: ' . $handle); // Every later check sees the shared one.
+
+            foreach (['urls/' . $f['bCode'], 'analytics/' . $f['bCode']] as $route) // The other person's link.
+            {
+                assert_same(404, g2mlShared453_call($f['a'], 'GET', $route)['status'], $route . ' as ' . $handle); // As if it did not exist.
+            }
+
+            $reply = g2mlShared453_call($f['a'], 'GET', 'urls', null, '&limit=100'); // Their list.
+
+            assert_same(200, $reply['status']); // It answers.
+            assert_true(!in_array($f['bCode'], array_column($reply['body']['data']['items'], 'short_code'), true), 'the other person\'s link was listed as ' . $handle); // Not there.
         }
-
-        $reply = g2mlShared453_call($f['a'], 'GET', 'urls', null, '&limit=100'); // Their list.
-
-        assert_same(200, $reply['status']); // It answers.
-        assert_true(!in_array($f['bCode'], array_column($reply['body']['data']['items'], 'short_code'), true), 'the other person\'s link was listed'); // Not there.
     }
     finally // Always runs.
     {

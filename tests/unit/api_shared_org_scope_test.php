@@ -12,8 +12,10 @@
  * 🧪 Unit tests — the limit on a shared-organisation API key (#453)
  * ============================================================================
  *
- * The database ignores capitals and trailing spaces in an organisation's
- * handle, so the API must do the same when it asks "is this the shared one?".
+ * The database ignores capitals, accents and trailing spaces in an
+ * organisation's handle. The key check asks the database whether a key's handle
+ * is the shared one (tested in the database suite); the handlers also compare
+ * without capitals or trailing spaces, which is what is tested here.
  * A shared-organisation key with no owner must see no statistics at all.
  *
  * Needs no database.
@@ -35,7 +37,7 @@ require_once dirname(__DIR__, 2) . '/web/Go2My.Link/public_html/api/v1/handlers/
 
 test('#453: the shared organisation is recognised whatever its capitals', function (): void // The test runner's case.
 {
-    foreach (['[default]', '[DEFAULT]', '[Default] '] as $handle) // Every spelling the database treats as the same.
+    foreach (['[default]', '[DEFAULT]', '[Default] '] as $handle) // Other capitals and a trailing space.
     {
         $keyRow = ['orgHandle' => $handle, 'userUID' => 7]; // A key of the shared organisation.
 
