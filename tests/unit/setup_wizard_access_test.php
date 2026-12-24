@@ -1313,3 +1313,27 @@ test('#456 restore: e-mail addresses are partly hidden', function (): void
     assert_same('***', g2ml_restoreMaskEmail('@example.com'));
     assert_same('***', g2ml_restoreMaskEmail('someone@'));
 });
+
+// Test: wrong codes from very many addresses (#456).
+test('#456 wizard: stored wrong codes have an overall limit that never keeps anybody out', function (): void
+{
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('ab', 32));
+    $now    = 1800000000;
+
+    // Some wrong passwords, which a flood of codes must not push out.
+    for ($number = 0; $number < 3; $number = $number + 1)
+    {
+        $record = g2ml_wizardAttemptsFail($record, 'password-address', 'password', $now);
+    }
+
+    // A wrong code from each of many addresses.
+    for ($number = 0; $number < 2000; $number = $number + 1)
+    {
+        $record = g2ml_wizardAttemptsFail($record, 'stranger-' . $number, 'code', $now);
+    }
+
+    // The passwords and the newest codes are what is left.
+    assert_same(G2ML_WIZARD_STORED_CODES + 3, count($record['failures']));
+    assert_same('stranger-1999', $record['failures'][count($record['failures']) - 1]['a'], 'the newest are kept');
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, 'owner', 'code', $now), 'the owner is not locked out');
+});

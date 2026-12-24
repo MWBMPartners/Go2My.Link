@@ -78,6 +78,66 @@ function g2ml_orgAdminRefusal(string $error): array
 }
 
 /**
+ * The organisation a typed handle means, as the database stores it. The
+ * database's comparison ignores capitals, accents and spaces at the end, so a
+ * typed handle must never be compared here or used further: read the row, and
+ * use what it holds. The shared organisation is never given back.
+ *
+ * @param  string $typed  The handle as typed.
+ * @return array{organisation: array<string, mixed>|null, shared: bool, error: string}
+ */
+function g2ml_orgAdminFind(string $typed): array
+{
+    $refusedWords = g2ml_words('org_restore.error_default', 'Nothing changed. That is not an organisation that can have its own administrator.'); // For the shared one.
+    $row          = dbSelectOne("SELECT `orgHandle`, `orgName`, (`orgHandle` = '[default]') AS `isShared` FROM `tblOrganisations` WHERE `orgHandle` = ? LIMIT 1", 's', [$typed]); // The database compares.
+
+    if (!is_array($row)) // Not found, or not read.
+    {
+        return ['organisation' => null, 'shared' => false, 'error' => g2ml_words('org_restore.not_found', 'No organisation has that handle.')];
+    }
+
+    if ((int) $row['isShared'] === 1) // The shared place every new account starts in.
+    {
+        return ['organisation' => null, 'shared' => true, 'error' => $refusedWords];
+    }
+
+    return ['organisation' => $row, 'shared' => false, 'error' => ''];
+}
+
+/**
+ * The members of an organisation to choose from, by user name: 200 at most,
+ * optionally only those whose user name or e-mail address holds some text.
+ *
+ * @param  string $orgHandle  The stored handle.
+ * @param  string $find       The text looked for, or ''.
+ * @return array{members: array<int, array<string, mixed>>, cut: bool}
+ */
+function g2ml_orgAdminMembers(string $orgHandle, string $find): array
+{
+    $sql    = 'SELECT `u`.`userUID`, `u`.`username`, `u`.`email`, `u`.`isActive`, `u`.`isSuspended`, `u`.`emailVerified`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`orgHandle` = ?'; // Its members.
+    $types  = 's'; // The handle.
+    $values = [$orgHandle];
+
+    if ($find !== '') // A search.
+    {
+        $like   = '%' . addcslashes($find, '\\%_') . '%'; // The signs LIKE reads are taken as themselves.
+        $sql   .= ' AND (`u`.`username` LIKE ? OR `u`.`email` LIKE ?)'; // Either.
+        $types .= 'ss';
+        $values[] = $like;
+        $values[] = $like;
+    }
+
+    $rows = dbSelect($sql . ' ORDER BY `u`.`username` LIMIT 201', $types, $values); // One more than is shown, to know.
+
+    if (!is_array($rows)) // Could not be read.
+    {
+        return ['members' => [], 'cut' => false];
+    }
+
+    return ['members' => array_slice($rows, 0, 200), 'cut' => count($rows) > 200];
+}
+
+/**
  * Make a member of an organisation one of its administrators, on the word of a
  * global administrator.
  *
@@ -117,10 +177,19 @@ function g2ml_staffGiveOrgAdmin(string $copyRoot, string $orgHandle, int $userUI
         return g2ml_orgAdminRefusal(g2ml_words('org_restore.error_not_allowed', 'Nothing changed. Only a global administrator can do this.'));
     }
 
-    if ($orgHandle === '' || $orgHandle === '[default]') // The shared place every new account starts in.
+    $found = g2ml_orgAdminFind($orgHandle); // The stored row.
+
+    if ($orgHandle === '' || $found['shared']) // The shared place every new account starts in.
     {
         return g2ml_orgAdminRefusal(g2ml_words('org_restore.error_default', 'Nothing changed. That is not an organisation that can have its own administrator.'));
     }
+
+    if ($found['organisation'] === null) // No such organisation, so no members.
+    {
+        return g2ml_orgAdminRefusal(g2ml_words('org_restore.error_not_member', 'Nothing changed. That person is not a member of this organisation.'));
+    }
+
+    $orgHandle = (string) $found['organisation']['orgHandle']; // From here on, the stored handle only.
 
     if (!array_key_exists($checkMethod, g2ml_orgAdminCheckMethods())) // Not on the list.
     {

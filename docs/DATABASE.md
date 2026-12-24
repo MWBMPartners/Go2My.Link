@@ -75,7 +75,8 @@ Schema files are located in `web/_sql/schema/`.
 > 🚨 **Emergency access (#456, D-172)** adds no table or column. It writes two actions to `tblActivityLog`:
 > `admin_restore` (the account restored, and whether the link was e-mailed or shown) and `org_admin_given` (the
 > staff member, the organisation, the new administrator's account number and how the request was checked). A
-> restore uses the ordinary `tblUsers.passwordResetToken` columns; its link begins `server-`.
+> restore uses the ordinary `tblUsers.passwordResetToken` columns; its link begins `server-`, and so does the
+> stored fingerprint, which is why "Forgot password" leaves it alone while it works.
 
 #### 🔗 Short URLs
 

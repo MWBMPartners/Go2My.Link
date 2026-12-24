@@ -2941,7 +2941,8 @@ It needs access to the server's files (SFTP or the host's file manager). It work
    paste it in. It works once, for 60 minutes.
 3. Choose the account. Press **Email the reset link**, or, when e-mail is not working, **show the link here**.
 4. Open the link, set a new password, and sign in. If the site is closed for maintenance, open it first (the
-   button on the same page), or the link answers "closed".
+   button on the same page), or the link answers "closed". Somebody still signed in who opens a reset link is
+   sent to their profile instead of the reset form: sign out first, or use a private browser window.
 
 What it does and does not do:
 
@@ -2950,9 +2951,12 @@ What it does and does not do:
   the server's files has vouched for it.
 - The restore is written to the activity log **before** the link exists (if it cannot be written, no link is
   made), the other global administrators are e-mailed without the link, and every global administrator's
-  dashboard shows it for 30 days.
-- The link works for as long as any reset link (`auth.password_reset_expiry`, one hour). A "forgot password"
-  request for the same account, or a sign-in that is forced to reset, replaces it: then restore again.
+  dashboard shows it for 30 days. Both say a link was asked for, not that the account was restored. The page is
+  shown before those e-mails are sent, and no further one is started after 5 seconds.
+- The link works for as long as any reset link (`auth.password_reset_expiry`, one hour). While it waits, "Forgot
+  password" for the same account sends nothing (the visitor sees the usual answer), so a stranger cannot cancel
+  it. The breach response cancels it, and a sign-in that is forced to reset replaces it: then restore again. If
+  the server's mail system refuses the link, it is cancelled at once.
 - It cannot restore an account that is switched off, suspended or erased, and it does not change two-step
   sign-in.
 
@@ -2965,6 +2969,7 @@ server's passwords as safe as the administrators' own.
 
 1. Check the request first, by a route you already trust (not only a message from the person asking).
 2. Type the organisation's handle, choose one of its members, say how you checked, and type your own password.
+   The page lists 200 members; in a larger organisation, search by user name or e-mail address.
 3. The member becomes an administrator. Nobody is demoted or removed. The member and the other administrators of
    the organisation are e-mailed, and the change is recorded.
 

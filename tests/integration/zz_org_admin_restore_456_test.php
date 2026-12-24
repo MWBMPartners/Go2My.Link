@@ -365,6 +365,158 @@ test('#456 organisation: an e-mail that cannot be sent is counted, so the page c
     }
 });
 
+// Test: other spellings of the shared organisation.
+test('#456 organisation: no spelling of the shared organisation is accepted, on the change or on the page', function (): void
+{
+    g2ml_456o_clean();
+    $root = g2ml_456o_root();
+
+    // Always clean up.
+    try
+    {
+        $staff  = g2ml_456o_user('[default]', 'GlobalAdmin');
+        $member = g2ml_456o_user('[default]', 'User');
+        $words  = g2ml_words('org_restore.error_default', 'Nothing changed. That is not an organisation that can have its own administrator.');
+
+        // The database treats all of these as the same handle.
+        foreach (['[default]', '[DEFAULT]', '[Default]', '[default] ', '[default]   ', '[défault]', '[DÉFAULT] '] as $spelling)
+        {
+            [$result, $sent] = g2ml_456o_mail(function () use ($staff, $member, $root, $spelling)
+            {
+                return g2ml_456o_as($staff, 'GlobalAdmin', function () use ($member, $root, $spelling)
+                {
+                    return g2ml_staffGiveOrgAdmin($root, $spelling, $member, G2ML_456O_PASSWORD, 'known_contact', time(), true);
+                });
+            });
+            assert_false($result['success'], $spelling);
+            assert_same($words, $result['error'], $spelling);
+            assert_same([], $sent, $spelling);
+            assert_same('User', dbSelectOne('SELECT `role` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$member])['role'], $spelling);
+
+            // The page shows no members and says why.
+            $found = g2ml_orgAdminFind($spelling);
+            assert_same(null, $found['organisation'], $spelling);
+            assert_same($words, $found['error'], $spelling);
+        }
+
+        // And nothing was recorded.
+        assert_same(0, (int) dbSelectOne("SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `logAction` = 'org_admin_given'")['total']);
+    }
+    finally
+    {
+        g2ml_456o_removeRoot($root);
+        g2ml_456o_clean();
+    }
+});
+
+// Test: the stored handle is the one used.
+test('#456 organisation: another spelling of a real handle is changed, recorded and e-mailed under the stored one', function (): void
+{
+    g2ml_456o_clean();
+    dbInsert('INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES (?, ?, ?, 1)', 'sss', [G2ML_456O_ORG, 'Organisation 456', 'free']);
+    $root = g2ml_456o_root();
+
+    // Always clean up.
+    try
+    {
+        $staff  = g2ml_456o_user('[default]', 'GlobalAdmin');
+        $member = g2ml_456o_user(G2ML_456O_ORG, 'User');
+        $bodies = [];
+        assert_same(G2ML_456O_ORG, g2ml_orgAdminFind('ORG456TEST ')['organisation']['orgHandle']);
+        $GLOBALS['g2ml_email_send_override'] = function (string $to, string $subject, string $body = '') use (&$bodies): bool
+        {
+            $bodies[] = $body;
+
+            // The stand-in says the message went.
+            return true;
+        };
+        $result = g2ml_456o_as($staff, 'GlobalAdmin', function () use ($member, $root)
+        {
+            return g2ml_staffGiveOrgAdmin($root, 'ORG456TEST', $member, G2ML_456O_PASSWORD, 'other', time(), true);
+        });
+        assert_true($result['success'], $result['error']);
+        assert_same(G2ML_456O_ORG, dbSelectOne("SELECT `orgHandle` FROM `tblActivityLog` WHERE `logAction` = 'org_admin_given' AND `logStatus` = 'success'")['orgHandle']);
+        assert_false(str_contains(implode(' ', $bodies), 'ORG456TEST'));
+    }
+    finally
+    {
+        unset($GLOBALS['g2ml_email_send_override']);
+        g2ml_456o_removeRoot($root);
+        g2ml_456o_clean();
+    }
+});
+
+// Test: a long member list.
+test('#456 organisation: a member list cut at 200 says so, and a search reaches the rest', function (): void
+{
+    g2ml_456o_clean();
+    dbInsert('INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES (?, ?, ?, 1)', 'sss', [G2ML_456O_ORG, 'Organisation 456', 'free']);
+
+    // Always clean up.
+    try
+    {
+        // Two hundred members: exactly full, so nothing is cut.
+        for ($number = 100; $number < 300; $number = $number + 1)
+        {
+            dbInsert('INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`) VALUES (?, ?, ?, ?)', 'ssss', [G2ML_456O_ORG, 'org456m' . $number, 'org456m' . $number . '@org456.test', 'x']);
+        }
+
+        // Exactly full.
+        $list = g2ml_orgAdminMembers(G2ML_456O_ORG, '');
+        assert_same(200, count($list['members']));
+        assert_false($list['cut']);
+
+        // One more, last in the order.
+        dbInsert('INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`) VALUES (?, ?, ?, ?)', 'ssss', [G2ML_456O_ORG, 'org456zlast', 'org456-far_away@org456.test', 'x']);
+        $list = g2ml_orgAdminMembers(G2ML_456O_ORG, '');
+        assert_same(200, count($list['members']));
+        assert_true($list['cut']);
+
+        // Found by user name and by part of the address.
+        foreach (['zlast', 'far_away@'] as $find)
+        {
+            $list = g2ml_orgAdminMembers(G2ML_456O_ORG, $find);
+            assert_same(['org456zlast'], array_column($list['members'], 'username'), $find);
+            assert_false($list['cut']);
+        }
+
+        // The signs the database treats as "anything" are only themselves.
+        assert_same([], g2ml_orgAdminMembers(G2ML_456O_ORG, '%')['members']);
+        assert_same([], g2ml_orgAdminMembers(G2ML_456O_ORG, 'org456m1_0')['members']);
+    }
+    finally
+    {
+        g2ml_456o_clean();
+    }
+});
+
+// Test: a slow mail system.
+test('#456 notices: no new message is started once the time allowed has passed', function (): void
+{
+    $tried = 0;
+    $GLOBALS['g2ml_email_send_override'] = function () use (&$tried): bool
+    {
+        $tried = $tried + 1;
+        sleep(2); // A mail system that hangs.
+
+        return false;
+    };
+
+    // Always put the mailer back.
+    try
+    {
+        $count = g2ml_sendAdminNotices(['a@org456.test', 'b@org456.test', 'c@org456.test'], 'Subject', 'Heading', ['Line'], 1);
+    }
+    finally
+    {
+        unset($GLOBALS['g2ml_email_send_override']);
+    }
+
+    // Only the first was tried; all three count as not sent.
+    assert_same(1, $tried);
+    assert_same(3, $count['failed']);
+});
+
 // Test: the dashboard figures.
 test('#456 dashboard: restores of the last 30 days are listed, and only accounts that could sign in are counted', function (): void
 {

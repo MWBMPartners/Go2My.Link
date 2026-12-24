@@ -2137,12 +2137,29 @@ function generatePasswordResetToken(string $email): array
         $tokenHash = hash('sha256', $token);
         $expiry    = date('Y-m-d H:i:s', time() + (int) getSetting('auth.password_reset_expiry', 3600));
 
-        // Save the hash of the reset token and its expiry time.
-        dbUpdate(
-            "UPDATE tblUsers SET passwordResetToken = ?, passwordResetExpiry = ? WHERE userUID = ?",
-            'ssi',
-            [$tokenHash, $expiry, $user['userUID']]
+        // Save the hash of the reset token and its expiry time. A link the setup
+        // wizard made to restore this account (#456) is left alone while it
+        // works, or anybody who knows the address could cancel it.
+        $saved = dbUpdate(
+            'UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = ? WHERE `userUID` = ? '
+            . 'AND (`passwordResetToken` IS NULL OR `passwordResetToken` NOT LIKE ? OR `passwordResetExpiry` IS NULL OR `passwordResetExpiry` <= ?)',
+            'ssiss',
+            [$tokenHash, $expiry, $user['userUID'], G2ML_SERVER_RESET_PREFIX . '%', date('Y-m-d H:i:s')]
         );
+
+        // Nothing was changed because such a link is waiting: send nothing, and
+        // give the visitor the usual answer.
+        if ($saved === 0)
+        {
+            // Kept in the activity log.
+            logActivity('password_reset_request', 'success', 200, [
+                'userUID' => $user['userUID'],
+                'logData' => ['email' => $email, 'kept' => 'server_restore'],
+            ]);
+
+            // The same answer as always.
+            return ['success' => true];
+        }
 
         // Send the reset email. A test copy sends the live address: its gate
         // would stop someone who cannot sign in, and the database (and so the
@@ -2185,8 +2202,9 @@ function validatePasswordResetToken(string $token): array
         return ['valid' => false, 'userUID' => null, 'error' => 'Reset token is required.'];
     }
 
-    // Only the hash of the token is stored, so look it up by hash.
-    $tokenHash = hash('sha256', $token);
+    // Only the hash of the token is stored, so look it up by hash (marked for a
+    // link the setup wizard made, #456).
+    $tokenHash = g2ml_resetTokenFingerprint($token);
 
     // Find the account that holds this reset token.
     $user = dbSelectOne(

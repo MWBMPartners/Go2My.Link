@@ -12,8 +12,8 @@
  * 📧 Go2My.Link — Email Template: something happened to an administrator (#456)
  * ============================================================================
  *
- * Sent by g2ml_sendAdminNotices() when a global administrator is restored
- * through the setup wizard, or an organisation is given a new administrator.
+ * Sent by g2ml_sendAdminNotices() when the setup wizard is used to ask for a
+ * reset link for a global administrator, or an organisation is given a new administrator.
  * It never carries a password reset link or any other secret.
  *
  * Available variables (from $data):

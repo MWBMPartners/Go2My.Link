@@ -938,7 +938,7 @@ if ($g2mlSetupGrant !== null) // In.
     elseif ($g2mlSetupGrant['mode'] === 'restore') // A code typed to restore an administrator (#456).
     {
         $g2mlSetupTitle = g2ml_wizardText('setup.in_title', 'You are in the setup wizard'); // The heading.
-        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_restore', 'You came in with a recovery code to restore an administrator, and can do nothing else here. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
+        $g2mlSetupBody .= '<p>' . g2ml_setupE(g2ml_wizardText('setup.in_restore', 'You came in with a recovery code to restore an administrator. Here you can do that, and reopen the site if it is closed for maintenance, but nothing else. You will be let out after 30 minutes without an action.')) . '</p>'; // How.
     }
     else // Recovery.
     {
@@ -1086,4 +1086,9 @@ else // 'recovery' or 'unlock'.
 if ($g2mlSetupMethod !== 'HEAD') // A HEAD request gets the headers only.
 {
     g2ml_setupPage($g2mlSetupTitle, $g2mlSetupBody); // The page.
+}
+
+if ($g2mlSetupRestored !== null && $g2mlSetupRestored['tell'] !== null) // A reset link was made (#456).
+{
+    g2ml_restoreTellAfterPage($g2mlSetupRestored['tell']); // The notices go after the page.
 }

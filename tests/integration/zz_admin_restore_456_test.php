@@ -494,7 +494,7 @@ test('#456 restore: showing the link records it, keeps the old password, tells t
         $token = g2ml_456r_token($page['body']);
         assert_true($token !== '', 'the link is on the page');
         assert_contains('https://go2my.link/reset-password?token=server-', $page['body']);
-        assert_same(hash('sha256', $token), g2ml_456r_stored('boss'));
+        assert_same('server-' . hash('sha256', $token), g2ml_456r_stored('boss'));
         assert_same($hash, g2ml_456r_value('SELECT `passwordHash` FROM `tblUsers` WHERE `userUID` = ' . $boss), 'the old password keeps working');
         assert_same('started', g2ml_456r_value("SELECT `logStatus` FROM `tblActivityLog` WHERE `logAction` = 'admin_restore' AND `userUID` = " . $boss));
 
@@ -542,7 +542,7 @@ test('#456 restore: e-mailing the link sends it and does not put it on the page'
         assert_same('', g2ml_456r_token($page['body']));
         $token = g2ml_456r_token(quoted_printable_decode(g2ml_456r_file($copy, 'mail.txt')));
         assert_true($token !== '', 'the e-mail carries the link');
-        assert_same(hash('sha256', $token), g2ml_456r_stored('boss'));
+        assert_same('server-' . hash('sha256', $token), g2ml_456r_stored('boss'));
         assert_false(str_contains(g2ml_456r_file($copy, 'php.log'), $token));
     }
     finally
@@ -735,6 +735,204 @@ test('#456 restore: after a breach response with e-mail broken, the whole path e
         assert_true($answer['signIn'], $answer['signInError']);
         assert_same('1', g2ml_456r_value('SELECT `emailVerified` FROM `tblUsers` WHERE `userUID` = ' . $boss));
         assert_contains('server_restore', (string) g2ml_456r_value("SELECT `logData` FROM `tblActivityLog` WHERE `logAction` = 'password_reset' AND `userUID` = " . $boss));
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+/**
+ * Use a restore link in a new process, after something else has happened first.
+ *
+ * @param  string $token  The link's token.
+ * @param  string $first  '' for nothing, 'forgot' or 'breach'.
+ * @return array<string, mixed>  What the worker printed.
+ */
+function g2ml_456r_use(string $token, string $first): array
+{
+    global $g2ml456r;
+
+    // The command that uses the link.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/fixtures/server_restore_worker.php')
+        . ' ' . escapeshellarg($g2ml456r['database']) . ' ' . escapeshellarg($token) . ' boss-person@example.com ' . escapeshellarg('Entirely-New-Words-456!') . ' ' . escapeshellarg($first);
+    $output = (string) shell_exec($command . ' 2>/dev/null');
+    $lines  = explode("\n", trim($output));
+    $answer = json_decode((string) end($lines), true);
+    assert_true(is_array($answer), $output);
+
+    return $answer;
+}
+
+// Test: a stranger cannot cancel a restore link.
+test('#456 restore: "Forgot password" leaves a waiting restore link alone, with the usual answer and no e-mail', function () use (&$g2ml456r): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy();
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    // Always clean up afterwards.
+    try
+    {
+        $in    = g2ml_456r_comeIn($copy);
+        $page  = g2ml_456r_press($copy, $in['session'], 'restore_show', (int) $g2ml456r['ids']['boss']);
+        $token = g2ml_456r_token($page['body']);
+        $use   = g2ml_456r_use($token, 'forgot');
+        assert_true($use['forgot'], 'the visitor gets the usual answer');
+        assert_same(0, $use['forgotEmails']);
+        assert_true($use['reset'], $use['resetError']);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+// Test: an expired restore link no longer holds anything back.
+test('#456 restore: once a restore link has run out, "Forgot password" works again', function () use (&$g2ml456r): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy();
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    // Always clean up afterwards.
+    try
+    {
+        $boss  = (int) $g2ml456r['ids']['boss'];
+        $in    = g2ml_456r_comeIn($copy);
+        $page  = g2ml_456r_press($copy, $in['session'], 'restore_show', $boss);
+        $token = g2ml_456r_token($page['body']);
+        $old   = g2ml_456r_stored('boss');
+        g2ml_456r_exec('UPDATE `tblUsers` SET `passwordResetExpiry` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE `userUID` = ' . $boss);
+        $use = g2ml_456r_use($token, 'forgot');
+        assert_same(1, $use['forgotEmails']);
+        assert_false($use['reset']);
+        assert_true(g2ml_456r_stored('boss') !== $old);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+// Test: the breach response still cancels it.
+test('#456 restore: the breach response cancels a waiting restore link', function () use (&$g2ml456r): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy();
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    // Always clean up afterwards.
+    try
+    {
+        $in   = g2ml_456r_comeIn($copy);
+        $page = g2ml_456r_press($copy, $in['session'], 'restore_show', (int) $g2ml456r['ids']['boss']);
+        $use  = g2ml_456r_use(g2ml_456r_token($page['body']), 'breach');
+        assert_false($use['reset']);
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+// Test: the page does not wait for the notices.
+test('#456 restore: the page with the link is printed before any notice e-mail is sent', function () use (&$g2ml456r): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy();
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    try
+    {
+        // A script, because a semicolon in the setting itself would start a comment.
+        file_put_contents($copy['base'] . '/mailer.sh', 'cat >> ' . $copy['base'] . "/mail.txt\necho SENDMAIL-RAN\n");
+        $copy['ini']['sendmail_path'] = 'sh ' . $copy['base'] . '/mailer.sh'; // Its mark lands in the child's output.
+        $in    = g2ml_456r_comeIn($copy);
+        $page  = g2ml_456r_press($copy, $in['session'], 'restore_show', (int) $g2ml456r['ids']['boss']);
+        $end   = strpos($page['body'], '</html>');
+        $first = strpos($page['body'], 'SENDMAIL-RAN');
+        assert_true($end !== false && $first !== false, 'the page and the notices are both there');
+        assert_true($first > $end, 'the notices are sent after the page');
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+// Test: the notices say what really happened.
+test('#456 restore: the notices say a link was asked for, and never that one was sent when it was not', function () use (&$g2ml456r): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy('web', false);
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    try
+    {
+        // Every message is refused, but what was asked to be sent is still kept.
+        file_put_contents($copy['base'] . '/mailer.sh', 'cat >> ' . $copy['base'] . "/mail.txt\nexit 1\n");
+        $copy['ini']['sendmail_path'] = 'sh ' . $copy['base'] . '/mailer.sh';
+        $in   = g2ml_456r_comeIn($copy);
+        $page = g2ml_456r_press($copy, $in['session'], 'restore_email', (int) $g2ml456r['ids']['boss']);
+        assert_same(503, $page['status']);
+        $mail = quoted_printable_decode(g2ml_456r_file($copy, 'mail.txt'));
+        assert_contains('asked for a password reset link', $mail);
+        assert_contains('could not be e-mailed', $mail);
+        assert_false(str_contains($mail, 'was e-mailed to that account'));
+        assert_false(str_contains($mail, 'being restored'));
+        // A link nobody received must not hold "Forgot password" back.
+        assert_same(null, g2ml_456r_stored('boss'));
+    }
+    finally
+    {
+        g2ml_swh_remove($copy['base']);
+    }
+});
+
+// Test: what a restore session is told it may do.
+test('#456 restore: the restore screen says the closed site can be reopened from it', function (): void
+{
+    g2ml_456r_accounts();
+    $copy = g2ml_456r_copy();
+
+    // Skip when a copy could not be made.
+    if ($copy === null)
+    {
+        return;
+    }
+
+    // Always clean up afterwards.
+    try
+    {
+        $page = g2ml_456r_comeIn($copy);
+        assert_contains('reopen the site if it is closed for maintenance', $page['body']);
+        assert_false(str_contains($page['body'], 'can do nothing else here'));
     }
     finally
     {

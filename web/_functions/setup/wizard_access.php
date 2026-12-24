@@ -41,9 +41,9 @@
  *
  * RESTORE (#456, D-172). On a working site the sign-in page also links to
  * "restore an administrator" (?way=restore). The same kind of code from the
- * same file gives a session that can do nothing except send or show a password
- * reset link for a global administrator (restore_screens.php). Never on a test
- * copy.
+ * same file gives a session that can only send or show a password reset link for
+ * a global administrator (restore_screens.php), and reopen a site closed for
+ * maintenance, as every way into the wizard can. Never on a test copy.
  *
  * EVERYTHING FAILS CLOSED. A file that cannot be read, a database answer that
  * cannot be trusted, a time in the future, a missing key: each one refuses.
@@ -162,6 +162,12 @@ if (!defined('G2ML_WIZARD_ADDRESS_PASSWORDS')) // Unless a test set it first.
 if (!defined('G2ML_WIZARD_ADDRESS_CODES')) // Unless a test set it first.
 {
     define('G2ML_WIZARD_ADDRESS_CODES', 10); // Ten.
+}
+
+// The most wrong codes kept in the file at once, from everywhere (#456).
+if (!defined('G2ML_WIZARD_STORED_CODES')) // Unless a test set it first.
+{
+    define('G2ML_WIZARD_STORED_CODES', 500); // Five hundred.
 }
 
 // The window in which wrong passwords from everywhere are counted (seconds).
@@ -770,7 +776,11 @@ function g2ml_wizardAttemptsAllow(array $record, string $address, string $kind, 
 
 /**
  * PURE. Record one wrong guess; lock the sign-in when passwords from
- * everywhere reach the hourly limit.
+ * everywhere reach the hourly limit. Wrong passwords stop being recorded once
+ * the sign-in is locked. Wrong codes have no lock, so only the newest
+ * G2ML_WIZARD_STORED_CODES are kept, and the file cannot grow without end.
+ * Dropping old ones refuses nobody, so a stranger cannot use it to keep the
+ * owner out (D-137); a code is far too long to guess either way.
  *
  * @param  array<string, mixed> $record
  * @param  string               $address  The address's keyed hash.
@@ -783,6 +793,27 @@ function g2ml_wizardAttemptsFail(array $record, string $address, string $kind, i
     $record = g2ml_wizardAttemptsPrune($record, $now); // Old entries first.
 
     $record['failures'][] = array('t' => $now, 'a' => $address, 'k' => $kind); // This one.
+
+    if ($kind === 'code') // Codes have an overall limit on what is stored.
+    {
+        $spare = count(array_keys(array_column($record['failures'], 'k'), 'code', true)) - G2ML_WIZARD_STORED_CODES; // How many too many.
+
+        foreach ($record['failures'] as $position => $entry) // Oldest first.
+        {
+            if ($spare <= 0) // Enough dropped.
+            {
+                break;
+            }
+
+            if ($entry['k'] === 'code') // Never a password: those count towards the lock.
+            {
+                unset($record['failures'][$position]); // Dropped.
+                $spare = $spare - 1; // One fewer to go.
+            }
+        }
+
+        $record['failures'] = array_values($record['failures']); // A plain list again.
+    }
 
     if ($kind === 'password') // Passwords count towards the lock.
     {

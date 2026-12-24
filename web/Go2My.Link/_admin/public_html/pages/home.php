@@ -208,7 +208,7 @@ if (function_exists('getDefaultShortDomain')) {
 
         <?php foreach ($adminRestores as $adminRestore) { // One notice for each restore of the last 30 days (#456). ?>
         <div class="alert alert-warning" role="note">
-            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.admin_restored', 'On {date} somebody used the setup wizard to restore the global administrator account {name}. If you did not expect this, change the server\'s passwords and check that account.', ['date' => g2ml_userDate($adminRestore['createdAt']), 'name' => $adminRestore['username']])); // When and which. ?>
+            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.admin_restored', 'On {date} somebody used the setup wizard to ask for a password reset link for the global administrator account {name}. If you did not expect this, change the server\'s passwords and check that account.', ['date' => g2ml_userDate($adminRestore['createdAt']), 'name' => $adminRestore['username']])); // When and which. ?>
         </div>
         <?php } // End of the restores. ?>
         <?php if ($onlyOneAdmin) { // Losing this one account would lock staff out. ?>

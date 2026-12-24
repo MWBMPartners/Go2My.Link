@@ -58,6 +58,29 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';  // The server
  */
 const G2ML_SERVER_RESET_PREFIX = 'server-';
 
+/** After this many seconds of sending notices, no further one is started. */
+const G2ML_ADMIN_NOTICE_SECONDS = 5;
+
+/**
+ * What is stored for a password reset link: its SHA-256 fingerprint, never the
+ * link. A link the setup wizard made is stored with the same word in front, so
+ * that "Forgot password" can tell it apart and leave it alone (#456).
+ *
+ * @param  string $token  The secret part of the link.
+ * @return string
+ */
+function g2ml_resetTokenFingerprint(string $token): string
+{
+    $fingerprint = hash('sha256', $token); // The fingerprint.
+
+    if (str_starts_with($token, G2ML_SERVER_RESET_PREFIX)) // Made by the setup wizard.
+    {
+        return G2ML_SERVER_RESET_PREFIX . $fingerprint; // Marked.
+    }
+
+    return $fingerprint; // An ordinary link.
+}
+
 /** How long the dashboard keeps showing that an administrator was restored, in days. */
 const G2ML_ADMIN_RESTORE_NOTICE_DAYS = 30;
 
@@ -88,20 +111,32 @@ function g2ml_globalAdminAddresses(): array
 /**
  * Send the same short message to several people, one e-mail each, so no
  * address is shown to the others. A message that cannot be sent is counted,
- * never thrown.
+ * never thrown. Once the time allowed has passed, no further message is
+ * started, and the rest are counted as not sent: a mail system that hangs must
+ * not keep somebody waiting for each person in turn.
  *
  * @param  array<int, string> $addresses  Who to tell.
  * @param  string             $subject    The subject line.
  * @param  string             $heading    The heading inside the message.
  * @param  array<int, string> $lines      The sentences, in order.
+ * @param  int                $seconds    The time allowed.
  * @return array{sent: int, failed: int}
  */
-function g2ml_sendAdminNotices(array $addresses, string $subject, string $heading, array $lines): array
+function g2ml_sendAdminNotices(array $addresses, string $subject, string $heading, array $lines, int $seconds = G2ML_ADMIN_NOTICE_SECONDS): array
 {
     $count = ['sent' => 0, 'failed' => 0]; // Nothing yet.
 
+    $stopAt = microtime(true) + $seconds; // When to stop starting new ones.
+
     foreach (array_unique($addresses) as $address) // Each person once.
     {
+        if (microtime(true) >= $stopAt) // Out of time.
+        {
+            g2ml_serverLog('[Go2My.Link] ERROR: an administrator notice was not sent, because sending the earlier ones took too long.'); // Written down.
+            $count['failed'] = $count['failed'] + 1; // Counted as not sent.
+            continue; // The rest are counted the same way.
+        }
+
         $worked = false; // Until it goes.
 
         try // A mail fault never stops the work.

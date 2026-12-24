@@ -163,11 +163,12 @@ function g2ml_restoreAccounts(int $userUID = 0): ?array
  * @param  array<string, mixed> $context  The wizard's facts ('copyRoot', 'db', 'testCopy', 'now').
  * @param  int                  $userUID  The account chosen.
  * @param  string               $method   'email' or 'screen'.
- * @return array{status: int, error: string, notice: string, link: string}
+ * @return array{status: int, error: string, notice: string, link: string, tell: array{username: string, outcome: string}|null}
+ *         'tell' is for g2ml_restoreTellAfterPage(), once the page is printed.
  */
 function g2ml_restoreRun(array $context, int $userUID, string $method): array
 {
-    $answer = ['status' => 200, 'error' => '', 'notice' => '', 'link' => '']; // Nothing yet.
+    $answer = ['status' => 200, 'error' => '', 'notice' => '', 'link' => '', 'tell' => null]; // Nothing yet.
 
     if ($context['testCopy'] === true || !($context['db'] instanceof mysqli)) // A test copy, or no database.
     {
@@ -209,7 +210,7 @@ function g2ml_restoreRun(array $context, int $userUID, string $method): array
 
     $token  = G2ML_SERVER_RESET_PREFIX . g2ml_generateToken(32); // The secret part of the link.
     $expiry = date('Y-m-d H:i:s', $context['now'] + (int) getSetting('auth.password_reset_expiry', 3600)); // How long it works (UTC).
-    $saved  = dbUpdate('UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = ? WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0', 'ssi', [hash('sha256', $token), $expiry, $userUID]); // Only its fingerprint is kept.
+    $saved  = dbUpdate('UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = ? WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0', 'ssi', [g2ml_resetTokenFingerprint($token), $expiry, $userUID]); // Only its fingerprint is kept, marked as made here.
 
     if ($saved !== 1) // Not saved.
     {
@@ -219,6 +220,8 @@ function g2ml_restoreRun(array $context, int $userUID, string $method): array
     }
 
     $link = g2ml_accountLinkBaseURL(g2ml_copyChannel($context['copyRoot'])) . '/reset-password?token=' . $token; // The ordinary reset page.
+
+    $outcome = 'shown'; // What became of the link.
 
     if ($method === 'screen') // E-mail is not working.
     {
@@ -238,43 +241,93 @@ function g2ml_restoreRun(array $context, int $userUID, string $method): array
 
         if ($sent === true) // Accepted by the mail system (which does not prove it arrives).
         {
+            $outcome = 'emailed'; // Handed over.
             $answer['notice'] = g2ml_wizardText('setup.restore_sent', 'The reset link has been handed to the server\'s mail system. If it does not arrive, choose the account again and show the link here instead.'); // Said.
         }
         else
         {
+            $outcome = 'failed'; // It did not go.
+
+            // Nobody has this link, so it must not hold "Forgot password" back.
+            dbUpdate('UPDATE `tblUsers` SET `passwordResetToken` = NULL, `passwordResetExpiry` = NULL WHERE `userUID` = ? AND `passwordResetToken` = ?', 'is', [$userUID, g2ml_resetTokenFingerprint($token)]);
+
             $answer['status'] = 503; // Not available.
             $answer['error']  = g2ml_wizardText('setup.restore_send_failed', 'The e-mail could not be sent. Choose the account again and use "Email is not working: show the link here".'); // Said.
         }
     }
 
-    g2ml_restoreTell((string) $account['username'], $method); // The other administrators, and the account itself.
+    $answer['tell'] = ['username' => (string) $account['username'], 'outcome' => $outcome]; // Told after the page.
 
     return $answer; // Done.
 }
 
 /**
- * E-mail every global administrator that a restore happened. The message never
- * carries the link.
+ * Finish sending the page, then tell the administrators. The page may hold the
+ * only copy of the link, so it must not wait for a mail system that is slow or
+ * broken. Where this server cannot finish an answer early, the output is only
+ * flushed, and the time limit on the notices (admin_account_events.php) bounds
+ * any wait.
  *
- * @param  string $username  The account restored.
- * @param  string $method    'email' or 'screen'.
+ * @param  array{username: string, outcome: string} $tell  From g2ml_restoreRun().
  * @return void
  */
-function g2ml_restoreTell(string $username, string $method): void
+function g2ml_restoreTellAfterPage(array $tell): void
 {
-    $how = g2ml_wizardText('setup.restore_mail_emailed', 'A password reset link was e-mailed to that account.'); // The usual way.
+    session_write_close(); // The next click need not wait.
+    ignore_user_abort(true); // Send them even if the person leaves.
 
-    if ($method === 'screen') // Shown.
+    // The two functions that send the answer now (PHP-FPM and LiteSpeed).
+    if (function_exists('fastcgi_finish_request'))
     {
-        $how = g2ml_wizardText('setup.restore_mail_shown', 'A password reset link was shown on screen to the person using the setup wizard.'); // Said plainly.
+        fastcgi_finish_request(); // Sent.
+    }
+    elseif (function_exists('litespeed_finish_request'))
+    {
+        litespeed_finish_request(); // Sent.
+    }
+    else // Neither: push out what there is.
+    {
+        while (ob_get_level() > 0 && @ob_end_flush()) // Each buffer.
+        {
+            continue; // Until none is left.
+        }
+
+        flush(); // To the web server.
+    }
+
+    g2ml_restoreTell($tell['username'], $tell['outcome']); // Now the notices.
+}
+
+/**
+ * E-mail every global administrator that a reset link was asked for. The
+ * message never carries the link, and says only what really happened: nothing
+ * about the account has changed until the link is used.
+ *
+ * @param  string $username  The account chosen.
+ * @param  string $outcome   'shown', 'emailed' or 'failed'.
+ * @return void
+ */
+function g2ml_restoreTell(string $username, string $outcome): void
+{
+    switch ($outcome) // What became of the link.
+    {
+        case 'emailed': // Accepted by the mail system.
+            $how = g2ml_wizardText('setup.restore_mail_emailed', 'The link was handed to the server\'s mail system, for that account\'s address.'); // Said.
+            break;
+        case 'shown': // On screen.
+            $how = g2ml_wizardText('setup.restore_mail_shown', 'The link was shown on screen to the person using the setup wizard.'); // Said plainly.
+            break;
+        default: // It could not be sent.
+            $how = g2ml_wizardText('setup.restore_mail_failed', 'The link could not be e-mailed, so nobody has it.'); // Said.
+            break;
     }
 
     g2ml_sendAdminNotices(
         g2ml_globalAdminAddresses(), // Every usable global administrator, the account included.
-        'Go2My.Link: a global administrator account is being restored', // The subject.
-        g2ml_wizardText('setup.restore_mail_heading', 'A global administrator account is being restored'), // The heading.
+        'Go2My.Link: a reset link was asked for a global administrator', // The subject.
+        g2ml_wizardText('setup.restore_mail_heading', 'A reset link was asked for a global administrator account'), // The heading.
         [
-            g2ml_wizardText('setup.restore_mail_who', 'Somebody who typed a code from a file on the server used the setup wizard to restore the account {name}.', ['name' => $username]), // What happened.
+            g2ml_wizardText('setup.restore_mail_who', 'Somebody who typed a code from a file on the server used the setup wizard and asked for a password reset link for the account {name}. The password changes only if the link is used.', ['name' => $username]), // What happened.
             $how, // How.
             g2ml_wizardText('setup.restore_mail_worry', 'If you did not expect this, somebody else may be able to read the server\'s files. Change the server\'s passwords and check the account at once.'), // What to do.
         ]

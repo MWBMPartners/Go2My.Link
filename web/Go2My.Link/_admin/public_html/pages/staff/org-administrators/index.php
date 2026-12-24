@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
         }
         else
         {
-            $actionSuccess = g2ml_words('org_restore.done', 'Done. That member is now an administrator of the organisation, and e-mails have been sent to them and to the other administrators.'); // Say so.
+            $actionSuccess = g2ml_words('org_restore.done', 'Done. That member is now an administrator of the organisation, and e-mails for them and any other administrators have been handed to the mail system.'); // Say so.
 
             if ($outcome['emailFailed'] > 0) // Somebody was not told.
             {
@@ -121,26 +121,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
 }
 
 // The organisation asked about, and its members.
-$organisation = null; // None yet.
-$members      = []; // None yet.
+$organisation = null;  // None yet.
+$members      = [];    // None yet.
+$membersCut   = false; // Whether the list stops at 200.
+$findTyped    = '';    // The member search.
 
-if ($orgTyped !== '' && $orgTyped !== '[default]') // Something to look up.
+if (isset($_GET['find']) && is_string($_GET['find'])) // A search.
 {
-    $row = dbSelectOne('SELECT `orgHandle`, `orgName` FROM `tblOrganisations` WHERE `orgHandle` = ? LIMIT 1', 's', [$orgTyped]); // By its handle.
+    $findTyped = trim($_GET['find']); // As typed.
+}
 
-    if (is_array($row)) // Found.
+if ($orgTyped !== '') // Something to look up.
+{
+    $found = g2ml_orgAdminFind($orgTyped); // The stored row, or why there is none to show.
+
+    if ($found['organisation'] !== null) // Found.
     {
-        $organisation = $row; // Kept.
-        $listed       = dbSelect('SELECT `u`.`userUID`, `u`.`username`, `u`.`email`, `u`.`isActive`, `u`.`isSuspended`, `u`.`emailVerified`, ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`orgHandle` = ? ORDER BY `u`.`username` LIMIT 200', 's', [$orgTyped]); // Its members.
-
-        if (is_array($listed)) // Read.
-        {
-            $members = $listed; // Shown below.
-        }
+        $organisation = $found['organisation']; // Kept.
+        $listed       = g2ml_orgAdminMembers((string) $organisation['orgHandle'], $findTyped); // Its members.
+        $members      = $listed['members']; // Shown below.
+        $membersCut   = $listed['cut']; // More than are shown.
     }
-    else
+    elseif ($actionError === '') // Nothing else to say first.
     {
-        $actionError = g2ml_words('org_restore.not_found', 'No organisation has that handle.'); // Say so.
+        $actionError = $found['error']; // Say why.
     }
 }
 ?>
@@ -170,10 +174,23 @@ if ($orgTyped !== '' && $orgTyped !== '[default]') // Something to look up.
 
         <?php if ($organisation !== null) { // An organisation to show. ?>
         <h2 class="h5 text-break"><?php echo g2ml_sanitiseOutput((string) $organisation['orgName']); // Its name. ?></h2>
-        <?php if (count($members) === 0) { // Nobody in it. ?>
+        <?php if ($membersCut || $findTyped !== '') { // Too many to list, or a search is showing. ?>
+        <?php if ($membersCut) { // Say the list is cut. ?>
+        <p class="alert alert-info" role="note"><?php echo g2ml_sanitiseOutput(g2ml_words('org_restore.cut', 'Only the first 200 members are shown. Search by user name or e-mail address to reach the others.')); // Why somebody may be missing. ?></p>
+        <?php } // End of the note. ?>
+        <form action="/staff/org-administrators" method="GET" class="mb-4">
+            <input type="hidden" name="org" value="<?php echo g2ml_sanitiseOutput((string) $organisation['orgHandle']); // Which organisation. ?>">
+            <label for="org-admin-find" class="form-label"><?php echo g2ml_sanitiseOutput(g2ml_words('org_restore.search_label', 'Part of a member\'s user name or e-mail address')); // The label. ?></label>
+            <input type="text" class="form-control mb-3" id="org-admin-find" name="find" maxlength="255" autocomplete="off" value="<?php echo g2ml_sanitiseOutput($findTyped); // As typed. ?>">
+            <button type="submit" class="btn btn-outline-primary"><?php echo g2ml_sanitiseOutput(g2ml_words('org_restore.search_button', 'Search members')); // Search. ?></button>
+        </form>
+        <?php } // End of the search. ?>
+        <?php if (count($members) === 0 && $findTyped !== '') { // The search found nobody. ?>
+        <p><?php echo g2ml_sanitiseOutput(g2ml_words('org_restore.search_none', 'No member of this organisation matches that.')); // Say so. ?></p>
+        <?php } elseif (count($members) === 0) { // Nobody in it. ?>
         <p><?php echo g2ml_sanitiseOutput(g2ml_words('org_restore.no_members', 'This organisation has no members, so there is nobody to choose.')); // Say so. ?></p>
         <?php } else { // Its members. ?>
-        <form action="/staff/org-administrators?org=<?php echo g2ml_sanitiseOutput(rawurlencode((string) $organisation['orgHandle'])); // Keeps it on the page. ?>" method="POST">
+        <form action="/staff/org-administrators?org=<?php echo g2ml_sanitiseOutput(rawurlencode((string) $organisation['orgHandle'])); // Keeps it on the page. ?>&amp;find=<?php echo g2ml_sanitiseOutput(rawurlencode($findTyped)); // And the search. ?>" method="POST">
             <?php echo g2ml_csrfField('org_restore'); // This form's token. ?>
             <input type="hidden" name="org" value="<?php echo g2ml_sanitiseOutput((string) $organisation['orgHandle']); // Which organisation. ?>">
             <fieldset class="mb-3">
