@@ -40,7 +40,7 @@ require_once dirname(__DIR__, 1) . '/../web/_functions/form_rate_limit.php';
 // ----------------------------------------------------------------------------
 
 // Every form key the limiter knows is accepted.
-test('g2ml_formRateLimitKeyIsValid: accepts exactly the six known keys', function (): void
+test('g2ml_formRateLimitKeyIsValid: accepts the known keys', function (): void
 {
     assert_true(g2ml_formRateLimitKeyIsValid('org_choice'), 'org_choice (#247) is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('register'), 'register is a recognised form key');
@@ -48,6 +48,19 @@ test('g2ml_formRateLimitKeyIsValid: accepts exactly the six known keys', functio
     assert_true(g2ml_formRateLimitKeyIsValid('password_reset'), 'password_reset is a recognised form key');
     assert_true(g2ml_formRateLimitKeyIsValid('login_failure'), 'login_failure is a recognised key (#332)');
     assert_true(g2ml_formRateLimitKeyIsValid('anonymous_link'), 'anonymous_link is a recognised key (#332)');
+    assert_true(g2ml_formRateLimitKeyIsValid('login_known'), 'login_known is a recognised key (#455)'); // Known connection, short count.
+    assert_true(g2ml_formRateLimitKeyIsValid('login_known_day'), 'login_known_day is a recognised key (#455)'); // Known connections, daily count.
+    assert_true(g2ml_formRateLimitKeyIsValid('login_account'), 'login_account is a recognised key (#455)'); // Strangers, daily count.
+});
+
+// The value counted against an account is keyed, and a new password starts fresh counts (#455).
+test('g2ml_signInCountHash: one value per account and password, never the number itself', function (): void
+{
+    $hash = g2ml_signInCountHash(7, 'stored-hash-a'); // One account and password.
+    assert_same(64, strlen($hash)); // A SHA-256 digest.
+    assert_same($hash, g2ml_signInCountHash(7, 'stored-hash-a')); // The same again.
+    assert_false($hash === g2ml_signInCountHash(8, 'stored-hash-a')); // Another account.
+    assert_false($hash === g2ml_signInCountHash(7, 'stored-hash-b')); // A new password.
 });
 
 // Anything that is not an exact known key is refused, including near-misses.

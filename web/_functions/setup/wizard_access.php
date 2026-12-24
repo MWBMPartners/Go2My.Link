@@ -27,7 +27,7 @@
  *   SIGN-IN   A working site with at least one global administrator who can
  *             sign in. The wizard has its own sign-in: the user name (or
  *             e-mail address) and password of a global administrator. The
- *             account must be switched on, not suspended, not locked out, not
+ *             account must be switched on, not suspended, not
  *             erased, not waiting for a forced password change, and must not
  *             use two-step sign-in (the wizard cannot check the second step
  *             yet, so such an account is refused rather than let in on the
@@ -421,7 +421,7 @@ function g2ml_wizardAccessMode(array $facts): array
  * PURE. Whether an account may sign in to the wizard.
  *
  * @param  array<string, mixed> $account  Keys: found, password_ok,
- *         is_global_admin, is_active, is_suspended, is_erased, is_locked_out,
+ *         is_global_admin, is_active, is_suspended, is_erased,
  *         two_factor_on, must_change_password (all bool). A missing key refuses.
  * @param  bool                 $passwordNeeded  False when only re-checking a
  *         signed-in account on a later request.
@@ -442,7 +442,9 @@ function g2ml_wizardSignInDecide(array $account, bool $passwordNeeded = true): s
     }
 
     $mustBeTrue  = array('is_global_admin', 'is_active'); // These must be exactly true.
-    $mustBeFalse = array('is_suspended', 'is_erased', 'is_locked_out'); // These must be exactly false.
+    // The site's sign-in lock is not looked at: the wizard counts its own wrong guesses, and a stranger must not
+    // be able to throw the owner out by locking the account on the ordinary sign-in page (#455, D-137).
+    $mustBeFalse = array('is_suspended', 'is_erased'); // These must be exactly false.
 
     foreach ($mustBeTrue as $key) // Each one.
     {
@@ -1553,10 +1555,9 @@ function g2ml_wizardDatabaseFacts(mysqli $db): array
 
     $facts['admins_any'] = g2ml_wizardCount($db, 'SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE ' . $role . " = 'GlobalAdmin'"); // Every global administrator.
 
-    // Global administrators who could sign in to the wizard: switched on, not suspended, not erased, not locked
-    // out now, without two-step sign-in and without a forced password change (the wizard refuses those two, so
+    // Global administrators who could sign in to the wizard: switched on, not suspended, not erased, without two-step sign-in and without a forced password change (the wizard refuses those two, so
     // counting them would hide the recovery route from a site whose only administrator is one of them).
-    $facts['admins_usable'] = g2ml_wizardCount($db, 'SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE ' . $role . " = 'GlobalAdmin' AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 AND NOT " . g2ml_wizardErasedSQL('u') . ' AND (`u`.`lockedUntil` IS NULL OR `u`.`lockedUntil` <= NOW()) AND `u`.`twoFactorEnabled` = 0 AND `u`.`forcePasswordReset` = 0'); // Usable ones.
+    $facts['admins_usable'] = g2ml_wizardCount($db, 'SELECT COUNT(*) FROM `tblUsers` AS `u` WHERE ' . $role . " = 'GlobalAdmin' AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 AND NOT " . g2ml_wizardErasedSQL('u') . ' AND `u`.`twoFactorEnabled` = 0 AND `u`.`forcePasswordReset` = 0'); // Usable ones.
 
     $mapTable = g2ml_wizardCount($db, "SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblLegacyImportMap'"); // The import's record table?
 
@@ -1593,7 +1594,7 @@ function g2ml_wizardAccountFacts(mysqli $db, string $login, #[\SensitiveParamete
     $facts = array('found' => false, 'password_ok' => false, 'user_uid' => 0, 'username' => '', 'error' => false); // Nobody yet.
 
     $sql = 'SELECT `u`.`userUID`, `u`.`username`, `u`.`passwordHash`, `u`.`isActive`, `u`.`isSuspended`, `u`.`twoFactorEnabled`, `u`.`forcePasswordReset`, ' // The account's facts...
-        . g2ml_effectiveRoleSQL('u') . ' AS `effectiveRole`, (`u`.`lockedUntil` IS NOT NULL AND `u`.`lockedUntil` > NOW()) AS `lockedNow`, ' // ...its role now and whether it is locked out...
+        . g2ml_effectiveRoleSQL('u') . ' AS `effectiveRole`, ' // ...its role now...
         . g2ml_wizardErasedSQL('u') . ' AS `erased` FROM `tblUsers` AS `u` WHERE '; // The facts the decision needs.
 
     $types  = ''; // The kinds of the values.
@@ -1678,7 +1679,6 @@ function g2ml_wizardAccountFacts(mysqli $db, string $login, #[\SensitiveParamete
         $facts['is_active']            = ((int) $account['isActive'] === 1);                // Switched on.
         $facts['is_suspended']         = ((int) $account['isSuspended'] === 1);             // Suspended.
         $facts['is_erased']            = ((int) $account['erased'] === 1);                  // Erased.
-        $facts['is_locked_out']        = ((int) $account['lockedNow'] === 1);               // Locked out by wrong passwords on the site.
         $facts['two_factor_on']        = ((int) $account['twoFactorEnabled'] === 1);        // Uses two-step sign-in.
         $facts['must_change_password'] = ((int) $account['forcePasswordReset'] === 1);      // Must change the password first.
 

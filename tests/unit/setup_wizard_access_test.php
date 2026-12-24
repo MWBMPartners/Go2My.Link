@@ -224,7 +224,7 @@ test('W7a sign-in: only a usable global administrator with the right password, n
     assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_active' => false))));
     assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_suspended' => true))));
     assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_erased' => true))));
-    assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_locked_out' => true))));
+    assert_same('', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_locked_out' => true))), 'the site\'s lock does not stop the wizard, which counts its own wrong guesses (#455)'); // A stray lock fact is ignored.
     assert_same('not_allowed', g2ml_wizardSignInDecide(g2ml_swa_account(array('is_active' => 1))), 'only exactly true counts');
     assert_same('two_factor', g2ml_wizardSignInDecide(g2ml_swa_account(array('two_factor_on' => true))));
     assert_same('two_factor', g2ml_wizardSignInDecide(g2ml_swa_account(array('two_factor_on' => null))));

@@ -23,6 +23,9 @@
  *     as the three forms
  *   - failed sign-ins (#332), which are never refused here: after enough of
  *     them the sign-in page asks for a CAPTCHA
+ *   - wrong passwords against one ACCOUNT (#455, D-171), which are refused
+ *     after a limit. These are counted per account, not per address: see
+ *     g2ml_signInCountHash() and loginUser() in auth.php
  *
  * WHAT HAPPENS WHEN THE COUNT CANNOT BE TAKEN (database fault, no lock, table
  * missing). The forms and the link form refuse ("fail closed"): each writes to
@@ -108,7 +111,9 @@ function g2ml_formRateLimitKeyIsValid(string $formKey): bool
     // 'org_choice' (#247, D-040): the one-off page where an erased person
     // answers what happens to their organisation.
     // 'verify_resend' (#293): asking for the address-confirmation e-mail again.
-    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice', 'verify_resend'];
+    // 'login_known', 'login_known_day', 'login_account' (#455, D-171): wrong
+    // passwords against one account.
+    $validFormKeys = ['register', 'contact', 'password_reset', 'login_failure', 'anonymous_link', 'org_choice', 'verify_resend', 'login_known', 'login_known_day', 'login_account']; // Every public key.
 
     // The counts that cap how many security records one address can cause
     // (#348, activity_logger.php). They refuse nobody.
@@ -211,6 +216,57 @@ function g2ml_formRateLimitIpHash(): string
 }
 
 // ============================================================================
+// 🔐 Counts that belong to an account (#455, D-171)
+// ============================================================================
+
+// Wrong passwords allowed per account in any 24 hours. Together they come to
+// 100, about what the old lock alone let through (five, then one every 15
+// minutes, so 96 to 100 a day). A stranger gets fewer than before.
+const G2ML_SIGNIN_STRANGER_DAILY_WRONG = 80; // From connections the account has never signed in from.
+const G2ML_SIGNIN_KNOWN_DAILY_WRONG    = 20; // From all the connections it has signed in from, together.
+
+/**
+ * The value stored in place of the address hash when the count belongs to an
+ * account. It is keyed, so a stored value does not reveal the account number.
+ * The stored password hash is part of it, so a new password starts fresh
+ * counts with nothing to delete.
+ *
+ * A PURE function apart from reading the secret key.
+ *
+ * @param  int    $userUID       The account.
+ * @param  string $passwordHash  Its stored password hash.
+ * @return string                64 lower-case hex characters.
+ */
+function g2ml_signInCountHash(int $userUID, #[\SensitiveParameter] string $passwordHash): string
+{
+    $secret = ''; // Start with no secret, as g2ml_formRateLimitIpHash() does.
+
+    if (defined('ENCRYPTION_KEY_SECONDARY')) // The key is set.
+    {
+        $secret = (string) ENCRYPTION_KEY_SECONDARY; // Use it.
+    }
+
+    return hash_hmac('sha256', $userUID . '|' . $passwordHash, $secret . '|sign-in-count'); // A different suffix from the address hash.
+}
+
+/**
+ * Forget every attempt counted under one name for one subject.
+ *
+ * @param  string $formKey      One of g2ml_formRateLimitKeyIsValid()'s keys.
+ * @param  string $subjectHash  From g2ml_signInCountHash().
+ * @return void
+ */
+function g2ml_formRateLimitForget(string $formKey, string $subjectHash): void
+{
+    $deleted = dbDelete('DELETE FROM `tblFormAttempts` WHERE `formKey` = ? AND `ipHash` = ?', 'ss', [$formKey, $subjectHash]); // Remove them.
+
+    if ($deleted === false) // The delete failed, so they stay and count.
+    {
+        g2ml_serverLog('[Go2My.Link] WARNING: g2ml_formRateLimitForget() could not remove the attempt records for "' . $formKey . '".'); // Say so.
+    }
+}
+
+// ============================================================================
 // 🔢 Count recent attempts
 // ============================================================================
 
@@ -220,10 +276,17 @@ function g2ml_formRateLimitIpHash(): string
  *
  * @param  string $formKey       One of g2ml_formRateLimitKeyIsValid()'s keys
  * @param  int    $windowSeconds How far back to count, in seconds
+ * @param  string $subjectHash   Count for this subject instead of the visitor's
+ *                                address (g2ml_signInCountHash())
  * @return int|null              The count, or null on a database fault
  */
-function g2ml_formRateLimitCount(string $formKey, int $windowSeconds): ?int
+function g2ml_formRateLimitCount(string $formKey, int $windowSeconds, string $subjectHash = ''): ?int
 {
+    if ($subjectHash === '') // No subject given, so the count is for the visitor's address.
+    {
+        $subjectHash = g2ml_formRateLimitIpHash(); // The address's keyed hash.
+    }
+
     $countRow = dbSelectOne(
         "SELECT COUNT(*) AS `attemptCount`
          FROM `tblFormAttempts`
@@ -231,7 +294,7 @@ function g2ml_formRateLimitCount(string $formKey, int $windowSeconds): ?int
            AND `ipHash` = ?
            AND `createdAt` >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? SECOND)",
         'ssi',
-        [$formKey, g2ml_formRateLimitIpHash(), $windowSeconds]
+        [$formKey, $subjectHash, $windowSeconds] // The form, the subject and the window.
     );
 
     // The count could not be read: a database fault, or no row came back.
@@ -268,13 +331,15 @@ function g2ml_formRateLimitCount(string $formKey, int $windowSeconds): ?int
  * @param  array<int, int|null>  $windows  Window in seconds => most attempts
  *                                          allowed in it; null counts the
  *                                          window but never refuses
+ * @param  string                $subjectHash  Count for this subject instead of
+ *                                          the visitor's address (#455)
  * @return array                 ['outcome' => 'allowed'|'limited'|'unavailable',
  *                                'attemptUID' => int|null (set when allowed),
  *                                'counts' => window => attempts found BEFORE
  *                                this one (empty when unavailable)]
  */
 #[\NoDiscard('the result says whether this attempt may go ahead')]
-function g2ml_formRateLimitReserve(string $formKey, array $windows): array
+function g2ml_formRateLimitReserve(string $formKey, array $windows, string $subjectHash = ''): array
 {
     $unavailable = ['outcome' => 'unavailable', 'attemptUID' => null, 'counts' => []];
 
@@ -287,9 +352,17 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
         return $unavailable;
     }
 
-    // The hash of the visitor's address, and the lock name made from it and the form name.
-    $ipHash   = g2ml_formRateLimitIpHash();
-    $lockName = 'g2ml_form_' . substr(hash('sha256', $formKey . '|' . $ipHash), 0, 40);
+    // The subject given, or else the hash of the visitor's address; and the lock name made from it and the form name.
+    if ($subjectHash === '') // No subject given.
+    {
+        $ipHash = g2ml_formRateLimitIpHash(); // Count for the address.
+    }
+    else // A subject was given.
+    {
+        $ipHash = $subjectHash; // Count for the subject.
+    }
+
+    $lockName = 'g2ml_form_' . substr(hash('sha256', $formKey . '|' . $ipHash), 0, 40); // One lock per form and subject.
 
     // Take a database lock for this visitor and form, waiting up to 5 seconds.
     $lockRow = dbSelectOne('SELECT GET_LOCK(?, 5) AS `gotLock`', 's', [$lockName]);
@@ -314,7 +387,7 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows): array
         // Count the attempts in each time window, and note whether any window is already full.
         foreach ($windows as $windowSeconds => $maximum)
         {
-            $currentCount = g2ml_formRateLimitCount($formKey, $windowSeconds);
+            $currentCount = g2ml_formRateLimitCount($formKey, $windowSeconds, $ipHash); // For the same subject.
 
             // If a count cannot be read, say it cannot be done.
             if ($currentCount === null)

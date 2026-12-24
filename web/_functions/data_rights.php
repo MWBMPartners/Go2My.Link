@@ -5999,8 +5999,8 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  *     address (not this person's), and an organisation with other members
  *     keeps working (D-022).
  *   - tblFormAttempts: it holds only a one-way scrambled form of an IP
- *     address, with nothing linking it to an account, and every row is
- *     deleted after about a day.
+ *     address or, for wrong passwords (#455), of an account number and its
+ *     stored password hash, and every row is deleted after about a day.
  *   - An organisation with other active members, and anything it holds.
  *
  * NOT REACHED: the web server's own PHP error log file, backups, copies held

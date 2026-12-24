@@ -757,7 +757,7 @@ if ($g2mlSetupMethod === 'POST') // Something to do.
             {
                 g2ml_wizardLog('refused an account that is not a usable global administrator'); // Logged.
                 $g2mlSetupStatus = 403; // Refused.
-                $g2mlSetupError  = g2ml_wizardText('setup.signin_not_allowed', 'This account cannot use the setup wizard. Only a global administrator whose account is switched on, not suspended and not locked can.'); // Said.
+                $g2mlSetupError  = g2ml_wizardText('setup.signin_not_allowed', 'This account cannot use the setup wizard. Only a global administrator whose account is switched on and not suspended can.'); // Said.
             }
             else // The database failed.
             {

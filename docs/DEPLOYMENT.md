@@ -2363,9 +2363,10 @@ broken. The state of the site decides the way in; nobody chooses it:
   from `_auth_keys/.install_token`. Once any global administrator exists,
   the install code is never offered again, even if the lock file has gone.
 - **A working site**: the wizard's own sign-in, for a global administrator only, typed again even when already
-  signed in to the dashboard. The account must be switched on, not suspended, not locked, not erased, must not
+  signed in to the dashboard. The account must be switched on, not suspended, not erased, must not
   be waiting for a forced password change, and must not use two-step sign-in (the wizard cannot check the
-  second step yet, so such an account is refused rather than let in on its password alone).
+  second step yet, so such an account is refused rather than let in on its password alone). A lock from wrong
+  passwords on the ordinary sign-in page does not apply here (#455): the wizard counts its own wrong guesses.
 - **A site nobody can sign in to** (the credentials file or the database cannot be read, the accounts table is
   broken, or no global administrator could sign in): a **recovery code**. A button writes it to
   `_auth_keys/.setup_recovery_token`; read it with SFTP or the file manager and paste it in. It works once, for
@@ -2852,6 +2853,22 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
    (a breach response does this), or has Terms waiting to be accepted. Do not ask for the account to be
    deleted: removing an organisation's last administrator can close the organisation, and a closed
    organisation's links are switched off (D-041). Consider a second, human administrator.
+
+## 🔐 Wrong passwords at sign-in (#455, D-171)
+
+Nothing to set up: no migration and no new setting. `tblFormAttempts` (migration `043`) holds the counts.
+
+- **A connection the account has signed in from before** (the address of its last sign-in or of a kept
+  sign-in; for IPv6 the whole /64 block) has its own counts. It can try `security.max_login_attempts` (5) wrong
+  passwords in `security.lockout_duration` (15 minutes), and 20 a day across all such connections. A lock caused
+  by strangers does not apply to it.
+- **Everybody else:** five wrong passwords in a row lock the account for 15 minutes. When the lock runs out the
+  count starts again. Strangers get 80 wrong passwords a day per account, then are refused until the day has
+  passed, even with the right password.
+- **Locked out on a new connection during an attack?** Reset the password: a new password starts fresh counts
+  and clears the lock.
+- If `tblFormAttempts` cannot be used, only the account lock applies, and it locks again after one wrong
+  password, as it did before #455.
 
 ## 🔒 SSL / HTTPS
 

@@ -334,7 +334,6 @@ test('W7a wizard (database): only a global administrator who could really sign i
         '`isActive` = 0'                                              => '`isActive` = 1',
         '`twoFactorEnabled` = 1'                                      => '`twoFactorEnabled` = 0',
         '`forcePasswordReset` = 1'                                    => '`forcePasswordReset` = 0',
-        '`lockedUntil` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR)'  => '`lockedUntil` = NULL',
         "`passwordHash` = '', `username` = '[erased-1]'"              => "`passwordHash` = '" . g2ml_hashPassword($g2mlSwa['secret']) . "', `username` = 'swa_admin'",
     ];
 
@@ -348,9 +347,14 @@ test('W7a wizard (database): only a global administrator who could really sign i
         g2ml_swa_i_set($admin, $mend);
     }
 
-    // A lock that has run out does not count.
-    g2ml_swa_i_set($admin, '`lockedUntil` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)');
+    // A lock from wrong passwords on the site does not count against the wizard (#455): a stranger could
+    // otherwise throw the only global administrator out of it.
+    g2ml_swa_i_set($admin, '`lockedUntil` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR)'); // Locked for another hour.
     assert_same(1, g2ml_swa_i_facts()['admins_usable']);
+    $account = g2ml_wizardAccountFacts(g2ml_swa_i_link(), 'swa_admin', $g2mlSwa['secret']); // Signing in while locked.
+    assert_same('', g2ml_wizardSignInDecide($account, true)); // Sign-in is allowed.
+    $again = g2ml_wizardAccountFacts(g2ml_swa_i_link(), '', '', $admin); // And the re-check of a running session.
+    assert_same('', g2ml_wizardSignInDecide($again, false)); // A running session stays.
     g2ml_swa_i_set($admin, '`lockedUntil` = NULL');
 
     // An expired global-administrator grant makes an ordinary account (#382): then it is an "other" account.

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔐 Strangers can no longer keep an account locked (#455, D-171)
+
+- After a lock ran out, every single wrong password locked the account for another 15 minutes. The count now
+  starts again, so it takes five.
+- A connection the account has signed in from before has its own limit, and is not held by a lock that strangers
+  caused.
+- New daily limits per account: 80 wrong passwords from unknown connections and 20 from known ones. A stranger
+  can try fewer passwords a day than before (80; the old lock let through about 100).
+- Wrong passwords sent at the same moment are now all counted.
+- The setup wizard no longer refuses a global administrator because of the sign-in page's lock.
+
 ### 🩹 Clearer refusals for bad input (#454)
 
 - A bulk row with a title over 255 characters now says the title is too long (`validation_failed`), not
