@@ -48,3 +48,18 @@ The owner's LLM Standing Rules apply here (adopted by decision D-051). The copy 
 - 🧠 **Three tiers, each with a model and an effort level** (owner, 2026-11-18): **gather** facts with Sonnet or Haiku at **medium** effort (may run in parallel); **analyse and plan** with **Opus at high** effort, one agent at a time; **implement** with Sonnet or Haiku at **medium** effort (Opus only when genuinely complex). Checking never uses a weaker model than the building. Other tools use the closest equivalents — see [working-rules.md](.claude/memory/working-rules.md) rule 4.
 - 🔎 **The polish check** (rule 14 in working-rules.md): nothing a visitor sees may look thrown together — own titles and share tags, the boring pages (404, empty, loading, error), no debug output or dev files, works at every screen size, consistent components, no dead controls. The parts a machine can check are unit tests (`tests/unit/site_polish_test.php`), run before every commit and in CI on pull requests and on pushes to alpha, beta, release-candidate and main; the rest is a browser run on the pages touched before reporting visitor-facing work, and on the whole site before each pull request.
 - 🔁 **Every change is reviewed by a different AI system from the one that built it** (Claude Code's work by Codex, and the other way round), round after round until a review comes back clean. **When:** the Codex review is done when a new version is ready to upload and put in place, not after each piece of work (D-136); a fresh Opus helper still reviews each piece. See [working-rules.md](.claude/memory/working-rules.md) rules 6 and 13.
+
+## Standing Rule: keep records, flag them, don't delete (owner directive, 2026-12-24)
+
+This applies to every session and every AI tool.
+
+**Unless legally required, database records are not removed.** Flag them instead (inactive, expired, revoked and so on, as fits), and log on the record:
+
+- when it was first created,
+- when it was last updated,
+- when it was deactivated,
+- when it expired.
+
+**Why:** it allows far more for troubleshooting, debugging and tracing.
+
+**Reading of "legally required" (Claude's, not the owner's words):** where data protection law requires personal data to go (an erasure request, or the end of a stated keeping time), empty the personal data and keep the flagged record with its dates.
