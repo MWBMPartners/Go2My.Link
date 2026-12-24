@@ -125,6 +125,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'urls.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'urls_bulk.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'analytics.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'erasures.php'; // Erasing a link for good (#447).
 
 // ============================================================================
 // ⏱️ Step 2: Start the response-time clock
@@ -594,7 +595,7 @@ $g2mlApiRouteTable = [
     ],
 ];
 
-// The one route shape with a parameter: the short code in urls/{code} and analytics/{code}.
+// The one route shape with a parameter: the short code in urls/{code}, analytics/{code} and erasures/{code}.
 $g2mlApiParamRouteTable = [
     'GET urls/{code}' => [
         'scope'   => 'urls:read',
@@ -607,6 +608,10 @@ $g2mlApiParamRouteTable = [
     'DELETE urls/{code}' => [
         'scope'   => 'urls:delete',
         'handler' => 'g2ml_apiHandleUrlsDelete',
+    ],
+    'POST erasures/{code}' => [ // Erase a link for good (#447, D-170).
+        'scope'   => 'urls:erase', // Its own permission; urls:delete does not include it.
+        'handler' => 'g2ml_apiHandleLinkErase', // In handlers/erasures.php.
     ],
     'GET analytics/{code}' => [
         'scope'   => 'analytics:read',
@@ -799,6 +804,11 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
     if ($g2mlApiHandlerException->getHttpStatusCode() === 503) // "Try again": say when (#434).
     {
         $g2mlApiErrorHeaders = ['Retry-After' => (string) G2ML_API_UNAVAILABLE_RETRY_SECONDS];
+    }
+
+    if ($g2mlApiHandlerException->getRetryAfter() !== null) // The handler knows how long (#447).
+    {
+        $g2mlApiErrorHeaders = ['Retry-After' => (string) $g2mlApiHandlerException->getRetryAfter()]; // Say that.
     }
 
     g2mlApiV1FinishRequest(

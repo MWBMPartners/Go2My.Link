@@ -65,6 +65,8 @@ require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTOR
 // The limit on switched-on links (#327), used by createShortURL() and by the
 // dashboard's edit page.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'link_limit.php';
+// g2ml_linkNotErasedSQL(): an erased link is not described (#447).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'link_erasure.php'; // The erased-link condition.
 
 // ============================================================================
 // 🔤 Custom short-code (alias) constraints — shared in one place (FG-001)
@@ -1781,7 +1783,7 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
     if ($useSharedCodes === true)
     {
         $linkRow = dbSelectOne(
-            $selectColumns . " WHERE s.`sharedShortCode` = ? LIMIT 1",
+            $selectColumns . " WHERE s.`sharedShortCode` = ? AND " . g2ml_linkNotErasedSQL('s') . " LIMIT 1", // Not an erased link (#447).
             's',
             [$shortCode]
         );
@@ -1789,7 +1791,7 @@ function g2ml_findLinkForInfo(string $shortCode, string $lookupDomain): ?array
     else
     {
         $linkRow = dbSelectOne(
-            $selectColumns . " WHERE s.`shortCode` = ? AND s.`orgHandle` = ? LIMIT 1",
+            $selectColumns . " WHERE s.`shortCode` = ? AND s.`orgHandle` = ? AND " . g2ml_linkNotErasedSQL('s') . " LIMIT 1", // Not an erased link (#447).
             'ss',
             [$shortCode, $domainOrg]
         );

@@ -207,6 +207,11 @@ if (function_exists('__')) {
                             <code>urls:delete</code> —
                             <?php if (function_exists('__')) { echo __('help.api.s4_urls_delete_desc'); } else { echo 'stop a link working. This does not delete it — the link stays in your account, switched off.'; } ?>
                         </li>
+                        <li>
+                            <strong><?php if (function_exists('__')) { echo __('help.api.s4_urls_erase_label'); } else { echo 'Permanently erase short links'; } // The permission's name. ?></strong>
+                            <code>urls:erase</code> —
+                            <?php if (function_exists('__')) { echo __('help.api.s4_urls_erase_desc'); } else { echo 'remove a link and what it held, for good, for example when a person asks your app to. This cannot be undone. Only links made through the API can be erased, and the permission above does not include this one.'; } // What it allows. ?>
+                        </li>
                         <li class="mb-2">
                             <strong><?php if (function_exists('__')) { echo __('help.api.s4_analytics_read_label'); } else { echo 'View click statistics'; } ?></strong>
                             <code>analytics:read</code> —

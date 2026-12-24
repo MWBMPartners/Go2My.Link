@@ -161,6 +161,7 @@ info:
     | `urls:read` | `GET /urls`, `GET /urls/{code}` |
     | `urls:write` | `POST /urls`, `PUT /urls/{code}`, `POST /urls/bulk` |
     | `urls:delete` | `DELETE /urls/{code}` |
+    | `urls:erase` | `POST /erasures/{code}`: erasing a link for good. `urls:delete` does not include it. |
     | `analytics:read` | `GET /analytics`, `GET /analytics/{code}` |
     | `qr:link` | Additional scope required (on top of `urls:write`) to use
       the CueRCode dynamic-QR create fields on `POST /urls` — checked when
@@ -286,6 +287,12 @@ info:
     | `invalid_json` | 400 | The body is not valid JSON. |
     | `validation_failed` | 422 | A field is missing or wrong (see `error.field`). |
     | `link_not_found` | 404 | No link with that code in your organisation. |
+    | `link_blocked_by_staff` | 409 | The link cannot be erased while staff have it blocked. |
+    | `link_not_erasable` | 403 | Only links made through the API can be erased. |
+    | `qr_uuid_mismatch` | 409 | The QR code id sent is not the one on the link. |
+    | `not_on_test_site` | 403 | Links cannot be erased from a test site. |
+    | `erasing_disabled` | 403 | Erasing is switched off. |
+    | `erase_limit_daily` | 429 | The daily limit on erasing was reached. |
     | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
     | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
     | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
@@ -893,6 +900,122 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /erasures/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        description: The short code of the link to erase.
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,50}$"
+          maxLength: 50
+        example: launch-2026
+      - $ref: "#/components/parameters/FormatParam"
+    post:
+      tags:
+        - URLs
+      operationId: eraseUrl
+      summary: Erase a short URL for good
+      description: |
+        Requires the `urls:erase` scope (`urls:delete` does not include it).
+        **This cannot be undone.** Use `DELETE /urls/{code}` to switch a link
+        off and keep it.
+
+        The destination, title, notes, tracking tags, QR code details, tags,
+        schedules, device and country rules, age check and LinksPage entries
+        are removed. The code is never given out again, and following it
+        gives "not found". Click counts are kept. Visitor details and the
+        destination in the link's activity history and the API request log are
+        cleared afterwards; `history_erased` says whether that has finished,
+        which takes at least ten minutes. Ask again to see.
+
+        It does **not** reach: backups, server log files, error-log entries
+        (kept 90 days), data-export files already made, LinksPage items typed
+        in by hand, your own app's data, or copies anyone else made.
+
+        Refused while Go2My.Link staff have the link blocked, for links not
+        made through the API, and from a test site. Each organisation may
+        erase 500 links in any 24 hours, unless the operator sets another
+        number. Sending the same request again after it has worked gives the
+        same reply and counts nothing.
+
+        Do not put names or addresses in custom codes: the code stays.
+      x-required-scope: urls:erase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkEraseRequest"
+            examples:
+              default:
+                value:
+                  confirm: "erase"
+                  reference: "ticket-4471"
+      responses:
+        "200":
+          description: The link is erased.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkEraseSuccessEnvelope"
+            application/xml:
+              schema:
+                $ref: "#/components/schemas/LinkEraseSuccessEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            The key lacks `urls:erase` or the plan has no API access; or the
+            link was not made through the API (`link_not_erasable`), this is a
+            test site (`not_on_test_site`) or erasing is switched off
+            (`erasing_disabled`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+            application/xml:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: |
+            Staff have blocked the link (`link_blocked_by_staff`), or the link
+            has a QR code and `qr_external_uuid` is missing or different
+            (`qr_uuid_mismatch`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+            application/xml:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          description: |
+            A request limit (as on every route), or the daily limit on erasing
+            (`erase_limit_daily`). `Retry-After` says how long to wait.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+            application/xml:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "500":
@@ -1959,6 +2082,58 @@ components:
           const: success
         data:
           $ref: "#/components/schemas/ShortUrlDeleteResult"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+    LinkEraseRequest:
+      type: object
+      required:
+        - confirm
+      properties:
+        confirm:
+          type: string
+          const: erase
+          description: Must be the word "erase".
+        qr_external_uuid:
+          type: string
+          description: Required when the link has a QR code; must be that code's id.
+        reference:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,64}$"
+          maxLength: 64
+          description: Your own reference for this request, kept in our record of the erasure. It must not be personal data.
+    LinkEraseResult:
+      type: object
+      required:
+        - short_code
+        - erased
+        - erased_at
+        - history_erased
+      properties:
+        short_code:
+          type: string
+          example: "launch-2026"
+        erased:
+          type: boolean
+          const: true
+        erased_at:
+          type: string
+          description: When the link was erased (UTC).
+          example: "2026-12-24 09:30:00"
+        history_erased:
+          type: boolean
+          description: Whether clearing the link's activity history and request log has finished.
+    LinkEraseSuccessEnvelope:
+      type: object
+      required:
+        - status
+        - data
+        - meta
+      properties:
+        status:
+          type: string
+          const: success
+        data:
+          $ref: "#/components/schemas/LinkEraseResult"
         meta:
           $ref: "#/components/schemas/ResponseMeta"
     ShortUrlBulkCreateItem:

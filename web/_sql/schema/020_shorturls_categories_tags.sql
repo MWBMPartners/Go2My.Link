@@ -195,6 +195,11 @@ CREATE TABLE IF NOT EXISTS `tblShortURLs` (
     `staffPreviousIsActive` TINYINT(1) UNSIGNED DEFAULT NULL
         COMMENT 'What isActive goes back to when staff remove the block (#325, D-026): 1 on, 0 off; set to 0 if the owner or account erasure switches the link off meanwhile; NULL when there is no staff block',
 
+    -- #447: erased at an app's request. The row stays so that the code is
+    -- never used again; everything the link held is emptied.
+    `erasedAt`              DATETIME            DEFAULT NULL
+        COMMENT 'UTC time the link was erased (#447); NULL for every other link',
+
     -- Date range
     `startDate`             DATETIME            DEFAULT NULL
         COMMENT 'When this short URL becomes active (NULL = immediately)',
@@ -256,7 +261,22 @@ CREATE TABLE IF NOT EXISTS `tblShortURLs` (
     -- #325: a link under a staff block is always switched off. (Enforced by
     -- MySQL 8.0.16 or newer and by MariaDB 10.2 or newer.)
     CONSTRAINT `CK_url_staff_disabled_off`
-        CHECK (`staffDisabledAt` IS NULL OR `isActive` = 0)
+        CHECK (`staffDisabledAt` IS NULL OR `isActive` = 0),
+    -- #447: an erased link is off and empty, and nothing can fill it in again.
+    CONSTRAINT `CK_url_erased_empty`
+        CHECK (`erasedAt` IS NULL OR (`isActive` = 0
+            AND `destinationURL` IS NULL
+            AND `redirectAlias` IS NULL
+            AND `title` IS NULL
+            AND `urlNotes` IS NULL
+            AND `utmSource` IS NULL
+            AND `utmMedium` IS NULL
+            AND `utmCampaign` IS NULL
+            AND `utmTerm` IS NULL
+            AND `utmContent` IS NULL
+            AND `qrCodeExternalID` IS NULL
+            AND `qrCodeExternalUUID` IS NULL
+            AND `qrCodeLinkedAt` IS NULL))
 
     -- NOTE: categoryID is a logical FK to tblCategories.categoryID but cannot
     -- be enforced as a database constraint because tblCategories uses a composite

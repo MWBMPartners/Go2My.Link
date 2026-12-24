@@ -80,7 +80,7 @@ $isAdmin     = canManageOrg($orgHandle);
         $domains        = getOrgDomains($orgHandle);
         $shortDomains   = getOrgShortDomains($orgHandle);
         $linkCount      = dbSelectOne(
-            "SELECT COUNT(*) AS cnt FROM tblShortURLs WHERE orgHandle = ?",
+            "SELECT COUNT(*) AS cnt FROM tblShortURLs WHERE orgHandle = ? AND " . g2ml_linkNotErasedSQL(), // Erased links are not counted (#447).
             's',
             [$orgHandle]
         );

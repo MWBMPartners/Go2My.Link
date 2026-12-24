@@ -74,6 +74,8 @@ unset($g2mlGuardScriptPath);
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
 require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+// g2ml_linkNotErasedSQL(): every route treats an erased link as not there (#447).
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'link_erasure.php'; // The erased-link condition.
 
 // ============================================================================
 // 🔧 Internal helpers (shared by every handler in this file)
@@ -829,7 +831,7 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     }
 
     // Always filter by organisation and by ids after the cursor; filters are added below.
-    $whereConditions = ['s.orgHandle = ?', 's.urlUID > ?'];
+    $whereConditions = ['s.orgHandle = ?', 's.urlUID > ?', g2ml_linkNotErasedSQL('s')]; // Erased links are not listed (#447).
     $whereTypes      = 'si';
     $whereParams     = [$orgHandle, $afterCursor];
 
@@ -967,6 +969,7 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
         . 'FROM tblShortURLs s '
         . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
+        . 'AND ' . g2ml_linkNotErasedSQL('s') . ' ' // An erased link is not there (#447).
         . 'LIMIT 1',
         'ss' . $ownerTypes, // Bind types, the owner's included.
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
@@ -1022,7 +1025,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     [$ownerSQL, $ownerTypes, $ownerParams] = g2ml_apiUrlsOwnerLimit($keyRow, 's.createdByUserUID'); // The owner limit, when there is one (#453).
 
     $existing = dbSelectOne(
-        'SELECT s.urlUID, s.clickCount FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' LIMIT 1', // With the owner limit, when there is one.
+        'SELECT s.urlUID, s.clickCount FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' AND ' . g2ml_linkNotErasedSQL('s') . ' LIMIT 1', // With the owner limit, and never an erased link (#447).
         'ss' . $ownerTypes, // Bind types, the owner's included.
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
@@ -1132,6 +1135,8 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         $setTypes  .= $writeTypes; // Its bind type.
         $setParams  = array_merge($setParams, $writeParams); // Its value.
 
+        $updateSQL .= ' AND ' . g2ml_linkNotErasedSQL(); // Erased while we were reading: change nothing (#447).
+
         // Run the UPDATE.
         $updateResult = dbUpdate($updateSQL, $setTypes, $setParams);
 
@@ -1162,6 +1167,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
         . 'FROM tblShortURLs s '
         . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
+        . 'AND ' . g2ml_linkNotErasedSQL('s') . ' ' // An erased link is not there (#447).
         . 'LIMIT 1',
         'ss' . $ownerTypes, // Bind types, the owner's included.
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
@@ -1173,10 +1179,10 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         throw g2ml_apiUnreadableError();
     }
 
-    // No row on reload is a server fault.
+    // No row on reload: it was erased while this change was being made (#447).
     if ($updatedRow === null)
     {
-        throw new RuntimeException('Updated short URL row could not be reloaded.');
+        throw new G2mlApiHandlerException(404, 'No such short URL in this account.', null, 'link_not_found'); // The usual answer.
     }
 
     // Put the click figure read before the save onto the row as stored now.
@@ -1222,7 +1228,7 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
 
     $affectedRows = dbUpdate(
         'UPDATE tblShortURLs SET isActive = 0, `staffPreviousIsActive` = IF(`staffDisabledAt` IS NULL, NULL, 0) '
-        . 'WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL, // With the owner limit, when there is one.
+        . 'WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL . ' AND ' . g2ml_linkNotErasedSQL(), // With the owner limit, and never an erased link (#447).
         'ss' . $ownerTypes, // Bind types, the owner's included.
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
@@ -1237,7 +1243,7 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
     if ($affectedRows === 0)
     {
         $existing = dbSelectOne(
-            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL . ' LIMIT 1', // With the owner limit, when there is one.
+            'SELECT urlUID FROM tblShortURLs WHERE shortCode = ? AND orgHandle = ?' . $ownerSQL . ' AND ' . g2ml_linkNotErasedSQL() . ' LIMIT 1', // With the owner limit, and never an erased link (#447).
             'ss' . $ownerTypes, // Bind types, the owner's included.
             array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
         );

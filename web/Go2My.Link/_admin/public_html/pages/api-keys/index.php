@@ -134,6 +134,17 @@ $scopeLabels = [
     'qr:link'        => 'Link dynamic QR codes (CueRCode)',
 ];
 
+// Erasing for good (#447). It cannot be undone, so it says so, and like every
+// permission here it is only given when somebody ticks it.
+$eraseScopeLabel = 'Permanently erase short links (cannot be undone)'; // When there is no translation.
+
+if (function_exists('__') && __('api_keys.scope_urls_erase') !== 'api_keys.scope_urls_erase') // A translation exists.
+{
+    $eraseScopeLabel = __('api_keys.scope_urls_erase'); // Use it.
+}
+
+$scopeLabels['urls:erase'] = $eraseScopeLabel; // Shown with the others.
+
 // The permissions a key may be given.
 $availableScopes = g2ml_apiValidScopesList();
 

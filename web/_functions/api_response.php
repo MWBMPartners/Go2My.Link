@@ -496,6 +496,7 @@ class G2mlApiHandlerException extends RuntimeException
     private ?string $errorCode; // The stable name (#360), or null for the status's own.
     /** @var array<string, mixed> */
     private array $details; // Extra fields for the error body (#358).
+    private ?int $retryAfter; // Seconds to wait before trying again (#447), or null.
 
     /**
      * @param int         $httpStatusCode  The HTTP status code to send (e.g. 404, 409, 422).
@@ -503,8 +504,9 @@ class G2mlApiHandlerException extends RuntimeException
      * @param string|null $field           Optional offending field name, for validation errors.
      * @param string|null $errorCode       Optional stable name for the refusal (#360).
      * @param array<string, mixed> $details  Optional extra fields for the error body (#358).
+     * @param int|null    $retryAfter      Optional Retry-After, in seconds (#447).
      */
-    public function __construct(int $httpStatusCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = [])
+    public function __construct(int $httpStatusCode, string $message, ?string $field = null, ?string $errorCode = null, array $details = [], ?int $retryAfter = null)
     {
         parent::__construct($message);
 
@@ -512,6 +514,15 @@ class G2mlApiHandlerException extends RuntimeException
         $this->field           = $field;
         $this->errorCode       = $errorCode; // Kept for the front controller.
         $this->details         = $details;   // Kept for the front controller.
+        $this->retryAfter      = $retryAfter; // Kept for the front controller.
+    }
+
+    /**
+     * @return int|null  Seconds to wait before trying again, or null when not said.
+     */
+    public function getRetryAfter(): ?int
+    {
+        return $this->retryAfter; // As given.
     }
 
     /**
@@ -566,13 +577,14 @@ function g2ml_apiParamRoutePrefixes(): array
     return [
         'urls',
         'analytics',
+        'erasures', // Erasing a link for good (#447).
     ];
 }
 
 /**
  * Attempt to match a parameterised "METHOD <prefix>/{code}" route, where
- * <prefix> is one of g2ml_apiParamRoutePrefixes() (currently 'urls' and
- * 'analytics').
+ * <prefix> is one of g2ml_apiParamRoutePrefixes() (currently 'urls',
+ * 'analytics' and 'erasures').
  *
  * Pure and DB-free (no superglobals, no side effects) so it is directly
  * unit-testable. The front controller's route table stays a tiny, explicit

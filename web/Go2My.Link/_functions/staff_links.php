@@ -27,7 +27,10 @@
  * for its owner (My Links, the edit page, the API, account erasure) set it to 0
  * on a blocked link, so such a link stays off.
  *
- * Dependencies: db_query.php, activity_logger.php
+ * A link erased at an app's request (#447, D-170) has nothing left to block:
+ * it is shown as "erased" and neither button does anything.
+ *
+ * Dependencies: db_query.php, activity_logger.php, link_erasure.php
  *
  * @package    Go2My.Link
  * @subpackage ComponentA
@@ -56,6 +59,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath);
 
+// g2ml_linkErasureSchemaHas() and g2ml_linkNotErasedSQL() (#447).
+require_once dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'link_erasure.php'; // The erased-link conditions.
+
 /**
  * The longest reason kept, in characters (tblShortURLs.staffDisableReason).
  */
@@ -76,6 +82,21 @@ const G2ML_STAFF_LINK_SELECT = 'SELECT `s`.`urlUID`, `s`.`orgHandle`, `s`.`short
     LEFT JOIN `tblOrganisations` AS `o` ON `o`.`orgHandle` = `s`.`orgHandle`
     LEFT JOIN `tblUsers` AS `u` ON `u`.`userUID` = `s`.`createdByUserUID`
     LEFT JOIN `tblUsers` AS `a` ON `a`.`userUID` = `s`.`staffDisabledByUserUID`';
+
+/**
+ * The staff look-up, with the erasure date when migration 064 has run (#447).
+ *
+ * @return string  The SELECT and its joins; nothing from a request is in it.
+ */
+function g2ml_staffLinkSelect(): string
+{
+    if (!g2ml_linkErasureSchemaHas('column')) // Before the migration.
+    {
+        return G2ML_STAFF_LINK_SELECT; // As it was.
+    }
+
+    return str_replace('`s`.`qrCodeExternalUUID`,', '`s`.`qrCodeExternalUUID`, `s`.`erasedAt`,', G2ML_STAFF_LINK_SELECT); // With the date.
+}
 
 /**
  * One piece of the staff screen's wording: the translation when there is one,
@@ -210,13 +231,13 @@ function g2ml_staffFindLinks(string $code, string $domain = ''): array|false
     }
 
     // Start with the plain query by short code.
-    $sql    = G2ML_STAFF_LINK_SELECT . ' WHERE `s`.`shortCode` = ?';
+    $sql    = g2ml_staffLinkSelect() . ' WHERE `s`.`shortCode` = ?'; // By code.
     $types  = 's';
     $params = [$code];
 
     if ($domain === '' && strlen($code) === 36) // As long as a QR code's id (#362).
     {
-        $sql    = G2ML_STAFF_LINK_SELECT . ' WHERE (`s`.`shortCode` = ? OR `s`.`qrCodeExternalUUID` = ?)'; // Either.
+        $sql    = g2ml_staffLinkSelect() . ' WHERE (`s`.`shortCode` = ? OR `s`.`qrCodeExternalUUID` = ?)'; // Either.
         $types  = 'ss'; // Two values.
         $params = [$code, $code]; // The same text for both.
     }
@@ -256,7 +277,7 @@ function g2ml_staffFindLinks(string $code, string $domain = ''): array|false
  */
 function g2ml_staffGetLink(int $urlUID): ?array
 {
-    $row = dbSelectOne(G2ML_STAFF_LINK_SELECT . ' WHERE `s`.`urlUID` = ? LIMIT 1', 'i', [$urlUID]);
+    $row = dbSelectOne(g2ml_staffLinkSelect() . ' WHERE `s`.`urlUID` = ? LIMIT 1', 'i', [$urlUID]); // By row number.
 
     // A database failure is turned into null, the same as no row.
     if ($row === false)
@@ -272,10 +293,16 @@ function g2ml_staffGetLink(int $urlUID): ?array
  * compares with the database's UTC clock.
  *
  * @param  array<string, mixed> $link
- * @return string  'staff_off', 'off', 'scheduled', 'ended' or 'on'.
+ * @return string  'erased', 'staff_off', 'off', 'scheduled', 'ended' or 'on'.
  */
 function g2ml_staffLinkStatus(array $link): string
 {
+    if (!empty($link['erasedAt'])) // Erased at an app's request (#447).
+    {
+        return 'erased'; // Nothing is left of it.
+    }
+
+    // The steps below are in the order a link is judged.
     if (!empty($link['staffDisabledAt']))
     {
         return 'staff_off';
@@ -318,7 +345,7 @@ function g2ml_staffLinkStatus(array $link): string
  * @param  int    $staffUserUID  The signed-in GlobalAdmin.
  * @param  string $reason        Optional; cut to 500 characters.
  * @return array{success: bool, errorCode: string, logged: bool, restoredActive: bool}
- *         errorCode is '', 'invalid', 'not_found', 'no_change' or 'failed'.
+ *         errorCode is '', 'invalid', 'not_found', 'erased', 'no_change' or 'failed'.
  *         restoredActive is true only when 'unblock' left the link switched on.
  */
 function g2ml_staffSetLinkState(int $urlUID, string $change, int $staffUserUID, string $reason = ''): array
@@ -334,8 +361,18 @@ function g2ml_staffSetLinkState(int $urlUID, string $change, int $staffUserUID, 
         return $result;
     }
 
+    $current = g2ml_staffGetLink($urlUID); // As it is now.
+
+    // An erased link cannot be blocked or unblocked (#447).
+    if ($current !== null && !empty($current['erasedAt'])) // Its row says it was erased.
+    {
+        $result['errorCode'] = 'erased'; // Say so.
+
+        return $result; // Stop here.
+    }
+
     // The link does not exist, or could not be read.
-    if (g2ml_staffGetLink($urlUID) === null)
+    if ($current === null) // No such link.
     {
         $result['errorCode'] = 'not_found';
 
@@ -363,7 +400,7 @@ function g2ml_staffSetLinkState(int $urlUID, string $change, int $staffUserUID, 
              SET `staffPreviousIsActive` = `isActive`, `isActive` = 0,
                  `staffDisabledAt` = UTC_TIMESTAMP(),
                  `staffDisabledByUserUID` = ?, `staffDisableReason` = ?
-             WHERE `urlUID` = ? AND `staffDisabledAt` IS NULL',
+             WHERE `urlUID` = ? AND `staffDisabledAt` IS NULL AND ' . g2ml_linkNotErasedSQL(),
             'isi',
             [$staffUserUID, $storedReason, $urlUID]
         );

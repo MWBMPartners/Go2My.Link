@@ -193,6 +193,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
         {
             $actionError = g2ml_staffText('staff_links.error_not_found', 'That link no longer exists.');
         }
+        elseif ($result['errorCode'] === 'erased') // Erased at an app's request (#447).
+        {
+            $actionError = g2ml_staffText('staff_links.error_erased', 'That link has been erased. There is nothing left to block.'); // Say why.
+        }
         elseif ($result['errorCode'] === 'no_change')
         {
             $actionError = g2ml_staffText('staff_links.error_no_change', 'Nothing changed: the link was already in that state.');
@@ -290,6 +294,11 @@ if ($askUID > 0 && ($askChange === 'off' || $askChange === 'unblock'))
     {
         $actionError = g2ml_staffText('staff_links.error_not_found', 'That link no longer exists.');
     }
+    elseif (g2ml_staffLinkStatus($confirmLink) === 'erased') // Nothing to block (#447).
+    {
+        $confirmLink = null; // Nothing to confirm.
+        $actionError = g2ml_staffText('staff_links.error_erased', 'That link has been erased. There is nothing left to block.'); // Say why.
+    }
     elseif (!empty($confirmLink['staffDisabledAt']) !== ($askChange === 'unblock'))
     {
         // Already blocked, or no block to remove: nothing to confirm.
@@ -352,6 +361,7 @@ else
 
 // For each status of a link: the badge colour and the words shown.
 $statusLabels = [
+    'erased'    => ['bg-dark', g2ml_staffText('staff_links.status_erased', 'Erased at an app\'s request')], // Nothing left (#447).
     'staff_off' => ['bg-danger', g2ml_staffText('staff_links.status_staff_off', 'Switched off by staff')],
     'off'       => ['bg-secondary', g2ml_staffText('staff_links.status_off', 'Switched off (not by staff)')],
     'scheduled' => ['bg-info text-dark', g2ml_staffText('staff_links.status_scheduled', 'Switched on, not started yet')],
@@ -504,7 +514,7 @@ $statusLabels = [
 
                 <?php /* No change waiting for confirmation: show the buttons that start one. */ if ($confirmLink === null) { ?>
                 <div class="d-flex flex-wrap gap-2 mt-3">
-                    <?php /* Only a link not yet blocked can be switched off. */ if ($linkStatus !== 'staff_off') { ?>
+                    <?php /* Only a link not yet blocked, and not erased, can be switched off. */ if ($linkStatus !== 'staff_off' && $linkStatus !== 'erased') { ?>
                     <a class="btn btn-outline-danger" href="<?php echo g2ml_sanitiseOutput($changeBase . 'off'); ?>">
                         <?php echo g2ml_sanitiseOutput(g2ml_staffText('staff_links.button_off', 'Switch off')); ?>
                         <span class="visually-hidden"><?php echo g2ml_sanitiseOutput($link['shortCode'] . ' (' . $link['orgHandle'] . ')'); ?></span>

@@ -126,6 +126,10 @@
 -- applies at every hop of an alias chain. Needs the column from schema 020 or
 -- migration 046.
 --
+-- 🧽 #447 — a link erased at an app's request (erasedAt is set) is answered as
+-- 'not_found': the row only stays so that its code is never used again. Needs
+-- the column from schema 020 or migration 064: WITHOUT IT EVERY LOOKUP FAILS.
+--
 -- @package    Go2My.Link
 -- @subpackage Database
 -- @author     MWBM Partners Ltd (MWservices)
@@ -296,6 +300,8 @@ BEGIN
                     v_found
                 FROM   `tblShortURLs` s
                 WHERE  s.`sharedShortCode` = CONVERT(v_currentCode USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                   -- #447: an erased link is not found.
+                   AND s.`erasedAt` IS NULL
                 LIMIT  1;
 
                 -- From here on the link's owner is the organisation: its
@@ -337,6 +343,8 @@ BEGIN
                 FROM   `tblShortURLs` s
                 WHERE  s.`shortCode` = CONVERT(v_currentCode USING utf8mb4) COLLATE utf8mb4_unicode_ci
                    AND s.`orgHandle` = CONVERT(v_orgHandle USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                   -- #447: an erased link is not found.
+                   AND s.`erasedAt` IS NULL
                 LIMIT  1;
             END IF;
 
