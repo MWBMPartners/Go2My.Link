@@ -231,6 +231,7 @@ function g2ml_oldStageAccess(array $context): array
         'user_uid'         => $grant['user_uid'],        // The account.
         'reauth_at'        => $reauthAt,                 // From the server-side session only.
         'typed_at'         => $typedAt,                  // From the server-side session only.
+        'ignore_sign_in_lock' => true,                   // The sign-in page's lock does not apply here (#455).
     ));
 
     if ($decision['allowed'] !== true || $decision['mode'] !== 'global_admin') // No.

@@ -255,17 +255,12 @@ test('decision register: D numbers run from 1 with no gap and none is lost (#315
     // 118 records existed when this check was written; the register only grows.
     assert_true(count($numbers) >= 118, 'Only ' . count($numbers) . ' decision records are left');
     // Numbers taken by work on another branch that has not been combined yet. The record is written there.
-    // Take a number off this list once its record is here.
+    // This test fails once a record with such a number is here, so that the number is taken off the list.
     $reserved = array(170); // D-170 (noted 2026-12-24, while building #455).
-    $expected = array();    // Every number up to the highest, leaving out a reserved one that is not here yet.
+    $arrived  = array_values(array_intersect($reserved, $numbers)); // Reserved numbers that now have a record.
+    assert_same(array(), $arrived, 'A reserved decision number has its record now: take it off the list in this test'); // Keep the list honest.
 
-    foreach (range(1, max($numbers)) as $number) // Each number up to the highest.
-    {
-        if (in_array($number, $reserved, true) === false || in_array($number, $numbers, true)) // Expected unless reserved and absent.
-        {
-            $expected[] = $number; // Must be present.
-        }
-    }
+    $expected = array_values(array_diff(range(1, max($numbers)), $reserved)); // Every number up to the highest, but the reserved ones.
 
     assert_same($expected, $numbers, 'A decision number is missing or repeated'); // No other gap, and no number twice.
 });

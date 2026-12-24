@@ -219,11 +219,36 @@ function g2ml_formRateLimitIpHash(): string
 // 🔐 Counts that belong to an account (#455, D-171)
 // ============================================================================
 
-// Wrong passwords allowed per account in any 24 hours. Together they come to
-// 100, about what the old lock alone let through (five, then one every 15
-// minutes, so 96 to 100 a day). A stranger gets fewer than before.
-const G2ML_SIGNIN_STRANGER_DAILY_WRONG = 80; // From connections the account has never signed in from.
-const G2ML_SIGNIN_KNOWN_DAILY_WRONG    = 20; // From all the connections it has signed in from, together.
+// The most wrong passwords tried per account in any 24 hours, known and unknown connections together. The old
+// lock let through one per lock-out period after the first few, so 96 a day at the default 15 minutes.
+const G2ML_SIGNIN_MOST_DAILY_WRONG = 96; // Never more than this, however short the lock-out is set.
+
+/**
+ * The day's limits of wrong passwords per account, worked out from the lock-out
+ * setting so that they are never more than the old lock let through in a day:
+ * one per lock-out period, and at most 96. A fifth of them is kept for
+ * connections the account has signed in from, and the rest is for strangers.
+ *
+ * A PURE function.
+ *
+ * @param  int $lockoutSeconds  security.lockout_duration.
+ * @return array{stranger: int, known: int}|null  Null when the setting allows
+ *         fewer than 2 a day, which cannot be split: the counts are then not
+ *         used, and only the account lock applies, as it did before #455.
+ */
+function g2ml_signInDailyLimits(int $lockoutSeconds): ?array
+{
+    $total = min(G2ML_SIGNIN_MOST_DAILY_WRONG, intdiv(86400, max(1, $lockoutSeconds))); // One per lock-out period in a day.
+
+    if ($total < 2) // A lock of more than half a day.
+    {
+        return null; // The old lock alone is stricter than any split.
+    }
+
+    $known = max(1, intdiv($total, 5)); // The known connections' share.
+
+    return ['stranger' => $total - $known, 'known' => $known]; // Together they are the total.
+}
 
 /**
  * The value stored in place of the address hash when the count belongs to an
@@ -235,9 +260,11 @@ const G2ML_SIGNIN_KNOWN_DAILY_WRONG    = 20; // From all the connections it has 
  *
  * @param  int    $userUID       The account.
  * @param  string $passwordHash  Its stored password hash.
+ * @param  string $address       For a count that belongs to one connection,
+ *                               its address; empty for a count for the account.
  * @return string                64 lower-case hex characters.
  */
-function g2ml_signInCountHash(int $userUID, #[\SensitiveParameter] string $passwordHash): string
+function g2ml_signInCountHash(int $userUID, #[\SensitiveParameter] string $passwordHash, string $address = ''): string
 {
     $secret = ''; // Start with no secret, as g2ml_formRateLimitIpHash() does.
 
@@ -246,7 +273,7 @@ function g2ml_signInCountHash(int $userUID, #[\SensitiveParameter] string $passw
         $secret = (string) ENCRYPTION_KEY_SECONDARY; // Use it.
     }
 
-    return hash_hmac('sha256', $userUID . '|' . $passwordHash, $secret . '|sign-in-count'); // A different suffix from the address hash.
+    return hash_hmac('sha256', $userUID . '|' . $passwordHash . '|' . $address, $secret . '|sign-in-count'); // A different suffix from the address hash.
 }
 
 /**
@@ -336,7 +363,9 @@ function g2ml_formRateLimitCount(string $formKey, int $windowSeconds, string $su
  * @return array                 ['outcome' => 'allowed'|'limited'|'unavailable',
  *                                'attemptUID' => int|null (set when allowed),
  *                                'counts' => window => attempts found BEFORE
- *                                this one (empty when unavailable)]
+ *                                this one (empty when unavailable)]. When the
+ *                                database lock was not free in time, the
+ *                                'unavailable' answer also has 'busy' => true.
  */
 #[\NoDiscard('the result says whether this attempt may go ahead')]
 function g2ml_formRateLimitReserve(string $formKey, array $windows, string $subjectHash = ''): array
@@ -371,6 +400,12 @@ function g2ml_formRateLimitReserve(string $formKey, array $windows, string $subj
     if (!is_array($lockRow) || (int) $lockRow['gotLock'] !== 1)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_formRateLimitReserve() could not get its database lock for "' . $formKey . '".');
+
+        // The lock was asked for and not given: somebody else held it the whole time (#455).
+        if (is_array($lockRow) && $lockRow['gotLock'] !== null) // An answer of 0, not an error.
+        {
+            $unavailable['busy'] = true; // Sign-in refuses on this, rather than try the password uncounted.
+        }
 
         // Say it cannot be done.
         return $unavailable;

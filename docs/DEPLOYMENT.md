@@ -2859,16 +2859,21 @@ none of it has been checked on the live site.** Do it on the live copy, and tick
 Nothing to set up: no migration and no new setting. `tblFormAttempts` (migration `043`) holds the counts.
 
 - **A connection the account has signed in from before** (the address of its last sign-in or of a kept
-  sign-in; for IPv6 the whole /64 block) has its own counts. It can try `security.max_login_attempts` (5) wrong
-  passwords in `security.lockout_duration` (15 minutes), and 20 a day across all such connections. A lock caused
-  by strangers does not apply to it.
+  sign-in, made since the password was last changed or reset; for IPv6 the whole /64 block) has its own count.
+  It can try `security.max_login_attempts` (5, and never read as less than 1) wrong passwords in
+  `security.lockout_duration` (15 minutes), and is not held by a lock that strangers caused. Once it has used
+  those, or the known connections' share of the day, it is treated like everybody else.
 - **Everybody else:** five wrong passwords in a row lock the account for 15 minutes. When the lock runs out the
-  count starts again. Strangers get 80 wrong passwords a day per account, then are refused until the day has
-  passed, even with the right password.
+  count starts again.
+- **The day's limit per account** is one wrong password for each lock-out period in a day, and never more than
+  96. A fifth is for known connections and the rest for strangers (19 and 77 by default; 4 and 20 with a lock of
+  one hour). When the strangers' share is used up they are refused until the day has passed, even with the right
+  password. With a lock of more than 12 hours no counts are used, and only the account lock applies.
 - **Locked out on a new connection during an attack?** Reset the password: a new password starts fresh counts
   and clears the lock.
 - If `tblFormAttempts` cannot be used, only the account lock applies, and it locks again after one wrong
-  password, as it did before #455.
+  password, as it did before #455. If a count is only busy (many attempts at the same moment), the attempt is
+  refused.
 
 ## 🔒 SSL / HTTPS
 

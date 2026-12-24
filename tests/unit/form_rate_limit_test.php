@@ -61,6 +61,19 @@ test('g2ml_signInCountHash: one value per account and password, never the number
     assert_same($hash, g2ml_signInCountHash(7, 'stored-hash-a')); // The same again.
     assert_false($hash === g2ml_signInCountHash(8, 'stored-hash-a')); // Another account.
     assert_false($hash === g2ml_signInCountHash(7, 'stored-hash-b')); // A new password.
+    assert_false($hash === g2ml_signInCountHash(7, 'stored-hash-a', '198.51.100.7')); // One connection's own count.
+});
+
+// The day's limits come from the two sign-in settings (#455).
+test('g2ml_signInDailyLimits: never more in a day than the old lock let through', function (): void
+{
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(900)); // The default: 96 together.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(60)); // A short lock does not raise it.
+    assert_same(['stranger' => 77, 'known' => 19], g2ml_signInDailyLimits(0)); // Nor does none.
+    assert_same(['stranger' => 20, 'known' => 4], g2ml_signInDailyLimits(3600)); // An hour: 24.
+    assert_same(['stranger' => 1, 'known' => 1], g2ml_signInDailyLimits(43200)); // Half a day: 2.
+    assert_same(null, g2ml_signInDailyLimits(43201)); // Under 2 a day cannot be split, so no counts are used.
+    assert_same(null, g2ml_signInDailyLimits(172800)); // Two days.
 });
 
 // Anything that is not an exact known key is refused, including near-misses.

@@ -117,6 +117,8 @@ if (!defined('G2ML_OLD_IMPORT_DUMMY_HASH'))
  *   user           array|null  The account that is asking, or null: keys
  *                  'is_global_admin', 'is_active', 'is_suspended', 'is_erased',
  *                  'is_locked_out' (all bool).
+ *   ignore_sign_in_lock bool  The setup wizard asks for the sign-in page's lock
+ *                  not to be looked at (#455). Only a real true does that.
  *   password_ok    bool  A password typed just now matched this account.
  *   reauth_at      int   When the window was last renewed (Unix time), 0 for never.
  *   typed_at       int   When the password was last typed (Unix time), 0 for never.
@@ -232,8 +234,12 @@ function g2ml_oldImportDecide(array $facts): array
         return $refused;
     }
 
+    // The setup wizard counts its own wrong guesses, and a stranger must not be able to shut the owner out of it
+    // by locking the account on the sign-in page (#455, D-137).
+    $lockIgnored = (isset($facts['ignore_sign_in_lock']) && $facts['ignore_sign_in_lock'] === true); // Only the wizard asks.
+
     // Refuse an account that is locked out (or whose state is not stated).
-    if (!isset($user['is_locked_out']) || $user['is_locked_out'] !== false)
+    if (!$lockIgnored && (!isset($user['is_locked_out']) || $user['is_locked_out'] !== false))
     {
         $refused['reason'] = 'locked_out';
         return $refused;
@@ -425,7 +431,7 @@ function g2ml_oldImportGatherFacts(mysqli $db, string $lockFile, array $request)
     ];
 
     // Take the yes/no proofs from the request, only when each is a real true or false.
-    foreach (['install_token_ok', 'https', 'test_copy'] as $key)
+    foreach (['install_token_ok', 'https', 'test_copy', 'ignore_sign_in_lock'] as $key)
     {
         if (isset($request[$key]) && is_bool($request[$key]))
         {

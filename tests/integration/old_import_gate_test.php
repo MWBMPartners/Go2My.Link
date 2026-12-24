@@ -608,6 +608,9 @@ test('D-134 gate (database): wrong password, stale time, future time, other peop
 
     // No refusal changed any table.
     assert_same($before, g2ml_oig_i_snapshot(), 'no refusal changed any table');
+
+    // The setup wizard does not look at the sign-in page's lock (#455); the command line above still does.
+    assert_true(g2ml_oig_i_ask($locked, ['password' => $g2mlOig['secret'], 'ignore_sign_in_lock' => true])['allowed'], 'the lock is not looked at for the wizard');
 });
 
 test('D-134 gate (database): a missing table, a closed connection, a connection on the wrong database and an unreadable lock folder refuse', function () use (&$g2mlOig): void

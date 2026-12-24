@@ -352,8 +352,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
             }
             else
             {
-                $formError   = $result['error'];
                 $isLocked    = $result['locked'];
+
+                if (!$isLocked) // A lock has its own warning box below, with the same words, so it is not said twice.
+                {
+                    $formError = $result['error']; // Why sign-in was refused.
+                }
+
                 $lockSeconds = $result['lockSeconds'];
                 // Offer a new link only when this is why sign-in was refused.
                 $isUnconfirmed = !empty($result['emailUnconfirmed']);
