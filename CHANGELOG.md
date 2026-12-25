@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
   only warn: each had a clean run (D-117). Page speed still only warns.
+### 🧽 Erasing a link: three small gaps closed (#459)
+
+- A history pass that started just before the ten-minute wait ended could lose the one walk back over the
+  request log.
+- A refused create for a code shaped like an API key is now found and emptied, although the log hides the code.
+- In the shared `[default]` organisation, only the link owner's own logged calls are emptied; other people's
+  are kept.
+
 ### 🔌 Create forms no longer just say "try again" after a lost connection (#467)
 
 - If the database connection is lost while a link is being saved, the link may exist. The home page form and the

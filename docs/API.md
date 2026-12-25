@@ -316,7 +316,8 @@ anyone else made. Also: clicks that came through **another code that forwards to
 links brought from the old service do this) keep the destination in that code's history; a tag you
 took off the link before erasing it keeps its name; and the logged body of a **refused create call**
 that did not ask for this code by name, made more than two minutes from the link's creation or with
-another key, stays until the request log's 30-day clean-up.
+another key, stays until the request log's 30-day clean-up. In the shared `[default]` organisation only the
+logged calls of your own keys are looked at, because nobody else there can reach your link.
 **Do not put names or addresses in custom codes**, because the code stays.
 
 | Refusal | `error_code` |

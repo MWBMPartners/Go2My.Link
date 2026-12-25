@@ -647,7 +647,10 @@ function g2ml_linkErasureClearActivity(mysqli $db, array $record, float $deadlin
 /**
  * PURE — did this logged create call ask for the code by name, alone or as one
  * item of a bulk call? Compared trimmed, as the create handlers trim it, and in
- * any capitals.
+ * any capitals. A code shaped like a secret (one of our API keys, say) is
+ * hidden in the logged body, so the hidden form counts as asking for it too
+ * (#459); another create whose code was hidden the same way is then emptied
+ * with it, as the addresses that name such a code already are.
  *
  * @param  string $body  The logged request body (JSON).
  * @param  string $code  The erased link's code.
@@ -672,9 +675,18 @@ function g2ml_linkErasureBodyAsksFor(string $body, string $code): bool
         }
     }
 
+    $hidden = g2ml_redactLogSecrets($code); // How the log would have written this code.
+
     foreach ($asked as $fields) // Each one.
     {
-        if (is_array($fields) && isset($fields['custom_code']) && is_string($fields['custom_code']) && strcasecmp(trim($fields['custom_code']), $code) === 0) // This code.
+        if (!is_array($fields) || !isset($fields['custom_code']) || !is_string($fields['custom_code'])) // Named no code.
+        {
+            continue; // The next one.
+        }
+
+        $named = trim($fields['custom_code']); // As the handler reads it.
+
+        if (strcasecmp($named, $code) === 0 || ($hidden !== $code && $named === $hidden)) // This code, as typed or as hidden.
         {
             return true; // It asked.
         }
@@ -742,6 +754,10 @@ function g2ml_linkErasureBodiesAskingFor(mysqli $db, array $ids, string $code): 
  *     by name, by any key of the organisation;
  *   - create calls by the key that made the link, close to the time it was made.
  *
+ * In the shared "[default]" organisation "any key of the organisation" means any
+ * key of the link owner's: other people there cannot reach the link (#453), so
+ * what they logged is their own and is kept (#459).
+ *
  * As described above g2ml_erasureSelect() (data_rights.php), rows are found
  * with plain SELECTs, which lock nothing, and changed by primary key. The log
  * is walked in row-number order, a batch at a time, and where the walk got to
@@ -789,7 +805,19 @@ function g2ml_linkErasureClearRequestLog(mysqli $db, array $record, float $deadl
 
     // The organisation's keys, looked up first: a search inside the change
     // itself would lock their rows, and every API call updates its key's row.
-    $keys   = g2ml_erasureSelect($db, 'SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?', 's', [$record['orgHandle']]); // Which keys.
+    $keySQL    = 'SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?'; // Which keys.
+    $keyTypes  = 's'; // Its bind type.
+    $keyValues = [$record['orgHandle']]; // Its value.
+
+    // The shared organisation holds unrelated people: only the link owner's keys (#459).
+    if ($record['orgHandle'] === '[default]' && $record['keyOwnerUserUID'] !== null)
+    {
+        $keySQL      = $keySQL . ' AND `userUID` = ?'; // Theirs alone.
+        $keyTypes    = $keyTypes . 'i'; // A number.
+        $keyValues[] = (int) $record['keyOwnerUserUID']; // The link's owner.
+    }
+
+    $keys   = g2ml_erasureSelect($db, $keySQL, $keyTypes, $keyValues); // Their numbers, from the database.
     $keyIds = array_map('intval', array_column($keys, 'apiKeyUID')); // Their numbers.
 
     if (count($keyIds) === 0) // No key is left.
@@ -906,13 +934,17 @@ function g2ml_linkErasureFinishHistory(int $erasureUID, float $deadline, int $ba
         // The same statement takes the walk back, once: only when ten minutes
         // have passed and no earlier attempt was made after that. (The database
         // sets the columns in this order, so the old attempt time is read.)
+        // The ten minutes are tested inside this statement, against the same
+        // clock that writes lastAttemptAt: tested earlier, a pass begun just
+        // before they ended would write a later attempt time without having
+        // gone back, and no pass after it would (#459).
         g2ml_erasureRun( // Run it, throwing on error.
             $db, // On the same connection.
             'UPDATE `tblLinkErasures` SET `attempts` = `attempts` + 1, ' // Count it.
-            . '`requestLogCheckedUID` = IF(? = 1 AND (`lastAttemptAt` IS NULL OR `lastAttemptAt` < DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE)), LEAST(`requestLogCheckedUID`, ?), `requestLogCheckedUID`), ' // Back, never forward.
+            . '`requestLogCheckedUID` = IF(? = 1 AND UTC_TIMESTAMP() >= DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE) AND (`lastAttemptAt` IS NULL OR `lastAttemptAt` < DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE)), LEAST(`requestLogCheckedUID`, ?), `requestLogCheckedUID`), ' // Back, never forward.
             . '`lastAttemptAt` = UTC_TIMESTAMP() WHERE `erasureUID` = ?', // Note the time.
             'iii', // Bind types.
-            [(int) ($first > 0 && (int) $record['settled'] === 1), max(0, $first - 1), $erasureUID] // Whether it may go back, and where to.
+            [(int) ($first > 0), max(0, $first - 1), $erasureUID] // Whether there is somewhere to go back to, and where.
         );
 
         $record['requestLogCheckedUID'] = g2ml_erasureSelect($db, 'SELECT `requestLogCheckedUID` FROM `tblLinkErasures` WHERE `erasureUID` = ?', 'i', [$erasureUID])[0]['requestLogCheckedUID']; // Where to walk from.
