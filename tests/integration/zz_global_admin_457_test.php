@@ -646,3 +646,44 @@ test('#457 global administrator: the page over a real server makes the change an
         }
     });
 });
+
+// ============================================================================
+// #462: wrong current passwords are limited on the change-password form
+// ============================================================================
+
+test('#462 changing a password: wrong current passwords are counted with the other re-checks and locked', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $person = g2ml_457_user('User'); // Changes their password.
+        $root   = sys_get_temp_dir() . '/g2ml_462_' . bin2hex(random_bytes(5)); // One folder for the count.
+        mkdir($root . '/_auth_keys', 0700, true); // Private.
+        $now = time(); // One moment.
+
+        // Always remove the folder.
+        try
+        {
+            for ($try = 0; $try < 5; $try++) // Five wrong ones.
+            {
+                assert_false(changePassword($person, 'wrong', 'Another-Invented-Password-462!', $root, $now)['success']); // Refused.
+            }
+
+            $hash   = (string) dbSelectOne('SELECT `passwordHash` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$person])['passwordHash']; // Before.
+            $result = changePassword($person, G2ML_457_PASSWORD, 'Another-Invented-Password-462!', $root, $now); // Right, but locked.
+            assert_false($result['success']); // Refused.
+            assert_contains('too many wrong passwords', strtolower($result['error'])); // Said why.
+            assert_same($hash, (string) dbSelectOne('SELECT `passwordHash` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$person])['passwordHash']); // Unchanged.
+            assert_same('locked', g2ml_updateAdminReauth($root, $person, G2ML_457_PASSWORD, $hash, $now)['reason'], 'the same count as the staff pages'); // Shared.
+        }
+        finally // Whatever happened.
+        {
+            foreach ((array) glob($root . '/_auth_keys/{,.}[!.]*', GLOB_BRACE) as $file) // Each file.
+            {
+                @unlink((string) $file); // Removed.
+            }
+
+            @rmdir($root . '/_auth_keys'); // The inner folder.
+            @rmdir($root); // The outer one.
+        }
+    });
+});

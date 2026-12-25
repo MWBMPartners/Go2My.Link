@@ -101,7 +101,7 @@ test('API key pause (#344): changing the password also ends the pause', function
     try
     {
         // Change it.
-        assert_true(changePassword($owner['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!')['success']);
+        assert_true(changePassword($owner['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!', g2ml_test_count_root())['success']);
     }
     finally
     {

@@ -2409,11 +2409,24 @@ function resetPassword(string $token, string $newPassword): array
  *
  * @param  int    $userUID         The user's UID
  * @param  string $currentPassword Current plaintext password
- * @param  string $newPassword     New plaintext password
- * @return array                   ['success' => bool, 'error' => string]
+ * @param  string      $newPassword     New plaintext password
+ * @param  string|null $copyRoot        This copy's folder, for the count of wrong passwords (tests give their own).
+ * @param  int|null    $now             The time, Unix seconds (tests give their own).
+ * @return array                        ['success' => bool, 'error' => string]
  */
-function changePassword(int $userUID, string $currentPassword, string $newPassword): array
+function changePassword(int $userUID, string $currentPassword, string $newPassword, ?string $copyRoot = null, ?int $now = null): array
 {
+    // This copy's own folder and the time now, unless a test gives its own.
+    if ($copyRoot === null)
+    {
+        $copyRoot = dirname(__DIR__); // The web folder, as G2ML_ROOT is.
+    }
+
+    if ($now === null)
+    {
+        $now = time(); // Now.
+    }
+
     // Get the current password hash
     $user = dbSelectOne(
         "SELECT passwordHash, firstName, email FROM tblUsers WHERE userUID = ? LIMIT 1",
@@ -2427,12 +2440,28 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
         return ['success' => false, 'error' => 'User not found.'];
     }
 
-    // Verify current password
-    if (!g2ml_verifyPassword($currentPassword, $user['passwordHash']))
+    // Verify current password, counting wrong ones per account with the other
+    // pages that ask for it again (#462): after too many, even the right one is
+    // refused for a while.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_admin.php'; // g2ml_updateAdminReauth().
+    $proof = g2ml_updateAdminReauth($copyRoot, $userUID, $currentPassword, (string) $user['passwordHash'], $now);
+
+    if ($proof['reason'] === 'unavailable') // Wrong ones cannot be counted, so nothing is checked.
     {
+        return ['success' => false, 'error' => g2ml_words('errors.password_unavailable', 'Your password could not be checked just now. Please try again later.')];
+    }
+
+    if ($proof['ok'] !== true) // Wrong, nothing typed, or too many wrong ones.
+    {
+        // Recorded also while locked, so a run of guesses stays visible (the record is capped, #348).
         logActivity('change_password', 'wrong_current', 401, [
             'userUID' => $userUID,
         ]);
+
+        if ($proof['reason'] === 'locked') // Say why even the right one is refused.
+        {
+            return ['success' => false, 'error' => g2ml_words('errors.password_locked', 'There have been too many wrong passwords. Wait a while, then try again.')];
+        }
 
         // Refuse, because the current password was wrong.
         return ['success' => false, 'error' => 'Current password is incorrect.'];

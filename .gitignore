@@ -35,6 +35,8 @@ web/.g2ml-channel
 web/.g2ml-build
 **/_auth_keys/.upgrade_check
 **/_auth_keys/.update_check
+# Counts of wrong passwords typed again (#384, #462).
+**/_auth_keys/.update_reauth*
 **/_auth_keys/.update_check.*.tmp
 # The update button's work folder (#384, U6): downloads and copies being prepared.
 web/_upgrade/

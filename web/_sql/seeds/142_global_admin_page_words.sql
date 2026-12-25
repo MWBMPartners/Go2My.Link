@@ -108,6 +108,10 @@ VALUES
  '{name} is no longer a global administrator of Go2My.Link.', 'global_admins', 1),
 ('en-GB', 'global_admins.mail_worry',
  'If you did not expect this, check the list of global administrators on the dashboard at once.', 'global_admins', 1),
+('en-GB', 'errors.password_locked',
+ 'There have been too many wrong passwords. Wait a while, then try again.', 'errors', 1),
+('en-GB', 'errors.password_unavailable',
+ 'Your password could not be checked just now. Please try again later.', 'errors', 1),
 ('en-GB', 'nav.staff_global_admins',
  'Staff: global administrators', 'nav', 1);
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔑 Wrong current passwords are limited when changing a password (#462)
+
+- The change-password form now counts wrong current passwords with the other pages that ask for the password
+  again: after five, it refuses for 15 minutes.
+- To apply: seed `142_global_admin_page_words.sql`. No migration.
+
 ### 🛂 Staff page to add and remove global administrators (#457, D-173)
 
 - New page `/staff/global-administrators`: give an existing account the global administrator role, or take it
