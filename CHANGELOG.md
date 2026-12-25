@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔌 A guide for our own apps (#442)
+
+- `docs/API_INTEGRATION.md`: how to hold keys, when to retry, privacy, keeping in step, test sites and the
+  CueRCode set-up, with a small PHP example in `docs/examples/`. The lint and house-style checks now cover the
+  examples.
+
 ### 🔎 API: what an app needs to stay in step (#441)
 
 - `GET /urls` can find a link by its QR code (`qr_external_uuid`, `qr_external_id`) and list what changed since a

@@ -153,7 +153,7 @@ if ($reportPath !== '') // A report was given.
 }
 else // Make the report now.
 {
-    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --ignore-annotations --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests') . ' ' . escapeshellarg($root . '/scripts'); // Check web/, tests/ and scripts/ (#336). Run it from the root so paths match.
+    $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($phpcs) . ' --standard=' . escapeshellarg($root . '/.github/lint/house-style.xml') . ' --ignore-annotations --report=json -q ' . escapeshellarg($root . '/web') . ' ' . escapeshellarg($root . '/tests') . ' ' . escapeshellarg($root . '/scripts') . ' ' . escapeshellarg($root . '/docs/examples'); // Check web/, tests/, scripts/ and the examples (#336, #442). Run it from the root so paths match.
     $text    = shell_exec('cd ' . escapeshellarg($root) . ' && ' . $command . ' 2>/dev/null'); // Its exit status is 1 whenever it finds something, so only the text matters.
 }
 

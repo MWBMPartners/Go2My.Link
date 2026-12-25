@@ -3,6 +3,9 @@
 > An overview of the public API, written for a person deciding whether and how to use it.
 > **Last checked against the code:** 2026-12-25 (#440, #441); 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
 
+> 🔌 **Building one of our own apps on it?** Start with [API_INTEGRATION.md](API_INTEGRATION.md): keys, retries,
+> privacy, keeping in step, test sites and a PHP example.
+
 ## 📋 Overview
 
 The public API lets another program do the things you would otherwise do by hand in the
@@ -521,6 +524,8 @@ because the service is in maintenance is not logged either.
 11. The route runs.
 
 ## 📚 Related documentation
+
+- [API_INTEGRATION.md](API_INTEGRATION.md): the guide for our own apps
 
 - 📖 [`/api/docs/`](https://go2my.link/api/docs/) — the full reference manual
 - ⚙️ [`/api/docs/swagger/`](https://go2my.link/api/docs/swagger/) — the interactive console

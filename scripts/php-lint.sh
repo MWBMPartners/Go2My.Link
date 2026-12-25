@@ -73,7 +73,7 @@ else
         echo "php-lint: could not find the repository folder from ${SCRIPT_DIR}"
         exit 1
     fi
-    find web tests -type f -name '*.php' | sort > "${FILE_LIST}"
+    find web tests docs/examples -type f -name '*.php' | sort > "${FILE_LIST}"
 fi
 
 FILE_COUNT=0
