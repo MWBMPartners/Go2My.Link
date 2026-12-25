@@ -271,7 +271,11 @@ info:
     - "The same request" means the same route and the same JSON body; spacing
       and the order of an object's fields do not matter.
     - Only successful replies are kept. After a refusal, or a `503`, the value
-      is free: send the corrected or same request with it.
+      is normally free: send the corrected or same request with it. If the
+      database was failing when the `503` was sent, the value may not have been
+      freed, and a repeat can answer `409` `idempotency_unfinished` for up to 24
+      hours. After any `idempotency_unfinished`, wait a minute before listing
+      your links, so that work still being saved has time to appear.
     - After a `500`, or if the first call stopped part-way, the value answers
       `409` `idempotency_unfinished`: check with `GET /urls` what was made,
       then use a new value. A bulk call with a row answered
@@ -356,7 +360,7 @@ info:
     | `idempotency_key_invalid` | 400 | The `Idempotency-Key` header is not 1 to 255 visible ASCII characters. |
     | `idempotency_key_reused` | 409 | That `Idempotency-Key` was used for a different request. |
     | `idempotency_in_progress` | 409 | The first call with that `Idempotency-Key` is still running. Wait, then send it again. |
-    | `idempotency_unfinished` | 409 | The first call with that `Idempotency-Key` did not finish. A link may or may not have been made. |
+    | `idempotency_unfinished` | 409 | The first call with that `Idempotency-Key` did not finish, or its result could not be checked. A link may or may not have been made. |
     | `idempotency_reply_removed` | 409 | The call succeeded before, but its stored reply was removed. Nothing new was made. |
     | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
     | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |

@@ -32,14 +32,12 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
    erasure). The Codex review is not done (D-136).
 4. Built and reviewed: API batch 1 (#437, #439, #449, #451, D-174, migration 065, seed 143). The Codex review is
    not done (D-136).
-5. Built: API batch 2 (#438, e-mails and records for API keys, migration 066, seed 144), merged into
-   `local/api-batch3`; review findings fixed (`37d725b`, `d318dbb`, `935ce77`). The Codex review is not done
-   (D-136). Upload order: migration 066, seed 144, then the code.
-6. Built: API batch 3 (#440 safe retries, migration 067; #441 keeping in step, migration 068; #442 the guide,
-   `docs/API_INTEGRATION.md`; seed 145). Reviewed; the findings are fixed (a lost connection while saving is
-   "unknown", replays read the row first, the late staff block answers `409`, help and guide words). The Codex
-   review is not done (D-136). Upload order: 067 before the code, 068 at a quiet time, seed 145 at any time.
-7. Next: #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464.
+5. Done, reviewed and on `work-in-progress`: #438 (e-mails and records for API keys, migration 066,
+   seed 144). The Codex review is not done (D-136). Upload order: migration 066, seed 144, then the code.
+6. Done, reviewed and on `work-in-progress`: #440 (safe retries, migration 067), #441 (keeping in step,
+   migration 068), #442 (the guide, `docs/API_INTEGRATION.md`), seed 145. The Codex review is not done
+   (D-136). Upload order: 067 before the code, 068 at a quiet time, seed 145 at any time.
+7. Next: #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464, #466, #467.
 
 ## Waiting on the owner
 
