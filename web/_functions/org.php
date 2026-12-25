@@ -1291,6 +1291,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
             'logData' => ['orgHandle' => $orgHandle, 'reason' => 'limit'],
         ]);
 
+        // Refused: no row is written and nothing is sent.
         return ['success' => false, 'error' => $limitRefusal];
     }
 

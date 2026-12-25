@@ -187,6 +187,7 @@ test('#466: the four limits are seeded as settings: 20 an hour and 50 a day, for
         $found[$row['settingID']] = $row['settingValue']; // Kept.
     }
 
+    // Each name and the number it was seeded with.
     assert_same(['org.invitations_per_day' => '50', 'org.invitations_per_hour' => '20', 'org.invitations_per_person_per_day' => '50', 'org.invitations_per_person_per_hour' => '20'], $found);
 });
 
@@ -294,6 +295,7 @@ test('#466: when another request holds the organisation, nothing is sent', funct
             $db->query('SELECT RELEASE_LOCK(' . $name . ')'); // Let go.
         }
 
+        // Refused, with nothing written and nothing sent.
         assert_false($answer['success']);
         assert_same(0, g2ml_466_rows($who['org']), 'nothing written');
         assert_same(0, count($sent), 'nothing sent');
