@@ -18,6 +18,8 @@
  *
  *   - g2ml_globalAdminAddresses()  who is told
  *   - g2ml_sendAdminNotices()      one e-mail each
+ *   - g2ml_sendAdminNoticesAfterAnswer()  the same, kept until the page has gone
+ *   - g2ml_sendPendingAdminNotices()      ... and sent by the front controller
  *   - g2ml_recentAdminRestores()   what the dashboard shows for 30 days
  *   - g2ml_usableGlobalAdminCount() how many could sign in today
  *
@@ -159,6 +161,68 @@ function g2ml_sendAdminNotices(array $addresses, string $subject, string $headin
     }
 
     return $count; // What happened.
+}
+
+/**
+ * Keep a message to be sent once the page has gone. The dashboard's front
+ * controller calls g2ml_sendPendingAdminNotices() as its last step.
+ *
+ * Not register_shutdown_function(): by the time such a function runs, the
+ * database connection has been closed (closeDB() was registered first), and
+ * the mail code, which reads and records, then fails for every message.
+ *
+ * @param  array{addresses: array<int, string>, subject: string, heading: string, lines: array<int, string>} $message
+ * @return void
+ */
+function g2ml_sendAdminNoticesAfterAnswer(array $message): void
+{
+    $GLOBALS['_g2ml_after_answer'] = $message; // Sent by the front controller.
+}
+
+/**
+ * Send the message kept by g2ml_sendAdminNoticesAfterAnswer(), if any, after
+ * pushing the answer out, so a slow mail system never keeps the page waiting.
+ * Where the server cannot finish an answer early, the output is only flushed,
+ * and the time limit on the notices bounds any wait.
+ *
+ * @return void
+ */
+function g2ml_sendPendingAdminNotices(): void
+{
+    if (!isset($GLOBALS['_g2ml_after_answer'])) // Nothing waiting.
+    {
+        return;
+    }
+
+    $message = $GLOBALS['_g2ml_after_answer']; // Taken once.
+    unset($GLOBALS['_g2ml_after_answer']);
+    ignore_user_abort(true); // Send them even if the person leaves.
+
+    if (session_status() === PHP_SESSION_ACTIVE) // The next click need not wait.
+    {
+        session_write_close();
+    }
+
+    // The two functions that send the answer now (PHP-FPM and LiteSpeed).
+    if (function_exists('fastcgi_finish_request'))
+    {
+        fastcgi_finish_request(); // Sent.
+    }
+    elseif (function_exists('litespeed_finish_request'))
+    {
+        litespeed_finish_request(); // Sent.
+    }
+    else // Neither: push out what there is.
+    {
+        while (ob_get_level() > 0 && @ob_end_flush()) // Each buffer.
+        {
+            continue; // Until none is left.
+        }
+
+        flush(); // To the web server.
+    }
+
+    g2ml_sendAdminNotices($message['addresses'], $message['subject'], $message['heading'], $message['lines']); // Now.
 }
 
 /**

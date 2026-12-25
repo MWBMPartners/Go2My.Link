@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🛂 Staff page to add and remove global administrators (#457, D-173)
+
+- New page `/staff/global-administrators`: give an existing account the global administrator role, or take it
+  away. Your own password is asked again, the change is recorded (even with activity logging off), every global
+  administrator is e-mailed, and the person is signed out.
+- A removal is refused unless at least one other global administrator is left who can sign in and whose role has
+  no end date. The role is switched off, not deleted.
+- The dashboard's one-administrator warning now points at the page.
+- To apply: seed `142_global_admin_page_words.sql`, after `141`. No migration.
+
 ### 🚨 Emergency access for administrators (#456, D-172)
 
 - The setup wizard's sign-in page offers "restore an administrator". With a one-time code from a file on the

@@ -100,6 +100,8 @@ function g2ml_activityStaffActions(): array
         'update_action',              // Staff used the Updates screen: check, prepare, install, roll back or the install switch (#384).
         'admin_restore',              // Somebody with the server's files restored a global administrator (#456).
         'org_admin_given',            // Staff gave an organisation a new administrator (#456).
+        'global_admin_given',         // Staff made somebody a global administrator (#457).
+        'global_admin_removed',       // Staff took the global administrator role away (#457).
     ];
 }
 

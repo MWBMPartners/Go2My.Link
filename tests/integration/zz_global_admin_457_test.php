@@ -1,0 +1,648 @@
+<?php
+/**
+ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
+ * All rights reserved.
+ *
+ * This source code is proprietary and confidential.
+ * Unauthorised copying, modification, or distribution is strictly prohibited.
+ */
+
+/**
+ * ============================================================================
+ * 🧪 Integration tests — adding and removing global administrators (#457, D-173)
+ * ============================================================================
+ *
+ * g2ml_staffAddGlobalAdmin() and g2ml_staffRemoveGlobalAdmin()
+ * (web/_functions/global_admin.php): who may use them, who may be chosen, the
+ * rule that at least one usable global administrator always remains (also when
+ * two removals happen at the same moment), what a removed person keeps, what
+ * is recorded and who is told.
+ *
+ * The rule counts EVERY account in the database, so while these tests run any
+ * global administrator left by other files is suspended for the time and put
+ * back afterwards.
+ *
+ * Every value is invented. Helper names start g2ml_457_.
+ *
+ * @package    Go2My.Link
+ * @subpackage Tests
+ * @since      #457
+ * ============================================================================
+ */
+
+declare(strict_types=1); // Exact types only.
+
+// $db comes from tests/run_integration.php.
+if (!isset($db) || !($db instanceof mysqli)) // No database.
+{
+    return; // Nothing to run.
+}
+
+require_once dirname(__DIR__) . '/database_helpers.php'; // The shared helpers.
+
+// The application's own database connection uses the same test database as the runner.
+if (!defined('DB_HOST')) // Not yet defined by an earlier file.
+{
+    // Each constant, the environment variable it comes from, and what to use when that is empty.
+    foreach (['DB_HOST' => ['G2ML_TEST_DB_HOST', '127.0.0.1'], 'DB_PORT' => ['G2ML_TEST_DB_PORT', '3306'], 'DB_NAME' => ['G2ML_TEST_DB_NAME', 'mwtools_Go2MyLink'], 'DB_USER' => ['G2ML_TEST_DB_USER', 'root'], 'DB_PASS' => ['G2ML_TEST_DB_PASS', '']] as $g2ml457Constant => [$g2ml457Variable, $g2ml457Default]) // Each setting.
+    {
+        $g2ml457Value = getenv($g2ml457Variable); // From the environment.
+
+        // Use the default when the variable is empty.
+        if ($g2ml457Value === false || $g2ml457Value === '') // Not set.
+        {
+            $g2ml457Value = $g2ml457Default; // The default.
+        }
+
+        // The port is a number.
+        if ($g2ml457Constant === 'DB_PORT') // The port...
+        {
+            $g2ml457Value = (int) $g2ml457Value; // ...is a number.
+        }
+
+        define($g2ml457Constant, $g2ml457Value); // Under the site's own name.
+    }
+
+    // The character set the site uses.
+    define('DB_CHARSET', 'utf8mb4'); // As the site uses.
+}
+
+// Load the code under test.
+foreach (['db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'email', 'auth', 'org', 'account_types', 'session', 'environment', 'main_site_url', 'admin_account_events', 'global_admin'] as $g2ml457Name) // Each file.
+{
+    require_once dirname(__DIR__, 2) . '/web/_functions/' . $g2ml457Name . '.php'; // Loaded.
+}
+
+// The invented password.
+const G2ML_457_PASSWORD = 'Invented-Staff-Password-457'; // Invented.
+
+/**
+ * Make an account, with a 'global-admin' grant for a global administrator.
+ *
+ * @param  string $role     Stored role.
+ * @param  array  $changes  Column => value instead of the defaults; 'grant' => false for none.
+ * @return int
+ */
+function g2ml_457_user(string $role = 'User', array $changes = []): int
+{
+    $name   = 'ga457' . bin2hex(random_bytes(5)); // A name of its own.
+    $values = array_merge(['passwordHash' => g2ml_hashPassword(G2ML_457_PASSWORD), 'isActive' => 1, 'isSuspended' => 0, 'emailVerified' => 1, 'forcePasswordReset' => 0, 'orgHandle' => '[default]', 'grant' => true], $changes); // The defaults, then the changes.
+    $id     = (int) dbInsert( // The account.
+        'INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`, `emailVerified`, `forcePasswordReset`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', // Its columns.
+        'sssssiiii', // Their types.
+        [$values['orgHandle'], $name, $name . '@ga457.test', $values['passwordHash'], $role, $values['isActive'], $values['isSuspended'], $values['emailVerified'], $values['forcePasswordReset']] // Their values.
+    );
+    assert_true($id > 0, 'account made'); // It exists.
+
+    // A global administrator normally holds the grant too.
+    if ($role === 'GlobalAdmin' && $values['grant'] === true) // The usual shape.
+    {
+        g2ml_457_grant($id, 'global-admin', '[default]'); // With the grant.
+    }
+
+    return $id; // Its number.
+}
+
+/**
+ * Give an account type directly.
+ *
+ * @param  int         $userUID
+ * @param  string      $type
+ * @param  string      $org
+ * @param  int         $active
+ * @param  string|null $expires  'future', 'past' or null.
+ * @return void
+ */
+function g2ml_457_grant(int $userUID, string $type, string $org, int $active = 1, ?string $expires = null): void
+{
+    $sql = 'NULL'; // No end date.
+
+    // A date relative to now.
+    if ($expires === 'future') // Ending later.
+    {
+        $sql = 'DATE_ADD(NOW(), INTERVAL 1 DAY)'; // Tomorrow.
+    }
+
+    // Already run out.
+    if ($expires === 'past') // Already ended.
+    {
+        $sql = 'DATE_SUB(NOW(), INTERVAL 1 DAY)'; // Yesterday.
+    }
+
+    assert_true(dbInsert('INSERT INTO `tblUserAccountTypes` (`userUID`, `orgHandle`, `accountTypeID`, `expiresAt`, `isActive`) VALUES (?, ?, ?, ' . $sql . ', ?)', 'issi', [$userUID, $org, $type, $active]) !== false, 'grant made'); // The row.
+}
+
+/**
+ * The role that counts now.
+ *
+ * @param  int $userUID
+ * @return string
+ */
+function g2ml_457_role(int $userUID): string
+{
+    return (string) dbSelectOne('SELECT ' . g2ml_effectiveRoleSQL('u') . ' AS `role` FROM `tblUsers` AS `u` WHERE `u`.`userUID` = ?', 'i', [$userUID])['role']; // As every check reads it.
+}
+
+/**
+ * Run something signed in as an account, then put the session back.
+ *
+ * @param  int      $userUID
+ * @param  callable $action
+ * @return mixed
+ */
+function g2ml_457_as(int $userUID, callable $action): mixed
+{
+    $token = bin2hex(random_bytes(32)); // A sign-in token.
+    dbInsert('INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), 1)', 'is', [$userUID, hash('sha256', $token)]); // Stored as the site stores it.
+    $saved    = $_SESSION; // Kept to put back.
+    $_SESSION = ['user_uid' => $userUID, 'session_token' => $token, 'user_role' => 'GlobalAdmin', 'user_org_handle' => '[default]']; // Signed in.
+
+    // Always put the session back.
+    try
+    {
+        return $action(); // The work.
+    }
+    finally // Whatever happened.
+    {
+        $_SESSION = $saved; // Put back.
+    }
+}
+
+/**
+ * Add or remove as somebody, with a fresh count of wrong passwords.
+ *
+ * @param  string $what      'add' or 'remove'.
+ * @param  int    $actor
+ * @param  int    $target
+ * @param  string $password
+ * @param  bool   $live
+ * @return array
+ */
+function g2ml_457_do(string $what, int $actor, int $target, string $password = G2ML_457_PASSWORD, bool $live = true): array
+{
+    $root = sys_get_temp_dir() . '/g2ml_457_' . bin2hex(random_bytes(5)); // A private folder...
+    mkdir($root . '/_auth_keys', 0700, true); // ...for the count of wrong passwords.
+
+    // Always remove the folder.
+    try
+    {
+        return g2ml_457_as($actor, function () use ($what, $root, $target, $password, $live): array // Signed in as them.
+        {
+            // Which of the two.
+            if ($what === 'add') // Addition.
+            {
+                return g2ml_staffAddGlobalAdmin($root, $target, $password, time(), $live); // Asked.
+            }
+
+            return g2ml_staffRemoveGlobalAdmin($root, $target, $password, time(), $live); // Removal.
+        });
+    }
+    finally // Whatever happened.
+    {
+        foreach ((array) glob($root . '/_auth_keys/{,.}[!.]*', GLOB_BRACE) as $file) // Each file.
+        {
+            @unlink((string) $file); // Removed.
+        }
+
+        // Remove the folders.
+        @rmdir($root . '/_auth_keys'); // Then the folders,
+        @rmdir($root); // both of them.
+    }
+}
+
+/**
+ * How many records of an action there are.
+ *
+ * @param  string $action
+ * @return int
+ */
+function g2ml_457_records(string $action): int
+{
+    return (int) dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `logAction` = ?', 's', [$action])['total']; // Counted.
+}
+
+/**
+ * Run a test with a clean set of accounts: other files' global administrators
+ * are made unusable for the time and put back.
+ *
+ * @param  callable $work
+ * @return void
+ */
+function g2ml_457_world(callable $work): void
+{
+    g2ml_457_clean(); // Start empty.
+    $others = dbSelect("SELECT `userUID` FROM `tblUsers` WHERE `role` = 'GlobalAdmin' AND `isSuspended` = 0"); // Other files' administrators.
+
+    // Set aside.
+    foreach ((array) $others as $row) // Each.
+    {
+        dbUpdate('UPDATE `tblUsers` SET `isSuspended` = 1 WHERE `userUID` = ?', 'i', [(int) $row['userUID']]); // Set aside.
+    }
+
+    // Always put back.
+    try
+    {
+        $work(); // The test.
+    }
+    finally // Whatever happened.
+    {
+        foreach ((array) $others as $row) // Each.
+        {
+            dbUpdate('UPDATE `tblUsers` SET `isSuspended` = 0 WHERE `userUID` = ?', 'i', [(int) $row['userUID']]); // Put back.
+        }
+
+        g2ml_457_clean(); // Leave nothing.
+    }
+}
+
+/**
+ * Remove everything these tests made.
+ *
+ * @return void
+ */
+function g2ml_457_clean(): void
+{
+    dbDelete("DELETE FROM `tblActivityLog` WHERE `logAction` IN ('global_admin_given', 'global_admin_removed')"); // The records.
+    dbDelete("DELETE FROM `tblDataDeletionRequests` WHERE `userUID` IN (SELECT `userUID` FROM `tblUsers` WHERE `username` LIKE 'ga457%')"); // Erasure requests.
+    dbDelete("DELETE FROM `tblUsers` WHERE `username` LIKE 'ga457%'"); // The accounts.
+    dbDelete("DELETE FROM `tblOrganisations` WHERE `orgHandle` = 'org457test'"); // The organisation.
+}
+
+// Test: who may use it, and the password.
+test('#457 global administrator: only a global administrator, on the live copy, with their password', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $second = g2ml_457_user('GlobalAdmin'); // Another.
+        $plain  = g2ml_457_user('User'); // An ordinary account.
+        $admin  = g2ml_457_user('Admin'); // An organisation administrator.
+
+        // Every refusal, for both changes.
+        foreach ([['add', $plain], ['remove', $second]] as [$what, $target]) // Both changes.
+        {
+            $before = g2ml_457_role($target); // Before.
+            assert_false(g2ml_457_do($what, $plain, $target)['success'], $what . ': an ordinary account whose session claims to be staff'); // A session is not proof.
+            assert_false(g2ml_457_do($what, $admin, $target)['success'], $what . ': an organisation administrator'); // Nor is an organisation role.
+            assert_false(g2ml_457_do($what, $staff, $target, '')['success'], $what . ': no password'); // The password is needed,
+            assert_false(g2ml_457_do($what, $staff, $target, 'wrong')['success'], $what . ': wrong password'); // and must be right.
+            assert_false(g2ml_457_do($what, $staff, $target, G2ML_457_PASSWORD, false)['success'], $what . ': a test copy'); // Not on a test copy.
+            assert_same($before, g2ml_457_role($target), $what . ' changed nothing'); // As it was.
+        }
+
+        assert_same(0, g2ml_457_records('global_admin_given') + g2ml_457_records('global_admin_removed')); // Not even recorded.
+    });
+});
+
+// Test: wrong passwords are limited.
+test('#457 global administrator: too many wrong passwords lock the change', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff = g2ml_457_user('GlobalAdmin'); // Staff.
+        $plain = g2ml_457_user('User'); // The target.
+        $root  = sys_get_temp_dir() . '/g2ml_457_' . bin2hex(random_bytes(5)); // One folder for all the tries,
+        mkdir($root . '/_auth_keys', 0700, true); // so they are counted together.
+
+        $last = g2ml_457_as($staff, function () use ($root, $plain): array // Signed in.
+        {
+            // Many wrong tries, then the right one.
+            for ($try = 0; $try < 30; $try++) // Thirty times.
+            {
+                g2ml_staffAddGlobalAdmin($root, $plain, 'wrong', time(), true); // Wrong.
+            }
+
+            return g2ml_staffAddGlobalAdmin($root, $plain, G2ML_457_PASSWORD, time(), true); // Right, but too late.
+        });
+
+        assert_false($last['success']); // Refused.
+        assert_same('User', g2ml_457_role($plain)); // Unchanged.
+
+        foreach ((array) glob($root . '/_auth_keys/{,.}[!.]*', GLOB_BRACE) as $file) // Tidy.
+        {
+            @unlink((string) $file); // Each file.
+        }
+
+        @rmdir($root . '/_auth_keys'); // The inner folder.
+        @rmdir($root); // The outer one.
+    });
+});
+
+// Test: which accounts may be added.
+test('#457 global administrator: only an active, confirmed, not suspended, not erased account can be added', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff   = g2ml_457_user('GlobalAdmin'); // Staff.
+        $pending = g2ml_457_user('User'); // About to be erased.
+        dbInsert("INSERT INTO `tblDataDeletionRequests` (`userUID`, `requestType`, `status`) VALUES (?, 'deletion', 'pending')", 'i', [$pending]); // The request.
+        $cases = [ // Name => account.
+            'no such account'          => 999999999, // A number nobody has.
+            'switched off'             => g2ml_457_user('User', ['isActive' => 0]), // Inactive.
+            'suspended'                => g2ml_457_user('User', ['isSuspended' => 1]), // Suspended.
+            'unconfirmed'              => g2ml_457_user('User', ['emailVerified' => 0]), // Address not confirmed.
+            'erased'                   => g2ml_457_user('User', ['passwordHash' => '']), // No password left.
+            'waiting to be erased'     => $pending, // Erasure waiting.
+            'already one'              => g2ml_457_user('GlobalAdmin'), // Nothing to add.
+        ];
+
+        // Each is refused and unchanged.
+        foreach ($cases as $name => $target) // Each.
+        {
+            $result = g2ml_457_do('add', $staff, $target); // Tried.
+            assert_false($result['success'], $name); // Refused,
+            assert_true($result['error'] !== '', $name); // with a reason.
+        }
+
+        assert_same(0, g2ml_457_records('global_admin_given')); // Nothing recorded.
+    });
+});
+
+// Test: a successful addition.
+test('#457 global administrator: adding gives the role and its grant, ends old sign-ins, records with logging off and tells all', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $other  = g2ml_457_user('GlobalAdmin'); // A second.
+        $target = g2ml_457_user('User'); // The new one.
+        dbInsert('INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), 1)', 'is', [$target, hash('sha256', 'old' . $target)]); // A sign-in they already had.
+
+        // Logging off and "do not track": a staff action is kept all the same.
+        $_SERVER['HTTP_DNT'] = '1'; // Asks not to be tracked.
+        getSetting('analytics.log_activity', true); // Load the settings,
+        $settings = $GLOBALS['_g2ml_settings_cache']; // keep them,
+        $GLOBALS['_g2ml_settings_cache']['System']['analytics.log_activity'] = false; // and switch logging off.
+        $result = g2ml_457_do('add', $staff, $target); // Add.
+        unset($_SERVER['HTTP_DNT']); // Put the header back.
+        $GLOBALS['_g2ml_settings_cache'] = $settings; // And the settings.
+
+        assert_true($result['success'], $result['error']); // Worked.
+        assert_same('GlobalAdmin', g2ml_457_role($target)); // Counts now.
+        assert_same(1, (int) dbSelectOne("SELECT `isActive` FROM `tblUserAccountTypes` WHERE `userUID` = ? AND `accountTypeID` = 'global-admin'", 'i', [$target])['isActive']); // With its grant.
+        assert_same(0, (int) dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblUserSessions` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$target])['total']); // Old sign-ins ended.
+        $record = dbSelectOne("SELECT `userUID`, `logData` FROM `tblActivityLog` WHERE `logAction` = 'global_admin_given' AND `logStatus` = 'success'"); // The record.
+        assert_same($staff, (int) $record['userUID']); // By the person who did it.
+        assert_contains((string) $target, (string) $record['logData']); // About the person changed.
+        $expected = []; // Who should be told.
+
+        // Staff, the other and the new one are all told.
+        foreach ([$staff, $other, $target] as $id) // Each.
+        {
+            $expected[] = (string) dbSelectOne('SELECT `email` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$id])['email']; // Their address.
+        }
+
+        sort($expected); // Same order.
+        $told = $result['tell']['addresses']; // Who would be told.
+        sort($told); // Same order.
+        assert_same($expected, $told); // The same people.
+    });
+});
+
+// Test: an organisation administrator keeps that role when the global one is taken back.
+test('#457 global administrator: removing gives back the organisation role, keeps the records and ends the sign-ins', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        dbInsert("INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES ('org457test', 'Organisation 457', 'free', 1)"); // An organisation.
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $orgAdm = g2ml_457_user('Admin', ['orgHandle' => 'org457test']); // No 'admin' grant row: role set directly.
+
+        assert_true(g2ml_457_do('add', $staff, $orgAdm)['success']); // Promoted.
+        dbInsert('INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), 1)', 'is', [$orgAdm, hash('sha256', 'new' . $orgAdm)]); // A sign-in made as a global administrator.
+
+        $result = g2ml_457_do('remove', $staff, $orgAdm); // Taken back.
+        assert_true($result['success'], $result['error']); // Worked.
+        assert_same('Admin', g2ml_457_role($orgAdm)); // Their organisation role is back.
+        assert_same(false, g2ml_orgIsGlobalAdmin($orgAdm)); // Not by any other test either.
+        $grant = dbSelectOne("SELECT `isActive` FROM `tblUserAccountTypes` WHERE `userUID` = ? AND `accountTypeID` = 'global-admin'", 'i', [$orgAdm]); // The grant.
+        assert_same(0, (int) $grant['isActive'], 'the grant is kept and switched off'); // Still there.
+        assert_same(0, (int) dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblUserSessions` WHERE `userUID` = ? AND `isActive` = 1', 'i', [$orgAdm])['total']); // Signed out.
+        assert_same(1, g2ml_457_records('global_admin_removed') - 1, 'started and success'); // Two records.
+        $email = (string) dbSelectOne('SELECT `email` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$orgAdm])['email']; // Their address.
+        assert_true(in_array($email, $result['tell']['addresses'], true), 'the removed person is told too'); // Told.
+
+        // A stale reading taken before the removal cannot bring the role back.
+        dbUpdate("UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = ?", 'i', [$orgAdm]); // Put the old stored role back.
+        assert_same('Admin', g2ml_457_role($orgAdm), 'the organisation role, not the global one'); // It gives nothing.
+    });
+});
+
+// Test: a directly-set administrator (no grant row) can be removed and stays removed.
+test('#457 global administrator: removing a role set straight in the database leaves a switched-off record', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $direct = g2ml_457_user('GlobalAdmin', ['grant' => false]); // No grant row.
+
+        $result = g2ml_457_do('remove', $staff, $direct); // Removed.
+        assert_true($result['success'], $result['error']); // Worked.
+        assert_same('User', g2ml_457_role($direct)); // Gone.
+        dbUpdate("UPDATE `tblUsers` SET `role` = 'GlobalAdmin' WHERE `userUID` = ?", 'i', [$direct]); // A stale write,
+        assert_same('User', g2ml_457_role($direct)); // which counts for nothing.
+        dbUpdate("UPDATE `tblUsers` SET `role` = 'User' WHERE `userUID` = ?", 'i', [$direct]); // Put right again.
+        assert_false(g2ml_457_do('remove', $staff, $direct)['success'], 'nothing left to remove'); // Refused.
+    });
+});
+
+// Test: the last usable one stays.
+test('#457 global administrator: no removal may leave no usable global administrator', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff = g2ml_457_user('GlobalAdmin'); // The only one.
+        assert_false(g2ml_457_do('remove', $staff, $staff)['success'], 'removing oneself as the only one'); // Nobody else yet.
+
+        // None of these others is usable.
+        g2ml_457_user('GlobalAdmin', ['isActive' => 0]); // Switched off.
+        g2ml_457_user('GlobalAdmin', ['isSuspended' => 1]); // Suspended.
+        g2ml_457_user('GlobalAdmin', ['emailVerified' => 0]); // Unconfirmed.
+        g2ml_457_user('GlobalAdmin', ['passwordHash' => '']); // Erased.
+        g2ml_457_user('GlobalAdmin', ['passwordHash' => '[INVALIDATED]']); // Passwords cancelled.
+        g2ml_457_user('GlobalAdmin', ['forcePasswordReset' => 1]); // Told to set a new one.
+        $expired = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Stored role, grant run out.
+        g2ml_457_grant($expired, 'global-admin', '[default]', 1, 'past'); // Run out.
+        $revoked = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Another stored role...
+        g2ml_457_grant($revoked, 'global-admin', '[default]', 0); // ...with its grant switched off.
+        $temporary = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Good today, gone tomorrow.
+        g2ml_457_grant($temporary, 'global-admin', '[default]', 1, 'future'); // Ends tomorrow.
+        $hidden = g2ml_457_user('User'); // A live grant the stored role does not show.
+        g2ml_457_grant($hidden, 'global-admin', '[default]'); // Granted, stored as User.
+        $erasing = g2ml_457_user('GlobalAdmin'); // About to be erased.
+        dbInsert("INSERT INTO `tblDataDeletionRequests` (`userUID`, `requestType`, `status`) VALUES (?, 'deletion', 'pending')", 'i', [$erasing]); // The request.
+
+        $result = g2ml_457_do('remove', $staff, $staff); // Try to leave.
+        assert_false($result['success'], 'none of the others counts'); // Refused,
+        assert_same(g2ml_words('global_admins.error_last', 'Nothing changed. At least one other global administrator who can sign in must remain.'), $result['error']); // for this reason.
+        assert_same('GlobalAdmin', g2ml_457_role($staff)); // Unchanged.
+        assert_same(0, g2ml_457_records('global_admin_removed')); // Nothing recorded.
+
+        // A stale or hidden one may still be tidied away while a usable one remains.
+        assert_true(g2ml_457_do('remove', $staff, $hidden)['success'], 'the hidden grant'); // Tidied.
+        assert_true(g2ml_457_do('remove', $staff, $expired)['success'], 'the expired grant'); // Tidied.
+
+        // With a second usable one, removing oneself works.
+        $second = g2ml_457_user('GlobalAdmin'); // A second real one.
+        $result = g2ml_457_do('remove', $staff, $staff); // Leave.
+        assert_true($result['success'], $result['error']); // Worked.
+        assert_true($result['self']); // Said so.
+        assert_same('User', g2ml_457_role($staff)); // Gone.
+        assert_same('GlobalAdmin', g2ml_457_role($second)); // The other stays.
+    });
+});
+
+// Test: two removals at the same moment.
+test('#457 global administrator: two removals at the same moment cannot remove both', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        // Each pair is [who asks, who is removed]: each other, then each themself.
+        foreach (['each other', 'themselves'] as $how) // Both ways.
+        {
+            $one = g2ml_457_user('GlobalAdmin'); // One.
+            $two = g2ml_457_user('GlobalAdmin'); // Two.
+
+            // Slow the write down, so both are certainly in progress at once.
+            assert_true(dbRawQuery('CREATE TRIGGER `g2ml_457_slow` BEFORE UPDATE ON `tblUserAccountTypes` FOR EACH ROW DO SLEEP(2)') !== false); // A pause inside the write.
+
+            // Always drop it.
+            try
+            {
+                $pairs = [[$one, $two], [$two, $one]]; // A removes B while B removes A.
+
+                // Each removes themself instead.
+                if ($how === 'themselves') // The other way.
+                {
+                    $pairs = [[$one, $one], [$two, $two]]; // Each leaves.
+                }
+
+                $running = []; // The two processes.
+
+                foreach ($pairs as [$actor, $target]) // Each.
+                {
+                    $pipes   = []; // Its output.
+                    $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/global_admin_race_worker.php', (string) $actor, (string) $target, G2ML_457_PASSWORD]; // The command, no shell.
+                    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes); // Started.
+                    assert_true(is_resource($process)); // It started.
+                    $running[] = [$process, $pipes]; // Kept.
+                }
+
+                $answers = []; // What each said.
+
+                foreach ($running as [$process, $pipes]) // Each.
+                {
+                    $output    = trim((string) stream_get_contents($pipes[1])); // Its answer.
+                    $errors    = (string) stream_get_contents($pipes[2]); // Any complaint.
+                    proc_close($process); // Ended.
+                    assert_true($output === 'yes' || $output === 'no', 'worker said: ' . $output . ' ' . $errors); // A real answer.
+                    $answers[] = $output; // Kept.
+                }
+            }
+            finally // Whatever happened.
+            {
+                dbRawQuery('DROP TRIGGER `g2ml_457_slow`'); // The pause goes.
+            }
+
+            sort($answers); // Either order.
+            assert_same(['no', 'yes'], $answers, $how); // Exactly one worked.
+            $left = (int) (g2ml_457_role($one) === 'GlobalAdmin') + (int) (g2ml_457_role($two) === 'GlobalAdmin'); // How many are left.
+            assert_same(1, $left, $how); // One.
+            dbDelete("DELETE FROM `tblUsers` WHERE `username` LIKE 'ga457%'"); // Clear for the next way.
+        }
+    });
+});
+
+// Test: the lists.
+test('#457 global administrator: the page lists every holder, and the search finds only accounts not already one', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $hidden = g2ml_457_user('User'); // Stored as User...
+        g2ml_457_grant($hidden, 'global-admin', '[default]'); // ...with a live grant.
+        $plain = g2ml_457_user('User'); // Ordinary.
+        $gone  = g2ml_457_user('GlobalAdmin', ['passwordHash' => '']); // Erased.
+        $listed = []; // Number => counts.
+
+        foreach (g2ml_globalAdminList() as $row) // Each.
+        {
+            $listed[(int) $row['userUID']] = (int) $row['usable']; // Kept.
+        }
+
+        assert_same(1, $listed[$staff]); // Counts.
+        assert_same(0, $listed[$hidden]); // Listed, does not count.
+        assert_false(isset($listed[$plain]) || isset($listed[$gone])); // Not listed.
+
+        $found = []; // Numbers found.
+
+        foreach (g2ml_globalAdminCandidates('ga457')['accounts'] as $row) // Each.
+        {
+            $found[] = (int) $row['userUID']; // Kept.
+        }
+
+        assert_true(in_array($plain, $found, true)); // Ordinary accounts are offered.
+        assert_false(in_array($staff, $found, true) || in_array($gone, $found, true)); // Holders and erased ones are not.
+        assert_same([], g2ml_globalAdminCandidates('ga457%')['accounts'], 'the percent sign is only itself'); // No wildcard.
+    });
+});
+
+// Test: over a real web server, where the database connection is closed when the script ends.
+test('#457 global administrator: the page over a real server makes the change and then sends the notices', function () use ($db): void
+{
+    // The shared copy of the site and its helpers.
+    if (!function_exists('g2mlDebugTest_site'))
+    {
+        require_once __DIR__ . '/debug_access_test.php'; // Load them.
+    }
+
+    g2ml_457_world(function () use ($db): void
+    {
+        $site    = g2mlDebugTest_site(); // A temporary copy, served.
+        $channel = $site['web'] . '/.g2ml-channel'; // Which copy it says it is.
+        file_put_contents($channel, 'live'); // Only the live copy changes anything.
+
+        // Always take the mark away again.
+        try
+        {
+            $session = g2mlDebugTest_signIn($db, 'GlobalAdmin', 'GlobalAdmin'); // Staff.
+            dbUpdate("UPDATE `tblUsers` SET `passwordHash` = ? WHERE `username` LIKE 'dbg319%' AND `role` = 'GlobalAdmin'", 's', [g2ml_hashPassword(G2ML_457_PASSWORD)]); // Give them a password.
+            $target = g2ml_457_user('User'); // To be added.
+            $cookie = g2ml_sessionCookieName(g2ml_environmentForHost('admin.go2my.link')) . '=' . $session; // As a browser holds it.
+            $path   = '/index.php?route=staff/global-administrators'; // The page.
+            $page   = g2mlDebugTest_raw('admin', 'admin.go2my.link', $path . '&find=ga457', $cookie); // Search.
+            assert_same(200, $page['status']); // Shown.
+            $cookie = g2mlDebugTest_mergeCookies($cookie, $page); // Any new cookie.
+            preg_match_all('~<form\b.*?</form>~s', $page['body'], $forms); // Each form, one at a time (the list can be long).
+            $adds = array_values(array_filter($forms[0], function (string $one): bool { return str_contains($one, 'name="change" value="add"'); })); // The add form.
+            assert_same(1, count($adds), 'the add form'); // Just one.
+            preg_match_all('~<input type="hidden" name="([^"]+)" value="([^"]*)">~', $adds[0], $hidden, PREG_SET_ORDER); // Its hidden fields.
+            $fields = ['change' => 'add', 'account' => (string) $target, 'current_password' => G2ML_457_PASSWORD]; // What the form sends with its hidden fields.
+
+            foreach ($hidden as $field) // Each hidden one.
+            {
+                $fields[$field[1]] = $field[2]; // Sent back as a browser does.
+            }
+
+            dbDelete("DELETE FROM `tblActivityLog` WHERE `logAction` = 'send_email'"); // Count from nothing.
+            $answer = g2mlDebugTest_raw('admin', 'admin.go2my.link', $path, $cookie, $fields); // Press.
+            assert_same(303, $answer['status']); // Changed, and sent on.
+            assert_same('GlobalAdmin', g2ml_457_role($target)); // Done.
+            $sent = 0; // Attempts written down.
+
+            // The sending happens after the answer, so wait a little for it.
+            for ($try = 0; $try < 100 && $sent === 0; $try++)
+            {
+                usleep(100000); // A tenth of a second.
+                $sent = (int) dbSelectOne("SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `logAction` = 'send_email'")['total']; // Accepted or refused, each is recorded.
+            }
+
+            assert_true($sent >= 1, 'no message was ever handed to the mail system'); // Told.
+        }
+        finally
+        {
+            @unlink($channel); // As the other tests expect it.
+            dbDelete("DELETE FROM `tblUsers` WHERE `username` LIKE 'dbg319%' AND `role` = 'GlobalAdmin' AND `firstName` = 'Debug' AND `passwordHash` <> 'x'"); // The account made here.
+        }
+    });
+});

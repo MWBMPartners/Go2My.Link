@@ -1125,7 +1125,7 @@ reference. No migration is part of a new installation.
 2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **99** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **100** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    seventy-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1201,12 +1201,13 @@ reference. No migration is part of a new installation.
    `137_product_name_spelling.sql`,
    `138_help_lookup_wording.sql`,
    `139_session_cookie_wording.sql`,
-   `140_link_erasure.sql` and `141_emergency_access_words.sql` (see the table below for
+   `140_link_erasure.sql`, `141_emergency_access_words.sql` and
+   `142_global_admin_page_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 99 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 100 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 99 seeds,
+> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 100 seeds,
 > 44 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1409,8 +1410,9 @@ key names instead of words:
 | `139_session_cookie_wording.sql` | #369, D-159: the Cookie Policy's new sentence about when the session cookie is set. Plain `INSERT IGNORE`; apply it before the code is uploaded | The page shows the translation key instead of the words |
 | `140_link_erasure.sql` | #447: the setting `api.link_erasures_per_day` (500; a number you chose is kept), the label of the `urls:erase` permission, two help sentences and the staff page's words about an erased link. Apply it after migration `064` | The words show as translation keys; erasing still works, with a limit of 500 |
 | `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
+| `142_global_admin_page_words.sql` | #457: the words for the staff page that adds and removes global administrators, its menu entry and e-mail; the dashboard's one-administrator warning now points at the page. Apply after `141`. No table change | The words show as translation keys |
 
-All seventy-eight are safe to run more than once and safe on a database that already has them.
+All seventy-nine are safe to run more than once and safe on a database that already has them.
 Sixty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
@@ -1418,6 +1420,8 @@ including any edited by hand: `103` six Privacy Policy texts, `107` three, and `
 `116` uses it for one setting's description (its value is kept) and for two sentences of `113`.
 `081` and `090` also rewrite the descriptions of two settings each and leave their values alone.
 `104` adds its texts with `INSERT IGNORE` and changes only an untouched old countdown of 5 seconds.
+`142` adds its texts with `INSERT IGNORE` and changes only the one-administrator warning, and only when it
+is untouched.
 `116` writes its settings with `ON DUPLICATE KEY UPDATE` on the description only (a length you chose is
 kept), adds its texts with `INSERT IGNORE`, and replaces two texts of `113`.
 `140` uses it for one setting's description only (its value is kept).
@@ -2978,13 +2982,25 @@ somebody from outside, for an organisation with nobody else in it, is not possib
 
 ### Adding a second global administrator
 
-With only one, losing that account leaves the server's files as the only way back. There is no page for this
-yet ([#457](https://github.com/MWBMPartners/Go2My.Link/issues/457)), so it is done in the database (phpMyAdmin).
+With only one, losing that account leaves the server's files as the only way back.
 
 1. The person registers an ordinary account and confirms its e-mail address.
-2. Find its number: `SELECT userUID, username, email, isActive, isSuspended, emailVerified FROM tblUsers WHERE email = 'their@address';`
-3. Export `tblUsers` and `tblUserAccountTypes` first.
-4. Run both statements, with the account's number in place of `0` in the first line:
+2. Sign in as a global administrator and open `admin.go2my.link/staff/global-administrators` (account menu,
+   "Staff: global administrators").
+3. Search for them by user name or e-mail address, choose them, type your own password and press
+   "Make this person a global administrator".
+4. They sign in again, and the dashboard shows the staff pages. Every global administrator is e-mailed. The
+   "only one global administrator" warning goes.
+
+The same page removes one. It refuses unless at least one other global administrator is left who can sign in
+and whose role has no end date ([D-173](decisions/D-173-global-administrator-page.md)).
+
+If the page itself cannot be used, the same can be done in the database (phpMyAdmin). This way is not
+recorded and nobody is told, so use the page when you can.
+
+1. Export `tblUsers` and `tblUserAccountTypes` first.
+2. Find the account's number: `SELECT userUID, username, email, isActive, isSuspended, emailVerified FROM tblUsers WHERE email = 'their@address';`
+3. Run both statements, with the account's number in place of `0` in the first line:
 
 ```sql
 SET @newAdmin = 0;
@@ -2993,9 +3009,6 @@ INSERT INTO `tblUserAccountTypes` (`userUID`, `orgHandle`, `accountTypeID`, `gra
     SELECT `userUID`, '[default]', 'global-admin', NULL, NOW(), NULL, 1 FROM `tblUsers` WHERE `userUID` = @newAdmin AND `role` = 'GlobalAdmin'
     ON DUPLICATE KEY UPDATE `isActive` = 1, `expiresAt` = NULL;
 ```
-
-5. They sign out and in again, and the dashboard shows the staff pages. The "only one global administrator"
-   warning goes.
 
 ## 🔒 SSL / HTTPS
 

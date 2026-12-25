@@ -194,7 +194,14 @@ if ($resolved['file'] !== null)
     if ($afterSaveAddress !== '')
     {
         header('Location: ' . $afterSaveAddress, true, 303);
-        exit;
+
+        // E-mails a page left to be sent once the answer has gone (#457).
+        if (function_exists('g2ml_sendPendingAdminNotices'))
+        {
+            g2ml_sendPendingAdminNotices(); // Before shutdown closes the database.
+        }
+
+        exit; // The redirect is the whole answer.
     }
 
     // Print the header and navigation, then the page that already ran, then the footer.
@@ -202,6 +209,12 @@ if ($resolved['file'] !== null)
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'nav.php';
     echo $pageHtml;
     require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'footer.php';
+
+    // The same, for a change answered without a redirect (#457).
+    if (function_exists('g2ml_sendPendingAdminNotices'))
+    {
+        g2ml_sendPendingAdminNotices(); // Before shutdown closes the database.
+    }
 }
 else
 {

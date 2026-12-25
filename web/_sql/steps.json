@@ -3894,6 +3894,38 @@
             "note": "Words for the staff page that gives an organisation a new administrator, and the dashboard's warnings about global administrator accounts (#456, D-172). Only adds missing rows."
         },
         {
+            "file": "seeds/142_global_admin_page_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "The new words are only added where missing, and the UPDATE matches only the exact old sentence, so a second run changes nothing.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "update"
+            ],
+            "allowsBecause": "update: replaces the dashboard's one-administrator warning, and only where the text is exactly the sentence seed 141 wrote.",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "global_admins.title"
+                }
+            ],
+            "probeBecause": "The wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [
+                "seeds/141_emergency_access_words.sql"
+            ],
+            "note": "Words for the staff page that adds and removes global administrators (#457, D-173), and the one-administrator warning now points at it."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",
