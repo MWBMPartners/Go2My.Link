@@ -32,7 +32,8 @@ test('#451: a QR clash that cannot be looked up answers 503, not a clash with no
 <?php
 function getSetting($key, $default = null) { if ($key === 'cuercode.integration_enabled') { return true; } return $default; } // The integration on.
 function g2ml_apiKeyHasScope($keyRow, $scope) { return true; } // Every scope.
-function g2ml_apiCreateLimitWait($key, $wanted) { return 0; } // Room for more.
+function g2ml_apiCreateLimitOpen($key, $wanted) { return ['state' => 'open', 'wait' => 0, 'locked' => 0]; } // Room for more.
+function g2ml_apiCreateLimitClose($gate) {} // Nothing is held.
 function dbFailedReadCount() { return 0; } // No read failed during the create.
 function g2ml_orgHandlesMatch($a, $b) { return strcasecmp($a, $b) === 0; } // As the database compares.
 function dbSelectOne($sql, $types = '', $params = []) { return false; } // The look-up fails.

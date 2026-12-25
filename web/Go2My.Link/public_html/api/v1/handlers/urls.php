@@ -532,30 +532,40 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
 // ============================================================================
 
 /**
- * Refuse before anything is made when the key has no room for this many more
- * links in the current hour. Used by both create routes.
+ * Hold the key's place under the hourly limit, or refuse before anything is
+ * made. Used by both create routes, which must call
+ * g2ml_apiCreateLimitClose() with the answer once the links are made.
  *
  * @param  array $keyRow  The verified API key row.
  * @param  int   $wanted  How many links the call asks to make.
- * @return void
+ * @return array{state: string, wait: int, locked: int}  The open gate.
  *
- * @throws G2mlApiHandlerException  429 when over the limit, 503 when it cannot be checked.
+ * @throws G2mlApiHandlerException  429 when over the limit, 503 when another
+ *                                  call with this key is still making links, or
+ *                                  the limit cannot be checked.
  */
-function _g2ml_apiUrlsRequireCreateRoom(array $keyRow, int $wanted): void // Returns only when there is room.
+function _g2ml_apiUrlsOpenCreateRoom(array $keyRow, int $wanted): array // Returns only when there is room.
 {
-    $wait = g2ml_apiCreateLimitWait((int) $keyRow['apiKeyUID'], $wanted); // 0, seconds, or null.
+    $gate = g2ml_apiCreateLimitOpen((int) $keyRow['apiKeyUID'], $wanted); // Takes the key's turn.
 
-    if ($wait === null) // It could not be checked.
+    if ($gate['state'] === 'unreadable') // It could not be checked.
     {
         throw g2ml_apiUnreadableError(); // "Try again": never let through unchecked.
     }
 
-    if ($wait > 0) // No room.
+    if ($gate['state'] === 'busy') // Another call with this key is still running.
+    {
+        throw new G2mlApiHandlerException(503, 'Another call with this API key is still making links. Nothing was made by this call. Please try again shortly.', null, 'create_limit_busy'); // Why.
+    }
+
+    if ($gate['state'] === 'full') // No room.
     {
         $message = 'This API key has made as many links as it may in an hour. Nothing was made by this call.' . g2ml_testCopyLiveNote('api.link_creates_per_hour'); // Why.
 
-        throw new G2mlApiHandlerException(429, $message, null, 'create_limit_hourly', [], $wait); // With Retry-After.
+        throw new G2mlApiHandlerException(429, $message, null, 'create_limit_hourly', [], $gate['wait']); // With Retry-After.
     }
+
+    return $gate; // Held: close it after making the links.
 }
 
 // ============================================================================
@@ -588,7 +598,8 @@ function _g2ml_apiUrlsRequireCreateRoom(array $keyRow, int $wanted): void // Ret
  *                                   409 (alias OR qr_external_uuid collision),
  *                                   429 (the hourly limit on links, D-174),
  *                                   422 on validation failure, 503 when the
- *                                   database cannot be read or cannot save.
+ *                                   database cannot be read or cannot save, or
+ *                                   another call with this key is still running.
  */
 function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
 {
@@ -698,11 +709,18 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $createOptions['tags'] = $tags;
     }
 
-    _g2ml_apiUrlsRequireCreateRoom($keyRow, 1); // The hourly limit, before anything is made (D-174).
+    $room = _g2ml_apiUrlsOpenCreateRoom($keyRow, 1); // The hourly limit, held while the link is made (D-174).
 
-    // Try to create the short URL.
-    $failedReads = dbFailedReadCount();
-    $created     = createShortURL($destinationURL, $createOptions);
+    try // Let go on every path.
+    {
+        // Try to create the short URL.
+        $failedReads = dbFailedReadCount();
+        $created     = createShortURL($destinationURL, $createOptions);
+    }
+    finally // Made or not.
+    {
+        g2ml_apiCreateLimitClose($room); // The next call may go.
+    }
 
     // The create failed: turn its answer into the right error reply.
     if ($created['success'] !== true)

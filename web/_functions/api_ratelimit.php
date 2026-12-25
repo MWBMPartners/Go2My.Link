@@ -474,9 +474,9 @@ function g2ml_apiCreateLimit(): int // 0 means off.
  * Reads one link: the one that, if it is less than an hour old, shows the key
  * has no room for $wanted more. The index on createdViaAPIKeyUID serves it.
  *
- * Two calls at the same moment can both be let through, and go slightly over
- * the limit. That is accepted: the limit is there to bound the damage a stolen
- * key can do, not to count exactly.
+ * This only reads. A caller that goes on to make links must hold the key's
+ * lock (g2ml_apiCreateLimitOpen()), or calls made at the same moment could all
+ * pass the check together.
  *
  * @param  int $apiKeyUID  The key.
  * @param  int $wanted     How many links the call asks to make.
@@ -513,6 +513,110 @@ function g2ml_apiCreateLimitWait(int $apiKeyUID, int $wanted): ?int // 0, second
     g2ml_testCopyNoteSettingRefusal('api.link_creates_per_hour', $limit); // A test copy says when live refused (D-086).
 
     return max(1, 3600 - (int) $row['age'] + 1); // When that link turns an hour old.
+}
+
+/**
+ * How long a create call waits for another call with the same key, in seconds.
+ */
+const G2ML_API_CREATE_LOCK_WAIT_SECONDS = 5; // The same wait as the link limit's lock.
+
+/**
+ * The database lock's name, worked out in SQL from the key's number. It
+ * includes the database's name because lock names are shared by the whole
+ * database server, and it is hashed to stay within the 64-character limit.
+ */
+const G2ML_API_CREATE_LOCK_NAME_SQL = "CONCAT('g2ml_keymake_', LEFT(SHA2(CONCAT(DATABASE(), '|', ?), 256), 40))"; // 53 characters.
+
+/**
+ * Check the hourly limit and hold the key's place while the links are made.
+ *
+ * The lock makes calls with one key take turns, so they cannot all pass the
+ * check before any of them has made a link. It is always taken BEFORE the
+ * link limit's lock (link_limit.php, inside createShortURL()) and nothing
+ * takes them the other way round, so the two cannot block each other for good.
+ *
+ * When 'state' is 'open', make the links and then ALWAYS call
+ * g2ml_apiCreateLimitClose() with the same answer.
+ *
+ * @param  int $apiKeyUID  The key.
+ * @param  int $wanted     How many links the call asks to make.
+ * @return array{state: string, wait: int, locked: int}
+ *         state is 'open', 'full' (wait holds the seconds), 'busy' (another
+ *         call held the lock too long) or 'unreadable'. locked is the key
+ *         whose lock is held, or 0 for none.
+ */
+#[\NoDiscard('links may be made only when state is open')]
+function g2ml_apiCreateLimitOpen(int $apiKeyUID, int $wanted): array // The answer, with any lock held.
+{
+    $gate = ['state' => 'open', 'wait' => 0, 'locked' => 0]; // Nothing held yet.
+
+    if (g2ml_apiCreateLimit() === 0) // Switched off.
+    {
+        return $gate; // No lock is needed.
+    }
+
+    $lockRow = dbSelectOne( // Take the key's turn.
+        'SELECT GET_LOCK(' . G2ML_API_CREATE_LOCK_NAME_SQL . ', ?) AS `gotLock`', // Waits for the one ahead.
+        'ii', // Both numbers.
+        [$apiKeyUID, G2ML_API_CREATE_LOCK_WAIT_SECONDS] // Which key, how long.
+    );
+
+    if (!is_array($lockRow) || $lockRow['gotLock'] === null) // The lock could not be asked for.
+    {
+        $gate['state'] = 'unreadable'; // Never let through unchecked.
+
+        return $gate; // Nothing held.
+    }
+
+    if ((int) $lockRow['gotLock'] !== 1) // Still busy after the wait.
+    {
+        $gate['state'] = 'busy'; // Try again.
+
+        return $gate; // Nothing held.
+    }
+
+    $gate['locked'] = $apiKeyUID; // Held from here.
+    $wait           = g2ml_apiCreateLimitWait($apiKeyUID, $wanted); // Checked while holding it.
+
+    if ($wait === 0) // There is room.
+    {
+        return $gate; // The caller makes the links, then closes.
+    }
+
+    g2ml_apiCreateLimitClose($gate); // Nothing will be made.
+    $gate['locked'] = 0; // Let go.
+
+    if ($wait === null) // It could not be checked.
+    {
+        $gate['state'] = 'unreadable'; // Say so.
+
+        return $gate; // Refused.
+    }
+
+    $gate['state'] = 'full'; // No room.
+    $gate['wait']  = $wait; // Seconds until there is.
+
+    return $gate; // Refused.
+}
+
+/**
+ * Let go of the lock held by g2ml_apiCreateLimitOpen(). Safe when none is held.
+ *
+ * @param  array{state: string, wait: int, locked: int} $gate  That function's answer.
+ * @return void
+ */
+function g2ml_apiCreateLimitClose(array $gate): void // Releases.
+{
+    if ($gate['locked'] === 0) // Nothing held.
+    {
+        return; // Nothing to do.
+    }
+
+    dbSelectOne( // Let the next call in.
+        'SELECT RELEASE_LOCK(' . G2ML_API_CREATE_LOCK_NAME_SQL . ') AS `released`', // The same name.
+        'i', // The key's number.
+        [$gate['locked']] // Which key.
+    );
 }
 
 // ============================================================================

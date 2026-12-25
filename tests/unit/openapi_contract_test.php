@@ -525,6 +525,11 @@ test('#439: plain HTTP to the API is refused, not redirected, and both documents
         assert_contains('`403` `https_required`', $text, $name . ' does not say what plain HTTP gets'); // The refusal.
         assert_true(strpos($text, '`301`') === false, $name . ' still says 301'); // The old answer is gone.
     }
+
+    // The whole file, not only the opening description: replies and schemas too.
+    $whole = g2mlOasUnit_source('Go2My.Link/public_html/api/openapi.yaml'); // Every line.
+    assert_same(0, preg_match('/\b301\b/', $whole), 'openapi.yaml still says 301'); // No mention of the old answer.
+    assert_same(0, preg_match('/web\s+server\s+(redirects|answers\s+itself)/', $whole), 'openapi.yaml still says the web server answers plain HTTP'); // Nor in other words.
 });
 
 test('the YAML reader refuses what it would misread: tabs, stray quote marks and odd keys or values', function (): void // The test runner's case.

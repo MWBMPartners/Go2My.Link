@@ -107,9 +107,6 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
         throw new G2mlApiHandlerException(422, 'items must contain no more than ' . G2ML_API_BULK_MAX_ITEMS . ' entries.', 'items');
     }
 
-    // The hourly limit on links one key makes, before any row is tried (D-174).
-    _g2ml_apiUrlsRequireCreateRoom($keyRow, count($items)); // Every link asked for counts.
-
     // The key's own organisation, owning user and key id, all taken from the verified key row.
     $orgHandle = (string) $keyRow['orgHandle'];
     $userUID   = (int) $keyRow['userUID'];
@@ -118,10 +115,21 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
     // Collect one result entry per submitted row, in the same order.
     $results = [];
 
-    // Try each row on its own; a bad row is recorded in its result and never stops the others.
-    foreach ($items as $inputIndex => $item)
+    // The hourly limit on links one key makes (D-174): every link asked for
+    // counts, and the key's place is held until the last row is done.
+    $room = _g2ml_apiUrlsOpenCreateRoom($keyRow, count($items)); // Refuses before any row is tried.
+
+    try // Let go on every path.
     {
-        $results[] = _g2ml_apiUrlsBulkCreateOne((int) $inputIndex, $item, $orgHandle, $userUID, $apiKeyUID);
+        // Try each row on its own; a bad row is recorded in its result and never stops the others.
+        foreach ($items as $inputIndex => $item)
+        {
+            $results[] = _g2ml_apiUrlsBulkCreateOne((int) $inputIndex, $item, $orgHandle, $userUID, $apiKeyUID);
+        }
+    }
+    finally // Made or not.
+    {
+        g2ml_apiCreateLimitClose($room); // The next call may go.
     }
 
     return ['results' => $results];

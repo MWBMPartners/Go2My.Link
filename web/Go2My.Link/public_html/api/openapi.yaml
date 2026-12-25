@@ -20,7 +20,7 @@ info:
     (and is logged to the audit trail whatever the outcome, with the
     exceptions noted below):
 
-    Not logged: a plain HTTP request the web server redirects (step 1), a call
+    Not logged: a call
     refused because the service is in maintenance, and a call made while the
     database cannot be reached at all.
 
@@ -232,7 +232,10 @@ info:
     to `POST /urls` and `POST /urls/bulk`; every link a bulk call makes
     counts. A call that would go over is refused as a whole, so nothing is
     made, with `429` `create_limit_hourly` and `Retry-After` giving the seconds
-    until there is room. Calls made at the same moment can go slightly over.
+    until there is room. Create calls made with one key take turns, so calls
+    made at the same moment cannot go over. A call that has waited too long
+    for its turn is refused with `503` `create_limit_busy`: nothing was made,
+    so send it again.
 
     On every **successful** response, `meta.rateLimit` reports
     `{limit, remaining, resetAt}`: `limit` is the daily limit that applies
@@ -266,8 +269,8 @@ info:
     hexadecimal characters (`0`-`9`, `a`-`f`). The same value is sent in the
     `X-Request-Id` header of every reply and is kept in the service's request
     log (30 days unless changed), so quote it when you report a problem. An
-    id you send yourself is ignored. A plain HTTP request that the web server
-    answers itself, and a request refused before the API starts, have none.
+    id you send yourself is ignored. A request refused before the API starts
+    has none.
 
     ### Dates and times
 
@@ -317,6 +320,7 @@ info:
     | `create_limit_hourly` | 429 | The key has made as many links as it may in an hour. Nothing was made. |
     | `tags_not_saved` | 503 | Not every tag was saved; other changes were. Send the same request again. |
     | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
+    | `create_limit_busy` | 503 | Another call with this key is still making links. Nothing was made. Try again. |
     | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
     | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
     | `alias_taken` | 409 | The custom code is in use. |
@@ -1386,8 +1390,8 @@ components:
         The organisation's plan does not include API access, or the
         authenticated key does not carry the scope this endpoint requires. On
         `GET /analytics/{code}`, also `dimension=countryCode` on a plan without
-        country figures (`plan_no_country_breakdown`). (A plain HTTP request is
-        not answered here: the web server redirects it with `301`.)
+        country figures (`plan_no_country_breakdown`). A plain HTTP request is
+        refused here too (`https_required`).
       content:
         application/json:
           schema:

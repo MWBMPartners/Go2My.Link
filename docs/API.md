@@ -193,7 +193,9 @@ per-minute limit but not the daily one, so a fault on our side does not use up y
 **Links made per hour** (D-174). One key may make at most 1,000 short links in any hour, whether
 one at a time or in bulk (`api.link_creates_per_hour`; 0 switches it off, any other number below
 100 counts as 100). A call that would go over is refused whole, so nothing is made: `429`,
-`create_limit_hourly`, with `Retry-After`. Calls made at the same moment can go slightly over.
+`create_limit_hourly`, with `Retry-After`. Create calls made with one key take turns, so calls made at
+the same moment cannot go over. A call that waits more than 5 seconds for its turn is answered `503`
+`create_limit_busy` with `Retry-After`: nothing was made, so send it again.
 
 ## 📄 What a reply looks like
 
@@ -457,8 +459,8 @@ the `error_code` `service_unavailable`.
 
 Every call runs the same gauntlet, and every outcome is written to the audit log whether it
 succeeded or not, with a few exceptions. When the database cannot be reached, the call is answered
-`503` with `Retry-After: 120` before any of these steps, and cannot be logged there. Two other
-refusal is not logged either: a call refused because the service is in maintenance.
+`503` with `Retry-After: 120` before any of these steps, and cannot be logged there. A call refused
+because the service is in maintenance is not logged either.
 
 1. HTTPS. A plain HTTP request is answered `403` `https_required`. The API is not redirected to
    HTTPS, as the website is, so that a program using the wrong address is noticed at once (#439).

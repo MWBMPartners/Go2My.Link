@@ -50,11 +50,12 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
-// Stop with an error when the organisation cannot be found.
-$org = getOrganisation($orgHandle);
+// Stop with an error when the organisation cannot be found or read.
+$failedReads = dbFailedReadCount(); // Before asking.
+$org         = getOrganisation($orgHandle);
 if ($org === null)
 {
-    echo '<div class="container py-5"><div class="alert alert-danger" role="alert">Organisation not found.</div></div>';
+    g2ml_renderOrganisationUnavailable(dbFailedReadCount() !== $failedReads); // "Not found" or "try again" (#451).
     return;
 }
 
@@ -162,8 +163,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
                 // Saved, so the boxes show what is stored.
                 $keepBasic = false; // Nothing to keep.
                 $GLOBALS['_g2ml_after_save'] = ['basic' => true];
-                // Refresh org data
-                $org = getOrganisation($orgHandle);
+                // Refresh org data; keep what was loaded if it cannot be read again (#451).
+                $orgNow = getOrganisation($orgHandle);
+                if ($orgNow !== null) // It was read.
+                {
+                    $org = $orgNow; // The newest values.
+                }
             }
             else
             {
@@ -262,7 +267,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['form_type']) && $_POS
             // Saved, so the boxes show what is stored.
             $keepAdmin = false; // Nothing to keep.
             $GLOBALS['_g2ml_after_save'] = ['admin' => true];
-            $org = getOrganisation($orgHandle);
+            // Keep what was loaded if it cannot be read again, or the save switched the organisation off (#451).
+            $orgNow = getOrganisation($orgHandle);
+            if ($orgNow !== null) // It was read.
+            {
+                $org = $orgNow; // The newest values.
+            }
         }
         else
         {

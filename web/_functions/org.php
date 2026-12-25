@@ -595,6 +595,29 @@ function getOrganisation(string $orgHandle): ?array
 }
 
 /**
+ * Say why a dashboard page could not load the organisation (#451).
+ *
+ * getOrganisation() answers null both when there is no such organisation and
+ * when the database could not be read. The page tells the two apart with
+ * dbFailedReadCount(), as the API's handler does.
+ *
+ * @param  bool $readFailed  True when a database read failed on the way.
+ * @return void
+ */
+function g2ml_renderOrganisationUnavailable(bool $readFailed): void // Prints the alert.
+{
+    $message = 'Organisation not found.'; // There is no such organisation.
+
+    if ($readFailed === true) // A fault, not a missing organisation.
+    {
+        http_response_code(503); // Temporary.
+        $message = 'The data could not be read just now. Please try again shortly.'; // Never says why.
+    }
+
+    echo '<div class="container py-5"><div class="alert alert-danger" role="alert">' . $message . '</div></div>'; // Fixed words only.
+}
+
+/**
  * Update organisation details.
  *
  * @param  string $orgHandle

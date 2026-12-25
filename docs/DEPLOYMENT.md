@@ -1127,7 +1127,7 @@ reference. No migration is part of a new installation.
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 4. 🌱 All **100** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   seventy-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   seventy-seven later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -2057,7 +2057,9 @@ the new procedure is in place), but older API code would show the emptied row to
 Run `web/_sql/migrations/065_api_request_log.sql` before or after uploading the code, at a quiet time: every
 API call writes to this table, and how long the change takes on a large live log has not been measured. It adds
 an index for the rate limiter, and the column that keeps each reply's request id. Without it the API works as
-before and the log holds no request ids. Then apply seed `143_link_creates_limit.sql`.
+before and the log holds no request ids. **Until it has run, expect noise in the server's error log:** every
+API call first tries to store the request id, which fails and is logged (`Unknown column 'requestId'`), and
+the row is then written without it. The lines stop once the migration has run. Then apply seed `143_link_creates_limit.sql`.
 
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
