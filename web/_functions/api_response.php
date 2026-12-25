@@ -698,6 +698,66 @@ function g2ml_apiSanitiseRoute(string $rawRoute): ?string
 const G2ML_API_UNAVAILABLE_RETRY_SECONDS = 60;
 
 /**
+ * Read a date, or a date and time, sent by a caller. Pure.
+ *
+ * Accepts "YYYY-MM-DD", "YYYY-MM-DD HH:MM:SS", the same with a "T" between, and
+ * a date and time ending in "Z" (all times are UTC). A date alone is widened to
+ * the start or the end of that day.
+ *
+ * @param  string|null $raw                   What was sent.
+ * @param  string      $fieldName             The field, for the refusal.
+ * @param  bool        $endOfDayWhenDateOnly  Widen a date alone to 23:59:59.
+ * @return string|null                        "YYYY-MM-DD HH:MM:SS", or null when nothing was sent.
+ *
+ * @throws G2mlApiHandlerException  422 on the wrong shape, or a date that does not exist.
+ */
+function g2ml_apiParseDateTime(?string $raw, string $fieldName, bool $endOfDayWhenDateOnly): ?string // The one reader of dates.
+{
+    if ($raw === null) // Nothing sent.
+    {
+        return null; // None.
+    }
+
+    $value = trim($raw); // Without blank characters round it.
+
+    if ($value === '') // Empty counts as absent.
+    {
+        return null; // None.
+    }
+
+    // A date, with or without a time; "Z" (UTC) only after a time.
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2})Z?)?$/', $value, $parts) !== 1) // Not that shape.
+    {
+        throw new G2mlApiHandlerException(422, $fieldName . ' must be a date (YYYY-MM-DD) or datetime (YYYY-MM-DD HH:MM:SS).', $fieldName); // Name the field.
+    }
+
+    $isRealDate = checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]); // Month, day, year.
+    $isRealTime = true; // No time given.
+
+    if (isset($parts[4])) // A time was given.
+    {
+        $isRealTime = ((int) $parts[4] <= 23 && (int) $parts[5] <= 59 && (int) $parts[6] <= 59); // Within a day.
+    }
+
+    if (!$isRealDate || !$isRealTime) // It cannot happen, such as 31 February (#454).
+    {
+        throw new G2mlApiHandlerException(422, $fieldName . ' is a date or time that does not exist.', $fieldName); // Name the field.
+    }
+
+    if (!isset($parts[4])) // A date alone.
+    {
+        if ($endOfDayWhenDateOnly) // The end of the day was asked for.
+        {
+            return $value . ' 23:59:59'; // Its last second.
+        }
+
+        return $value . ' 00:00:00'; // Its first.
+    }
+
+    return $parts[1] . '-' . $parts[2] . '-' . $parts[3] . ' ' . $parts[4] . ':' . $parts[5] . ':' . $parts[6]; // Written one way.
+}
+
+/**
  * The answer for data that could not be read (#434): 503, so that a caller
  * tries again instead of believing there is no data.
  *

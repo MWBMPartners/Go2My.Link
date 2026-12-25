@@ -1213,7 +1213,7 @@ reference. No migration is part of a new installation.
    know about the gaps in the numbers.
 
 > 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 101 seeds,
-> 46 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 47 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -2076,6 +2076,12 @@ Run `web/_sql/migrations/067_api_idempotency.sql` **before** uploading the code.
 create call which sends an `Idempotency-Key` header is refused with "try again" (`503`): the header is never
 silently ignored. There is no seed to apply.
 
+#### 🔎 Migration `068` — finding what changed (#441)
+
+Run `web/_sql/migrations/068_link_updated_index.sql` before or after uploading the code, **at a quiet time**:
+it adds one index to `tblShortURLs`, the largest table, and how long that takes on the live table has not been
+measured. The new list filter `updated_since` works without it, only more slowly. There is no seed to apply.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2631,6 +2637,7 @@ including the right to create a stored procedure.
 | `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
 | `065` | Removes the request id column and the two indexes only when no request id is stored (they age out with the log) |
 | `067` | Removes `tblAPIIdempotency` only when it is empty: its rows are kept records |
+| `068` | Removes the index `IDX_url_org_updated`; nothing is lost |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |

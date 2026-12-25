@@ -1,7 +1,7 @@
 # Go2My.Link — API Documentation
 
 > An overview of the public API, written for a person deciding whether and how to use it.
-> **Last checked against the code:** 2026-12-25 (#440); 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
+> **Last checked against the code:** 2026-12-25 (#440, #441); 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
 
 ## 📋 Overview
 
@@ -321,8 +321,14 @@ another key, stays until the request log's 30-day clean-up.
 | `429` | `erase_limit_daily`: each organisation may erase 500 links in any 24 hours, and in the shared `[default]` organisation each key owner has their own 500 (the setting `api.link_erasures_per_day`; 0 switches erasing off, though asking again about a finished erasure still answers). `Retry-After` says when |
 | `503` | `service_unavailable`: nothing was changed; try again |
 
-**Listing** accepts `limit`, `after` (a cursor for paging), `active` (`0` or `1`), and `tag`.
+**Listing** accepts `limit`, `after` (a cursor for paging), `active` (`0` or `1`), `tag`,
+`updated_since`, `qr_external_uuid` and `qr_external_id`.
 `limit` is 50 when left out or `0`, and anything over 100 is cut to 100.
+
+**Keeping in step** (#441). `updated_since` (a UTC date, or date and time) lists only links changed
+at or after then; a click is not a change. Ask from the `meta.timestamp` of the first page of your
+last look, less a few minutes, and expect to see some links twice. Every link in a reply carries
+`start_date`, `end_date` and `blocked_by_staff` (yes or no, never why).
 
 **Creating** takes a JSON body. The fields the code actually reads are:
 
@@ -332,6 +338,8 @@ another key, stays until the request log's 30-day clean-up.
 | `custom_code` | ❌ | Your own ending instead of random letters. Refused with `409` when it is taken: on g2my.link each ending is used once across everybody, so one somebody else holds there is taken for you too, unless your organisation has its own verified default short domain, where only your organisation's own endings count (#289) |
 | `title` | ❌ | A label, for your own benefit. At most 255 characters |
 | `tags` | ❌ | Tags to file it under |
+| `start_date` | ❌ | When it starts working: `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS`, in UTC |
+| `end_date` | ❌ | When it stops working, in the same forms; a date alone means the end of that day. After the start |
 | `qr_external_id` | ❌ | Only for the QR integration; needs `qr:link` as well |
 | `qr_external_uuid` | ❌ | Only for the QR integration; needs `qr:link` as well |
 
@@ -363,8 +371,13 @@ bulk reply is replayed whole, failed rows included, so send failed rows again wi
 belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
 `POST /urls` replies `403`, and each bulk row that does not fit fails with the same message. If
 other creates for the same person or organisation are in progress for more than a few seconds,
-`POST /urls` replies `503` and a bulk row fails with a "try again" message. The API cannot switch
-a deactivated link back on.
+`POST /urls` replies `503` and a bulk row fails with a "try again" message.
+
+**Changing** a link (`PUT`) takes any of `destination_url`, `title`, `tags`, `is_active`,
+`start_date` and `end_date` (#441). `"start_date": null` or `"end_date": null` removes the date.
+`"is_active": false` switches the link off; `true` switches it on again, within the same link
+allowance (`403` `link_limit_reached`, or `503` `link_limit_busy`) and never while staff have it
+blocked (`409` `link_blocked_by_staff`). A refused call saves nothing.
 
 **Nothing is saved on a guess** (#434). If our own short domains, or your organisation's short
 domain, cannot be read, `POST /urls` and `PUT /urls/{code}` reply `503` without saving anything,
@@ -385,7 +398,7 @@ was made on has since been removed. When a create is refused because the QR code
 in your own organisation, the reply also gives `error.existing_short_code` and
 `error.existing_short_url`.
 
-`DELETE` deactivates the link rather than erasing it.
+`DELETE` deactivates the link rather than erasing it; `PUT` with `"is_active": true` switches it on again.
 
 **When a change cannot be saved** (#451). If the database cannot save a `PUT` or `DELETE`, the
 reply is `503` `service_unavailable` with `Retry-After: 60` (`500` if the database refuses a value,

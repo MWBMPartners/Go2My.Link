@@ -335,12 +335,14 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 067: undo and run again, newest first', function (): void // One case.
+test('undo (#340) 042, 043, 045 to 068: undo and run again, newest first', function (): void // One case.
 {
     // The redirect lookup reads the column migration 064 adds, so its undo
     // refuses while that lookup is installed (#447). A stand-in takes its place.
     g2ml_undo_query('DROP PROCEDURE IF EXISTS `sp_lookupShortURL`');
     g2ml_undo_query('CREATE PROCEDURE `sp_lookupShortURL`() SELECT 1');
+    // The index for "what changed" (#441).
+    g2ml_undo_round_trip('068'); // Its round trip.
     // The table for safe retries of API creates (#440). It is empty here.
     g2ml_undo_round_trip('067'); // Its round trip.
     // The request log's indexes and request id column (#449, #437).

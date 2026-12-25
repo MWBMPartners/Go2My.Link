@@ -414,7 +414,7 @@ Some features are only on some plans. There are two ways the code decides who ge
 
 What the older limits do at launch (#209, checked 2026-11-28):
 
-- `maxLinks` (50 on Free) is the limit on switched-on links (`isActive = 1`, including ones past their end date). `web/Go2My.Link/_functions/link_limit.php` checks it when `createShortURL()` makes a link and when the dashboard's edit page switches one back on (#327, decision D-024). The API has no way to switch a link back on.
+- `maxLinks` (50 on Free) is the limit on switched-on links (`isActive = 1`, including ones past their end date). `web/Go2My.Link/_functions/link_limit.php` checks it when `createShortURL()` makes a link and when the dashboard's edit page switches one back on (#327, decision D-024). So does `PUT /api/v1/urls/{code}` with `"is_active": true` (#441).
   - An organisation's links are counted together against its plan.
   - A person's links in no organisation (the `[default]` organisation) are counted for that person alone, against the Free plan: the active plan with the lowest `sortOrder`, read with the pricing engine off or on. This includes a link an organisation member makes on the home page while signed in (D-035). Links outside an organisation with no owner (made without an account) are not limited.
   - Global administrators are not limited: neither while signed in and acting, nor for any link a global administrator owns, in an organisation or not (which covers the API).
@@ -593,6 +593,13 @@ row per erasure (who asked and when, nothing that was erased); the daily limit
 link's history. Code that reads links leaves erased ones out with `g2ml_linkNotErasedSQL()`, and
 `tests/unit/link_erased_readers_test.php` fails when a new file forgets. Existing databases:
 migration `064_link_erasure.sql`, then the procedure, then the code.
+
+## 🔎 What Changed Since a Time (#441)
+
+`GET /api/v1/urls?updated_since=` reads `tblShortURLs.updatedAt`, which every change to a link moves on and a
+click deliberately does not (D-144). Changing only a link's tags moves it too. The index
+`IDX_url_org_updated` (`orgHandle`, `updatedAt`) serves it; existing databases: migration
+`068_link_updated_index.sql`.
 
 ## 🔁 Safe Retries of API Creates (#440)
 

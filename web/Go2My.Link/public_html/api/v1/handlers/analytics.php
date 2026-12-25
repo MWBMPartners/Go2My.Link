@@ -167,57 +167,7 @@ function g2ml_apiAnalyticsUserScope(array $keyRow): ?int
  */
 function _g2ml_apiAnalyticsValidateDateParam(?string $raw, string $fieldName, bool $endOfDayWhenDateOnly): ?string
 {
-    if ($raw === null)
-    {
-        return null;
-    }
-
-    // Remove leading and trailing blank characters.
-    $trimmedValue = trim($raw);
-
-    // A value that is empty after trimming counts as absent.
-    if ($trimmedValue === '')
-    {
-        return null;
-    }
-
-    // A date or time of the right shape that cannot happen, such as 31 February, is refused (#454).
-    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}):(\d{2}))?$/', $trimmedValue, $parts) === 1) // The right shape.
-    {
-        $isRealDate = checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]); // Month, day, year.
-        $isRealTime = true; // No time given.
-
-        if (isset($parts[4])) // A time was given.
-        {
-            $isRealTime = ((int) $parts[4] <= 23 && (int) $parts[5] <= 59 && (int) $parts[6] <= 59); // Within a day.
-        }
-
-        if (!$isRealDate || !$isRealTime) // It cannot happen.
-        {
-            throw new G2mlApiHandlerException(422, $fieldName . ' is a date or time that does not exist.', $fieldName); // Name the field.
-        }
-    }
-
-    // A date only: widen it to the end or the start of that day.
-    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmedValue) === 1)
-    {
-        if ($endOfDayWhenDateOnly === true)
-        {
-            return $trimmedValue . ' 23:59:59';
-        }
-
-        // Used for 'from': the start of the day.
-        return $trimmedValue . ' 00:00:00';
-    }
-
-    // A full date and time, with a space or a T between them: return it with a space.
-    if (preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/', $trimmedValue) === 1)
-    {
-        return str_replace('T', ' ', $trimmedValue);
-    }
-
-    // Anything else is not a valid date: refuse with 422 and name the field.
-    throw new G2mlApiHandlerException(422, $fieldName . ' must be a date (YYYY-MM-DD) or datetime (YYYY-MM-DD HH:MM:SS).', $fieldName);
+    return g2ml_apiParseDateTime($raw, $fieldName, $endOfDayWhenDateOnly); // The reader the links use too (#441).
 }
 
 /**

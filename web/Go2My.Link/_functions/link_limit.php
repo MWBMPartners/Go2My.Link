@@ -13,8 +13,8 @@
  * ============================================================================
  *
  * Every place that adds to the number of switched-on links asks here first:
- * createShortURL() and the dashboard's edit page. The API creates links only
- * through createShortURL() and has no way to switch a link back on.
+ * createShortURL(), the dashboard's edit page, and the API's update call when
+ * it switches a link on (#441).
  *
  * WHO IS COUNTED
  *   - A link in an organisation counts against that organisation's plan,

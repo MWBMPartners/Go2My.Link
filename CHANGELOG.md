@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔎 API: what an app needs to stay in step (#441)
+
+- `GET /urls` can find a link by its QR code (`qr_external_uuid`, `qr_external_id`) and list what changed since a
+  time (`updated_since`). Changing only a link's tags now counts as a change; a click does not.
+- `PUT /urls/{code}` can switch a link on or off (`is_active`) and set or remove its start and end dates. Switching
+  on keeps to the limit on switched-on links and never undoes a staff block; a refused call saves nothing.
+- `POST /urls` and bulk rows accept `start_date` and `end_date`. Link replies carry `blocked_by_staff`, and list
+  items carry the dates. Dates sent to the API may end in `Z` (the statistics routes too).
+- Migration `068_link_updated_index.sql` adds an index for the "what changed" list.
+
 ### 🔁 API: a create can be repeated safely (#440)
 
 - `POST /urls` and `POST /urls/bulk` take an optional `Idempotency-Key` header. Sending the same call again with

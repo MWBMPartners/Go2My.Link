@@ -328,6 +328,12 @@ function _g2ml_apiUrlsFormatRow(array $row, string $orgHandle, string $orgDomain
         $formatted['end_date'] = $row['endDate'];
     }
 
+    // Whether staff have switched the link off: yes or no, never why (#441).
+    if (array_key_exists('staffDisabledAt', $row)) // The read selected it.
+    {
+        $formatted['blocked_by_staff'] = ($row['staffDisabledAt'] !== null); // Blocked while a time is set.
+    }
+
     return $formatted;
 }
 
@@ -393,6 +399,60 @@ function _g2ml_apiUrlsValidateTags(array $body): string|array|null
     }
 
     return $body['tags'];
+}
+
+/**
+ * Read one of a link's two dates from a request: text for a date, or null for
+ * none (#441).
+ *
+ * @param  mixed  $value      What was sent.
+ * @param  string $fieldName  "start_date" or "end_date".
+ * @return string|null        "YYYY-MM-DD HH:MM:SS" (UTC), or null to have no date.
+ *
+ * @throws G2mlApiHandlerException  422 when it is not a usable date.
+ */
+function _g2ml_apiUrlsLinkDate(mixed $value, string $fieldName): ?string // One date.
+{
+    if ($value === null) // No date.
+    {
+        return null; // None.
+    }
+
+    $date = null; // Until it is read.
+
+    if (is_string($value)) // Text is the only other thing allowed.
+    {
+        $date = g2ml_apiParseDateTime($value, $fieldName, $fieldName === 'end_date'); // An end date alone means the end of that day.
+    }
+
+    if ($date === null) // Not text, or empty text.
+    {
+        throw new G2mlApiHandlerException(422, $fieldName . ' must be a date (YYYY-MM-DD) or datetime (YYYY-MM-DD HH:MM:SS), or null for none.', $fieldName); // Name the field.
+    }
+
+    if (substr($date, 0, 1) === '0') // Before the year 1000, which the database does not promise to keep.
+    {
+        throw new G2mlApiHandlerException(422, $fieldName . ' must be in the year 1000 or later.', $fieldName); // Name the field.
+    }
+
+    return $date; // As it will be stored.
+}
+
+/**
+ * Refuse a link whose end is not after its start (#441).
+ *
+ * @param  string|null $start  "YYYY-MM-DD HH:MM:SS", or null.
+ * @param  string|null $end    "YYYY-MM-DD HH:MM:SS", or null.
+ * @return void
+ *
+ * @throws G2mlApiHandlerException  422.
+ */
+function _g2ml_apiUrlsRequireDateOrder(?string $start, ?string $end): void // Start first.
+{
+    if ($start !== null && $end !== null && $end <= $start) // Written the same way, so text order is time order.
+    {
+        throw new G2mlApiHandlerException(422, 'end_date must be after start_date.', 'end_date'); // Name the field.
+    }
 }
 
 /**
@@ -711,6 +771,22 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     $title = _g2ml_apiUrlsValidateTitle($body);
     $tags  = _g2ml_apiUrlsValidateTags($body);
 
+    // The optional start and end dates (#441).
+    $startDate = null; // None unless sent.
+    $endDate   = null; // None unless sent.
+
+    if (isset($body['start_date'])) // A start was sent.
+    {
+        $startDate = _g2ml_apiUrlsLinkDate($body['start_date'], 'start_date'); // Checked.
+    }
+
+    if (isset($body['end_date'])) // An end was sent.
+    {
+        $endDate = _g2ml_apiUrlsLinkDate($body['end_date'], 'end_date'); // Checked.
+    }
+
+    _g2ml_apiUrlsRequireDateOrder($startDate, $endDate); // The end comes after the start.
+
     // The key's own organisation, owning user and key id, all taken from the verified key row.
     $orgHandle = (string) $keyRow['orgHandle'];
     $userUID   = (int) $keyRow['userUID'];
@@ -732,6 +808,16 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $createOptions['qrCodeExternalID']   = $qrExternalId;
         $createOptions['qrCodeExternalUUID'] = $qrExternalUuid;
         $createOptions['qrCodeLinkedAt']     = gmdate('Y-m-d H:i:s');
+    }
+
+    if ($startDate !== null) // Only when there is one.
+    {
+        $createOptions['startDate'] = $startDate; // From when it works.
+    }
+
+    if ($endDate !== null) // Only when there is one.
+    {
+        $createOptions['endDate'] = $endDate; // Until when.
     }
 
     // Only send a custom code when one is set and not empty.
@@ -994,6 +1080,30 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
         $whereParams[]     = $orgHandle;
     }
 
+    // Only links changed at or after a time (#441). A click is not a change.
+    if (isset($_GET['updated_since']) && is_string($_GET['updated_since']) && trim($_GET['updated_since']) !== '') // A time was given.
+    {
+        $whereConditions[] = 's.`updatedAt` >= ?'; // At or after it.
+        $whereTypes       .= 's'; // Text.
+        $whereParams[]     = g2ml_apiParseDateTime($_GET['updated_since'], 'updated_since', false); // 422 when it is not a date.
+    }
+
+    // The link of one QR code, by its id (#441).
+    if (isset($_GET['qr_external_uuid']) && is_string($_GET['qr_external_uuid']) && $_GET['qr_external_uuid'] !== '') // An id was given.
+    {
+        $whereConditions[] = 's.`qrCodeExternalUUID` = ?'; // That one.
+        $whereTypes       .= 's'; // Text.
+        $whereParams[]     = _g2ml_apiUrlsValidateQrExternalUuid(['qr_external_uuid' => $_GET['qr_external_uuid']]); // The same shape as on a create.
+    }
+
+    // The link of one QR code, by CueRCode's number for it (#441).
+    if (isset($_GET['qr_external_id']) && is_string($_GET['qr_external_id']) && $_GET['qr_external_id'] !== '') // A number was given.
+    {
+        $whereConditions[] = 's.`qrCodeExternalID` = ?'; // That one.
+        $whereTypes       .= 'i'; // A number.
+        $whereParams[]     = _g2ml_apiUrlsValidateQrExternalId(['qr_external_id' => $_GET['qr_external_id']]); // The same rule as on a create.
+    }
+
     // Join the conditions into the WHERE clause.
     $whereSQL = implode(' AND ', $whereConditions);
 
@@ -1012,13 +1122,24 @@ function g2ml_apiHandleUrlsList(array $keyRow, array $context): array
     $listTypes    = $whereTypes . 'i';
     $listParams[] = $fetchLimit;
 
+    // The order is by id. With updated_since, "+ 0" stops the database walking
+    // the whole table in id order looking for the few changed rows, so that it
+    // uses the (orgHandle, updatedAt) index instead (#441, migration 068).
+    $orderBy = 's.urlUID'; // The usual order.
+
+    if (isset($_GET['updated_since']) && is_string($_GET['updated_since']) && trim($_GET['updated_since']) !== '') // Asked for changes.
+    {
+        $orderBy = 's.urlUID + 0'; // The same order, without the id index.
+    }
+
     // Run the list query (page size plus one extra row).
     $rows = dbSelect(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
-        . 's.clickCount, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
+        . 's.clickCount, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID`, '
+        . 's.`startDate`, s.`endDate`, s.`staffDisabledAt` ' // Dates and staff block (#441).
         . 'FROM tblShortURLs s '
         . 'WHERE ' . $whereSQL . ' '
-        . 'ORDER BY s.urlUID ASC '
+        . 'ORDER BY ' . $orderBy . ' ASC ' // Fixed words only.
         . 'LIMIT ?',
         $listTypes,
         $listParams
@@ -1085,7 +1206,7 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
     // Load the link, but only if it belongs to this key's organisation.
     $row = dbSelectOne(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
-        . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
+        . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID`, s.`staffDisabledAt` '
         . 'FROM tblShortURLs s '
         . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
         . 'AND ' . g2ml_linkNotErasedSQL('s') . ' ' // An erased link is not there (#447).
@@ -1107,6 +1228,16 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
     }
 
     return _g2ml_apiUrlsFormatRow(_g2ml_apiUrlsApplyStatisticsWindow([$row], $keyRow)[0], $orgHandle, _g2ml_apiUrlsOrgDomain($orgHandle));
+}
+
+/**
+ * The refusal for switching on a link staff have blocked (#441).
+ *
+ * @return G2mlApiHandlerException  409.
+ */
+function _g2ml_apiUrlsBlockedByStaff(): G2mlApiHandlerException // Built here, thrown by the caller.
+{
+    return new G2mlApiHandlerException(409, 'Staff have blocked this link, so it cannot be switched on. Nothing was saved.', 'is_active', 'link_blocked_by_staff'); // Never why.
 }
 
 // ============================================================================
@@ -1145,7 +1276,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 
     // Check the link exists in this key's organisation before changing anything.
     $existing = dbSelectOne(
-        'SELECT s.urlUID, s.clickCount FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' AND ' . g2ml_linkNotErasedSQL('s') . ' LIMIT 1', // With the owner limit, and never an erased link (#447).
+        'SELECT s.urlUID, s.clickCount, s.`startDate`, s.`endDate`, s.`staffDisabledAt` FROM tblShortURLs s WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' AND ' . g2ml_linkNotErasedSQL('s') . ' LIMIT 1', // With the owner limit, and never an erased link (#447).
         'ss' . $ownerTypes, // Bind types, the owner's included.
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
@@ -1226,10 +1357,63 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     // Validate the optional tags.
     $tagsToApply = _g2ml_apiUrlsValidateTags($body);
 
-    // Nothing to change and no tags: refuse with 422.
-    if (count($setClauses) === 0 && $tagsToApply === null)
+    // The start and end dates (#441). Null clears one, so "sent" is not the same as "set".
+    $startDate = $existing['startDate']; // As stored, until one is sent.
+    $endDate   = $existing['endDate']; // As stored, until one is sent.
+    $datesSent = false; // Neither yet.
+
+    if (array_key_exists('start_date', $body)) // A start was sent.
     {
-        throw new G2mlApiHandlerException(422, 'At least one of destination_url, title, or tags must be supplied.');
+        $startDate    = _g2ml_apiUrlsLinkDate($body['start_date'], 'start_date'); // Checked.
+        $setClauses[] = '`startDate` = ?'; // Save it.
+        $setTypes    .= 's'; // Text or null.
+        $setParams[]  = $startDate; // The value.
+        $datesSent    = true; // The order must hold.
+    }
+
+    if (array_key_exists('end_date', $body)) // An end was sent.
+    {
+        $endDate      = _g2ml_apiUrlsLinkDate($body['end_date'], 'end_date'); // Checked.
+        $setClauses[] = '`endDate` = ?'; // Save it.
+        $setTypes    .= 's'; // Text or null.
+        $setParams[]  = $endDate; // The value.
+        $datesSent    = true; // The order must hold.
+    }
+
+    if ($datesSent) // Only a call that changes a date is held to it.
+    {
+        _g2ml_apiUrlsRequireDateOrder($startDate, $endDate); // Against the stored one when only one was sent.
+    }
+
+    // Switching the link on or off (#441). Only true or false.
+    $switchOn = null; // Not asked for.
+
+    if (array_key_exists('is_active', $body)) // It was sent.
+    {
+        if (!is_bool($body['is_active'])) // Not true or false.
+        {
+            throw new G2mlApiHandlerException(422, 'is_active must be true or false.', 'is_active'); // Name the field.
+        }
+
+        $switchOn = $body['is_active']; // What is wanted.
+    }
+
+    // Tags change what the link is filed under, so they count as a change too (#441).
+    if ($tagsToApply !== null) // Tags were sent.
+    {
+        $setClauses[] = '`updatedAt` = CURRENT_TIMESTAMP'; // So that updated_since lists it.
+    }
+
+    // Nothing to change: refuse with 422.
+    if (count($setClauses) === 0 && $switchOn === null)
+    {
+        throw new G2mlApiHandlerException(422, 'At least one of destination_url, title, tags, is_active, start_date or end_date must be supplied.');
+    }
+
+    // A link staff have blocked is not switched on, and nothing else in the call is saved (#325, #441).
+    if ($switchOn === true && $existing['staffDisabledAt'] !== null) // Blocked.
+    {
+        throw _g2ml_apiUrlsBlockedByStaff(); // 409.
     }
 
     // Everything the reply needs, apart from the row itself, is read before
@@ -1237,33 +1421,95 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     $orgDomain = _g2ml_apiUrlsOrgDomain($orgHandle);
     $windowed  = _g2ml_apiUrlsApplyStatisticsWindow([$existing], $keyRow)[0];
 
-    // Run the UPDATE only when a field changed.
-    if (count($setClauses) > 0)
+    // Switching on takes a place under the limit on switched-on links (#146, #327).
+    $gate = null; // No place asked for.
+
+    if ($switchOn === true) // Asked to switch on.
     {
-        $updateSQL = 'UPDATE tblShortURLs SET ' . implode(', ', $setClauses)
-            . ' WHERE shortCode = ? AND orgHandle = ?';
+        $gate = g2ml_linkLimitOpenForSwitchOn((int) $existing['urlUID']); // Holds the place until the link is saved.
 
-        // Bind the code and organisation for the WHERE clause.
-        $setTypes    .= 'ss';
-        $setParams[]  = $code;
-        $setParams[]  = $orgHandle;
-
-        // The same owner limit as the read above (#453).
-        [$writeSQL, $writeTypes, $writeParams] = g2ml_apiUrlsOwnerLimit($keyRow); // The owner limit, when there is one (#453).
-
-        $updateSQL .= $writeSQL; // Nothing for a real organisation.
-        $setTypes  .= $writeTypes; // Its bind type.
-        $setParams  = array_merge($setParams, $writeParams); // Its value.
-
-        $updateSQL .= ' AND ' . g2ml_linkNotErasedSQL(); // Erased while we were reading: change nothing (#447).
-
-        // Run the UPDATE.
-        $updateResult = dbUpdate($updateSQL, $setTypes, $setParams);
-
-        // The database could not save it (#451).
-        if ($updateResult === false)
+        if (!$gate['allowed']) // Refused: nothing is saved.
         {
-            throw _g2ml_apiUrlsWriteFault('Failed to update the short URL.'); // 503, or 500 for a refused value.
+            g2ml_linkLimitClose($gate); // Hold nothing.
+
+            if ($gate['reason'] === 'busy') // Somebody else held the place too long.
+            {
+                throw new G2mlApiHandlerException(503, 'The link limit could not be checked just then. Nothing was saved. Please try again.', null, 'link_limit_busy'); // Try again.
+            }
+
+            throw new G2mlApiHandlerException(403, 'The limit on switched-on links is reached. Nothing was saved.', 'is_active', 'link_limit_reached'); // Full.
+        }
+
+        if ($gate['switchOn']) // It is off and there is room.
+        {
+            $setClauses[] = '`isActive` = 1'; // Switch it on.
+        }
+    }
+
+    if ($switchOn === false) // Asked to switch off.
+    {
+        $setClauses[] = '`isActive` = 0'; // Off.
+        $setClauses[] = '`staffPreviousIsActive` = IF(`staffDisabledAt` IS NULL, NULL, 0)'; // On a blocked link, it stays off when the block goes (D-026).
+    }
+
+    try // Let go of the place on every path.
+    {
+        // Run the UPDATE only when a field changed.
+        if (count($setClauses) > 0)
+        {
+            $updateSQL = 'UPDATE tblShortURLs SET ' . implode(', ', $setClauses)
+                . ' WHERE shortCode = ? AND orgHandle = ?';
+
+            // Bind the code and organisation for the WHERE clause.
+            $setTypes    .= 'ss';
+            $setParams[]  = $code;
+            $setParams[]  = $orgHandle;
+
+            // The same owner limit as the read above (#453).
+            [$writeSQL, $writeTypes, $writeParams] = g2ml_apiUrlsOwnerLimit($keyRow); // The owner limit, when there is one (#453).
+
+            $updateSQL .= $writeSQL; // Nothing for a real organisation.
+            $setTypes  .= $writeTypes; // Its bind type.
+            $setParams  = array_merge($setParams, $writeParams); // Its value.
+
+            $updateSQL .= ' AND ' . g2ml_linkNotErasedSQL(); // Erased while we were reading: change nothing (#447).
+
+            if ($switchOn === true) // Switching on.
+            {
+                $updateSQL .= ' AND `staffDisabledAt` IS NULL'; // A block saved since the read wins: change nothing (#441).
+            }
+
+            // Run the UPDATE.
+            $updateResult = dbUpdate($updateSQL, $setTypes, $setParams);
+
+            // The database could not save it (#451).
+            if ($updateResult === false)
+            {
+                throw _g2ml_apiUrlsWriteFault('Failed to update the short URL.'); // 503, or 500 for a refused value.
+            }
+
+            // Nothing changed while switching on: was it blocked meanwhile?
+            if ($updateResult === 0 && $switchOn === true)
+            {
+                $now = dbSelectOne('SELECT `staffDisabledAt` FROM `tblShortURLs` WHERE `urlUID` = ? LIMIT 1', 'i', [(int) $existing['urlUID']]); // Look again.
+
+                if ($now === false) // Could not look.
+                {
+                    throw g2ml_apiUnreadableError(); // "Try again" (503).
+                }
+
+                if (is_array($now) && $now['staffDisabledAt'] !== null) // Blocked.
+                {
+                    throw _g2ml_apiUrlsBlockedByStaff(); // 409.
+                }
+            }
+        }
+    }
+    finally // Saved or not.
+    {
+        if ($gate !== null) // A place was asked for.
+        {
+            g2ml_linkLimitClose($gate); // The next one may go.
         }
     }
 
@@ -1291,7 +1537,7 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
     // Reload the link as stored now, for the reply.
     $updatedRow = dbSelectOne(
         'SELECT s.urlUID, s.shortCode, s.destinationURL, s.title, s.isActive, '
-        . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID` '
+        . 's.clickCount, s.startDate, s.endDate, s.createdAt, s.updatedAt, s.`sharedShortCode`, s.`qrCodeExternalUUID`, s.`staffDisabledAt` '
         . 'FROM tblShortURLs s '
         . 'WHERE s.shortCode = ? AND s.orgHandle = ?' . $ownerSQL . ' ' // With the owner limit, when there is one.
         . 'AND ' . g2ml_linkNotErasedSQL('s') . ' ' // An erased link is not there (#447).

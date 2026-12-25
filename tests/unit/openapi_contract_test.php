@@ -449,6 +449,11 @@ test('#429: every stored date in a reply has the date shape, and the single link
             continue; // Skip.
         }
 
+        if (in_array($schema, ['ShortUrlCreateRequest', 'ShortUrlUpdateRequest', 'ShortUrlBulkCreateItem'], true)) // Sent by a caller, who may write a date in more than one way (#441).
+        {
+            continue; // Not a reply.
+        }
+
         foreach ($rules['properties'] as $field => $property) // Each field.
         {
             if (in_array($field, $names, true)) // A date.

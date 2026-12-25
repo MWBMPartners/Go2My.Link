@@ -267,6 +267,34 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         $itemTags = $item['tags'];
     }
 
+    // The optional start and end dates (#441).
+    $itemStart = null; // None unless sent.
+    $itemEnd   = null; // None unless sent.
+
+    try // A bad date fails this row only.
+    {
+        if (isset($item['start_date'])) // A start was sent.
+        {
+            $itemStart = _g2ml_apiUrlsLinkDate($item['start_date'], 'start_date'); // Checked.
+        }
+
+        if (isset($item['end_date'])) // An end was sent.
+        {
+            $itemEnd = _g2ml_apiUrlsLinkDate($item['end_date'], 'end_date'); // Checked.
+        }
+
+        _g2ml_apiUrlsRequireDateOrder($itemStart, $itemEnd); // The end comes after the start.
+    }
+    catch (G2mlApiHandlerException $badDate) // Say which row.
+    {
+        return [ // This row only.
+            'input_index' => $inputIndex, // Which row.
+            'success'     => false, // Not made.
+            'error'       => $badDate->getMessage(), // What is wrong.
+            'error_code'  => 'validation_failed', // Stable name (#360).
+        ];
+    }
+
     // The settings handed to createShortURL(): always this key's own organisation and user, never anything the client sent.
     $createOptions = [
         'orgHandle'           => $orgHandle,
@@ -280,6 +308,16 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
     if ($itemCustomCode !== null && $itemCustomCode !== '')
     {
         $createOptions['customCode'] = $itemCustomCode;
+    }
+
+    if ($itemStart !== null) // Only when there is one.
+    {
+        $createOptions['startDate'] = $itemStart; // From when it works.
+    }
+
+    if ($itemEnd !== null) // Only when there is one.
+    {
+        $createOptions['endDate'] = $itemEnd; // Until when.
     }
 
     // Only send tags when some were given.

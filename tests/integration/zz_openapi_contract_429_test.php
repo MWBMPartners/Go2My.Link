@@ -370,6 +370,14 @@ test('#429: creating, reading, changing, listing and removing links reply as des
     g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['limit' => '0']]); // Means the usual 50.
     g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['limit' => '1000']]); // Cut to 100.
     g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['active' => '1', 'after' => '0', 'tag' => 'campaign-2026']]); // Both filters and a cursor.
+    g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['updated_since' => '2020-01-01T00:00:00Z']]); // What changed (#441).
+    g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['qr_external_uuid' => '3fa85f64-5717-4562-b3fc-2c963f66afa6']]); // By QR id.
+    g2mlOpenapi_call('GET urls', 200, $f['all'], ['query' => ['qr_external_id' => '48213']]); // By QR number.
+    g2mlOpenapi_call('GET urls', 422, $f['all'], ['query' => ['updated_since' => 'soon']]); // Not a date.
+    g2mlOpenapi_call('PUT urls/{code}', 200, $f['all'], ['code' => $code, 'body' => ['is_active' => true, 'start_date' => '2030-01-01', 'end_date' => null]]); // Switched on, with a date.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `isActive` = 0, `staffDisabledAt` = UTC_TIMESTAMP() WHERE `shortCode` = '" . $code . "'"); // Staff block it.
+    g2mlOpenapi_call('PUT urls/{code}', 409, $f['all'], ['code' => $code, 'body' => ['is_active' => true]]); // Refused.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `staffDisabledAt` = NULL, `isActive` = 1 WHERE `shortCode` = '" . $code . "'"); // As it was.
     g2mlOpenapi_call('GET urls', 422, $f['all'], ['query' => ['limit' => '-1']]); // Below zero is refused.
 
     g2mlOpenapi_call('DELETE urls/{code}', 200, $f['all'], ['code' => $code]); // Deactivate it.

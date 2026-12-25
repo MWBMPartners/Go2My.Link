@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS `tblShortURLs` (
     -- INSERT fails with a duplicate-key error instead of both succeeding.
     UNIQUE KEY `UQ_url_shared_code` (`sharedShortCode`),
     INDEX `IDX_url_org` (`orgHandle`),
+    INDEX `IDX_url_org_updated` (`orgHandle`, `updatedAt`), -- GET /urls?updated_since= (#441); migration 068.
     INDEX `IDX_url_category` (`categoryID`, `orgHandle`),
     INDEX `IDX_url_creator` (`createdByUserUID`),
     INDEX `IDX_url_active` (`isActive`),

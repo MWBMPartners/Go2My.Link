@@ -5425,6 +5425,34 @@
             "note": "Creates tblAPIIdempotency, for safe retries of API creates (#440). Run it before the code: until then a create that sends an Idempotency-Key header is refused with 503."
         },
         {
+            "file": "migrations/068_link_updated_index.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "index",
+                    "table": "tblShortURLs",
+                    "index": "IDX_url_org_updated"
+                }
+            ],
+            "probeBecause": "The index check names what this file adds; when it is there, the file has run.",
+            "touches": [
+                "tblShortURLs"
+            ],
+            "after": [],
+            "note": "Adds the index IDX_url_org_updated, so that the API can list what changed since a time (#441). Run it at a quiet time; the code works without it."
+        },
+        {
             "file": "dry_run.sql",
             "kind": "data-move",
             "when": "both",

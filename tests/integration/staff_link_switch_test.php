@@ -690,11 +690,22 @@ test('#325: the API cannot switch a blocked link on, and its delete keeps it off
         };
         g2ml_staffSetLinkState($uid, 'off', $world['staff']);
 
-        // The API update must not turn a blocked link on.
-        $updated = g2ml_apiHandleUrlsUpdate($keyRow, $context(['title' => 'Changed', 'is_active' => true]));
-        assert_false($updated['is_active']);
+        // The API update must not turn a blocked link on. Since #441 the API takes
+        // is_active, so the call is refused and nothing in it is saved.
+        $refusal = ''; // Filled by the refusal.
+
+        try // It must be refused.
+        {
+            g2ml_apiHandleUrlsUpdate($keyRow, $context(['title' => 'Changed', 'is_active' => true]));
+        }
+        catch (G2mlApiHandlerException $refused) // Refused.
+        {
+            $refusal = $refused->getMessage(); // Why.
+        }
+
+        assert_contains('Staff have blocked this link', $refusal); // For that reason.
         $row = g2ml_stafflink_test_row($uid);
-        assert_same('Changed', $row['title']);
+        assert_not_same('Changed', $row['title']); // Nothing was saved.
         assert_same(0, (int) $row['isActive']);
         assert_same(1, (int) $row['staffPreviousIsActive']);
 
