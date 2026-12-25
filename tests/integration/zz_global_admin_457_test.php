@@ -68,7 +68,7 @@ if (!defined('DB_HOST')) // Not yet defined by an earlier file.
 }
 
 // Load the code under test.
-foreach (['db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'email', 'auth', 'org', 'account_types', 'session', 'environment', 'main_site_url', 'admin_account_events', 'global_admin'] as $g2ml457Name) // Each file.
+foreach (['db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'email', 'auth', 'org', 'account_types', 'session', 'environment', 'main_site_url', 'admin_account_events', 'global_admin', 'data_rights', 'cron'] as $g2ml457Name) // Each file.
 {
     require_once dirname(__DIR__, 2) . '/web/_functions/' . $g2ml457Name . '.php'; // Loaded.
 }
@@ -644,6 +644,296 @@ test('#457 global administrator: the page over a real server makes the change an
             @unlink($channel); // As the other tests expect it.
             dbDelete("DELETE FROM `tblUsers` WHERE `username` LIKE 'dbg319%' AND `role` = 'GlobalAdmin' AND `firstName` = 'Debug' AND `passwordHash` <> 'x'"); // The account made here.
         }
+    });
+});
+
+/**
+ * Serve a temporary copy of the site as the live one, run something against
+ * it, and take the live mark away again.
+ *
+ * @param  callable $work  Given a function that asks the site as one account.
+ * @return void
+ */
+function g2ml_457_live_site(callable $work): void
+{
+    // The shared copy of the site and its helpers.
+    if (!function_exists('g2mlDebugTest_site')) // Not loaded yet.
+    {
+        require_once __DIR__ . '/debug_access_test.php'; // Load them.
+    }
+
+    $site    = g2mlDebugTest_site(); // A temporary copy, served.
+    $channel = $site['web'] . '/.g2ml-channel'; // Which copy it says it is.
+    file_put_contents($channel, 'live'); // Only the live copy changes anything.
+
+    // Sign in as an account, then ask for pages as a browser would.
+    $browser = function (int $userUID) use ($site): callable // One browser each.
+    {
+        $token = bin2hex(random_bytes(32)); // Their sign-in.
+        $name  = 'ga457' . bin2hex(random_bytes(8)); // Their PHP session.
+        $data  = ''; // The session file's text.
+        dbUpdate('UPDATE `tblUsers` SET `termsAcceptedAt` = NOW() WHERE `userUID` = ?', 'i', [$userUID]); // Or every page asks them first.
+        dbInsert('INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `expiresAt`, `isActive`) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY), 1)', 'is', [$userUID, hash('sha256', $token)]); // Stored as the site stores it.
+
+        foreach (['user_uid' => $userUID, 'session_token' => $token, 'user_role' => 'GlobalAdmin', 'user_org_handle' => '[default]', '_g2ml_session_created' => time()] as $key => $value) // What the site reads.
+        {
+            $data .= $key . '|' . serialize($value); // As PHP writes it.
+        }
+
+        file_put_contents($site['sessions'] . '/sess_' . $name, $data); // Ready for the first request.
+        $cookie = g2ml_sessionCookieName(g2ml_environmentForHost('admin.go2my.link')) . '=' . $name; // As a browser holds it.
+
+        return function (string $path, ?array $fields = null) use (&$cookie): array // One request.
+        {
+            if ($fields === null) // Only looking.
+            {
+                $fields = []; // Nothing to send.
+            }
+
+            $page   = g2mlDebugTest_raw('admin', 'admin.go2my.link', $path, $cookie, $fields); // Asked.
+            $cookie = g2mlDebugTest_mergeCookies($cookie, $page); // Keep any new cookie.
+
+            return $page; // Status and body.
+        };
+    };
+
+    // Always take the mark away again.
+    try
+    {
+        $work($browser); // The test.
+    }
+    finally // Whatever happened.
+    {
+        @unlink($channel); // As the other tests expect it.
+    }
+}
+
+/**
+ * Fill in one form of a page as a browser would: its hidden fields and the
+ * values given.
+ *
+ * @param  string $body    The page.
+ * @param  string $marker  Text only the wanted form holds.
+ * @param  array  $values  What the person types or ticks.
+ * @return array<string, string>
+ */
+function g2ml_457_form(string $body, string $marker, array $values): array
+{
+    preg_match_all('~<form\b.*?</form>~s', $body, $forms); // Each form.
+    $wanted = array_values(array_filter($forms[0], function (string $one) use ($marker): bool { return str_contains($one, $marker); })); // The one asked for.
+    assert_true(count($wanted) === 1, 'no single form holds: ' . $marker); // Just one.
+    preg_match_all('~<input type="hidden" name="([^"]+)" value="([^"]*)">~', $wanted[0], $hidden, PREG_SET_ORDER); // Its hidden fields.
+
+    foreach ($hidden as $field) // Each hidden one.
+    {
+        $values[$field[1]] = $field[2]; // Sent back as a browser does.
+    }
+
+    return $values; // Ready to send.
+}
+
+// ============================================================================
+// #461: the last global administrator is not erased
+// ============================================================================
+
+/**
+ * A waiting erasure request made long enough ago to be due.
+ *
+ * @param  int $userUID
+ * @return int  The request's number.
+ */
+function g2ml_461_request(int $userUID): int
+{
+    $id = (int) dbInsert("INSERT INTO `tblDataDeletionRequests` (`userUID`, `requestType`, `status`, `createdAt`) VALUES (?, 'deletion', 'pending', DATE_SUB(NOW(), INTERVAL 400 DAY))", 'i', [$userUID]); // Old enough.
+    assert_true($id > 0); // Made.
+
+    return $id; // Its number.
+}
+
+/**
+ * One request as stored.
+ *
+ * @param  int $requestUID
+ * @return array<string, mixed>
+ */
+function g2ml_461_row(int $requestUID): array
+{
+    return (array) dbSelectOne('SELECT `status`, `lastAttemptAt` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?', 'i', [$requestUID]); // As stored.
+}
+
+test('#461 asking: the only global administrator is accepted and told it is held; with a second one it is not', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $GLOBALS['g2ml_email_send_override'] = function (): bool { return true; }; // No real e-mail.
+
+        // Always remove the stand-in.
+        try
+        {
+            $sole   = g2ml_457_user('GlobalAdmin'); // The only one.
+            $result = g2ml_457_as($sole, function () use ($sole): array { return g2ml_requestDataDeletion($sole, null, 'off'); }); // Asked.
+            assert_true($result['success']); // Accepted,
+            assert_true($result['held']); // and held.
+            assert_same('pending', g2ml_461_row((int) $result['requestUID'])['status']); // Recorded as usual, so it can be cancelled.
+
+            dbDelete('DELETE FROM `tblDataDeletionRequests` WHERE `userUID` = ?', 'i', [$sole]); // Start again.
+            g2ml_457_user('GlobalAdmin'); // A second.
+            $result = g2ml_457_as($sole, function () use ($sole): array { return g2ml_requestDataDeletion($sole, null, 'off'); }); // Asked.
+            assert_true($result['success']); // Accepted,
+            assert_false($result['held']); // and not held.
+
+            $plain  = g2ml_457_user('User'); // Not an administrator.
+            $result = g2ml_457_as($plain, function () use ($plain): array { return g2ml_requestDataDeletion($plain, null, 'off'); }); // Asked.
+            assert_false($result['held']); // Never held.
+        }
+        finally // Whatever happened.
+        {
+            unset($GLOBALS['g2ml_email_send_override']); // Real sending again.
+        }
+    });
+});
+
+test('#461 erasing: the only global administrator is not erased, and is once another is appointed', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $sole    = g2ml_457_user('GlobalAdmin'); // The only one.
+        $plain   = g2ml_457_user('User'); // To be appointed.
+        $request = g2ml_461_request($sole); // Waiting.
+        $outcome = null; // What happened.
+
+        assert_false(g2ml_processDataDeletion($request, $plain, $outcome)); // Not erased.
+        assert_same('held', $outcome); // Held, which is not a failure.
+        assert_same('pending', g2ml_461_row($request)['status']); // Still waiting.
+        assert_same('GlobalAdmin', g2ml_457_role($sole)); // Untouched.
+
+        // They can appoint the other one while their own request waits.
+        assert_true(g2ml_457_do('add', $sole, $plain)['success']); // Appointed.
+        assert_true(g2ml_processDataDeletion($request, $plain, $outcome)); // Now erased.
+        assert_same('completed', g2ml_461_row($request)['status']); // Done.
+    });
+});
+
+test('#461 erasing: two global administrators who both ask are both held', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $one     = g2ml_457_user('GlobalAdmin'); // One.
+        $two     = g2ml_457_user('GlobalAdmin'); // Two.
+        $first   = g2ml_461_request($one); // Both ask.
+        $second  = g2ml_461_request($two); // Both ask.
+        $outcome = null; // What happened.
+
+        foreach ([$first, $second] as $request) // Either would leave nobody who is staying.
+        {
+            assert_false(g2ml_processDataDeletion($request, $one, $outcome)); // Not erased.
+            assert_same('held', $outcome); // Held.
+        }
+    });
+});
+
+test('#461 both checks use the lock that adding and removing use', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        $staff   = g2ml_457_user('GlobalAdmin'); // Staff.
+        g2ml_457_user('GlobalAdmin'); // So nothing is held.
+        $request = g2ml_461_request($staff); // Waiting.
+        $plain   = g2ml_457_user('User'); // Asks while the lock is held.
+        $lock    = 'SELECT %s(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . '%s) AS `got`'; // Taking and giving back.
+        assert_same(1, (int) $db->query(sprintf($lock, 'GET_LOCK', ', 5'))->fetch_assoc()['got']); // A change is "being made".
+
+        // Always give it back.
+        try
+        {
+            $outcome = null; // What happened.
+            assert_false(g2ml_processDataDeletion($request, $plain, $outcome)); // Waits, then leaves it.
+            assert_same('failed', $outcome); // Tried again next run.
+            $asked = g2ml_457_as($plain, function () use ($plain): array { return g2ml_requestDataDeletion($plain, null, 'off'); }); // Asked.
+            assert_false($asked['success']); // Told to try again.
+        }
+        finally // Whatever happened.
+        {
+            $db->query(sprintf($lock, 'RELEASE_LOCK', '')); // Given back.
+        }
+
+        assert_same('pending', g2ml_461_row($request)['status']); // Nothing happened.
+    });
+});
+
+test('#461 the timed job counts a held request as held, never as failed', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $sole    = g2ml_457_user('GlobalAdmin'); // The only one.
+        $actor   = g2ml_457_user('User'); // Recorded as carrying out erasures.
+        $request = g2ml_461_request($sole); // Due.
+        getSetting('gdpr.deletion_job_enabled', false); // Load the settings,
+        $settings = $GLOBALS['_g2ml_settings_cache']; // keep them,
+        $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_enabled'] = true; // switch the job on,
+        $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_actor_uid'] = $actor; // name the account,
+        $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_batch'] = 100; // and take them all.
+
+        // Always put the settings back; other files' waiting requests are set aside.
+        $others = (array) dbSelect("SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE `status` = 'pending' AND `requestType` = 'deletion' AND `requestUID` <> ?", 'i', [$request]); // Theirs.
+
+        foreach ($others as $row) // Each.
+        {
+            dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'processing' WHERE `requestUID` = ?", 'i', [(int) $row['requestUID']]); // Set aside.
+        }
+
+        try
+        {
+            $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_dry_run'] = true; // Looking only.
+            $report = g2ml_cronRunDeletionJob(30); // Run.
+            assert_same([], $report['wouldProcess']); // Would not erase it,
+            assert_same([$request], $report['held']); // and says why.
+
+            $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_dry_run'] = false; // For real.
+
+            for ($run = 0; $run < 2; $run++) // Every time, not only the first.
+            {
+                $report = g2ml_cronRunDeletionJob(30); // Run.
+                assert_same(0, $report['failed']); // Not a failure.
+                assert_same(0, $report['processed']); // Nothing erased.
+                assert_same(1, $report['held']); // Held.
+            }
+
+            assert_same('pending', g2ml_461_row($request)['status']); // Still waiting.
+        }
+        finally // Whatever happened.
+        {
+            $GLOBALS['_g2ml_settings_cache'] = $settings; // As before.
+
+            foreach ($others as $row) // Each.
+            {
+                dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'pending' WHERE `requestUID` = ?", 'i', [(int) $row['requestUID']]); // Put back.
+            }
+        }
+    });
+});
+
+test('#461 on the page, a held request is explained and can still be cancelled', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        g2ml_457_live_site(function (callable $browser): void
+        {
+            $sole   = g2ml_457_user('GlobalAdmin'); // The only one.
+            $ask    = $browser($sole); // Signed in.
+            $path   = '/index.php?route=privacy/delete'; // The page.
+            $page   = $ask($path); // Shown.
+            $fields = g2ml_457_form($page['body'], 'name="confirm_password"', ['confirm_password' => G2ML_457_PASSWORD, 'link_choice' => 'off']); // Ask to be erased.
+            assert_same(303, $ask($path, $fields)['status']); // Accepted.
+            $page = $ask($path); // Shown again.
+            assert_contains('only global administrator', $page['body']); // Why it waits.
+            assert_contains('/staff/global-administrators', $page['body']); // Where to go.
+
+            $request = (int) dbSelectOne('SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE `userUID` = ?', 'i', [$sole])['requestUID']; // The request.
+            $fields  = g2ml_457_form($page['body'], 'name="requestUID"', ['action' => 'cancel']); // Cancel it.
+            assert_same(303, $ask($path, $fields)['status']); // Accepted.
+            assert_same('rejected', g2ml_461_row($request)['status']); // Cancelled.
+        });
     });
 });
 

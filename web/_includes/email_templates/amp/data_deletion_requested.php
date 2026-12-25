@@ -20,6 +20,7 @@
  *   $displayName — User's display name
  *   $graceDays   — Days before deletion is executed
  *   $cancelURL   — Link to cancel the deletion request
+ *   $heldText    — Why the erasure waits, for the only global administrator (#461)
  *   $siteName    — Site name (auto-injected)
  *   $siteURL     — Site URL (auto-injected)
  *   $currentYear — Current year (auto-injected)
@@ -81,6 +82,12 @@ if (!isset($preheader)) // Not given, or given as null.
 if (!isset($linkChoiceText)) // Not given, or given as null.
 {
     $linkChoiceText = ''; // Use the default.
+}
+
+// Default for $heldText: nothing extra, for everybody but the only global administrator (#461).
+if (!isset($heldText)) // Not given, or given as null.
+{
+    $heldText = ''; // Use the default.
 }
 ?>
 <!doctype html>
@@ -144,6 +151,10 @@ if (!isset($linkChoiceText)) // Not given, or given as null.
                         <li>This action is <strong>irreversible</strong> once completed</li>
                     </ul>
                 </div>
+
+                <?php if ($heldText !== '') { // The only global administrator. ?>
+                <p><strong><?php echo htmlspecialchars($heldText, ENT_QUOTES, 'UTF-8'); // Why it waits, made safe for HTML. ?></strong></p>
+                <?php } // End of the hold. ?>
 
                 <p>Changed your mind? You can cancel this request within the grace period:</p>
 

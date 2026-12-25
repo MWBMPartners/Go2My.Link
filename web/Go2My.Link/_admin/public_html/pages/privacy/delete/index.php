@@ -442,6 +442,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                         $actionSuccess = 'Your account deletion request has been submitted. You have ' . $graceDays . ' days to cancel before your data is permanently removed.';
                     }
 
+                    // The only global administrator: accepted, but held (#461, D-173).
+                    if (isset($result['held']) && $result['held'] === true)
+                    {
+                        $actionSuccess = g2ml_words('delete.held_message', 'Your request is recorded, but your account will not be erased while you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request here.'); // Instead of the usual words.
+                    }
+
                     // The organisation answer was not stored (#379): say so.
                     if (isset($result['orgChoiceNotStored']) && $result['orgChoiceNotStored'] === true)
                     {
@@ -518,6 +524,17 @@ foreach ($allRequests as $req)
     }
 }
 
+// Whether a waiting request is held, because this is the only global administrator (#461, D-173).
+$pendingHeld = false;
+
+// Only while a request waits.
+if ($pendingDeletion !== null)
+{
+    require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The rule.
+    $adminState  = g2ml_globalAdminErasureState((int) $userUID); // Asked afresh.
+    $pendingHeld = ($adminState !== null && $adminState['held']); // Say nothing when not known.
+}
+
 // The sentences about organisations for a waiting request (#379); none otherwise.
 $pendingOrgSummary = [];
 
@@ -589,9 +606,14 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
                 </h2>
             </div>
             <div class="card-body">
+                <?php if ($pendingHeld) { // The only global administrator: it waits. ?>
+                <p class="mb-2"><?php echo g2ml_sanitiseOutput(g2ml_words('delete.held_pending', 'Your request is waiting, because you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request below.')); // Why it waits. ?></p>
+                <p class="mb-2"><a href="/staff/global-administrators"><?php echo g2ml_sanitiseOutput(g2ml_words('delete.held_link', 'Appoint another global administrator')); // Where to go. ?></a></p>
+                <?php } else { // The usual words. ?>
                 <p class="mb-2">
                     <?php if (function_exists('__')) { echo __('delete.pending_message'); } else { echo 'Your account is scheduled for deletion. During the grace period, you can cancel this request and keep your account.'; } ?>
                 </p>
+                <?php } // End of the two messages. ?>
                 <ul class="mb-3">
                     <li>
                         <strong><?php if (function_exists('__')) { echo __('delete.requested_on'); } else { echo 'Requested on'; } ?>:</strong>

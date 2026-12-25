@@ -8,7 +8,9 @@
 -- Go2My.Link — Seed: words for the global administrators page (#457, D-173)
 -- =============================================================================
 -- The words for the staff page that adds and removes global administrators, its
--- menu entry and e-mail. Also changes the dashboard's "only one global
+-- menu entry and e-mail, plus the words for holding the erasure of the only
+-- global administrator (#461, D-173) and for too many wrong passwords on the
+-- change-password form (#462). Also changes the dashboard's "only one global
 -- administrator" warning to point at that page, only where it is still exactly
 -- the sentence seed 141 wrote, so wording somebody changed is kept. Safe to run
 -- more than once.
@@ -108,6 +110,16 @@ VALUES
  '{name} is no longer a global administrator of Go2My.Link.', 'global_admins', 1),
 ('en-GB', 'global_admins.mail_worry',
  'If you did not expect this, check the list of global administrators on the dashboard at once.', 'global_admins', 1),
+('en-GB', 'delete.held_message',
+ 'Your request is recorded, but your account will not be erased while you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request here.', 'Delete account page', 1),
+('en-GB', 'delete.held_pending',
+ 'Your request is waiting, because you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request below.', 'Delete account page', 1),
+('en-GB', 'delete.held_link',
+ 'Appoint another global administrator', 'Delete account page', 1),
+('en-GB', 'delete.held_email',
+ 'You are the only global administrator who can sign in, so your account will not be erased yet. Appoint another global administrator first, on the page "Staff: global administrators". After that your account is erased.', 'Delete account page', 1),
+('en-GB', 'delete.error_busy',
+ 'Your deletion request was not submitted. Please try again in a moment.', 'Delete account page', 1),
 ('en-GB', 'errors.password_locked',
  'There have been too many wrong passwords. Wait a while, then try again.', 'errors', 1),
 ('en-GB', 'errors.password_unavailable',

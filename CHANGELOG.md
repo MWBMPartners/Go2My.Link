@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 🔑 Wrong current passwords are limited when changing a password (#462)
+### 🛑 The only global administrator is not erased (#461, D-173), and password changes are limited (#462)
 
+- A global administrator who is the only one that can be relied on may still ask to be erased. The request is
+  accepted and they are told to appoint another first; it is carried out once they have. They can still cancel.
+  The timed job counts it as held, not failed.
 - The change-password form now counts wrong current passwords with the other pages that ask for the password
   again: after five, it refuses for 15 minutes.
 - To apply: seed `142_global_admin_page_words.sql`. No migration.

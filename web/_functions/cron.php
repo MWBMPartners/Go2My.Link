@@ -562,11 +562,22 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     if ($mode === 'dry-run')
     {
         $wouldProcess = [];
+        // The requests that would wait: the only global administrator (#461, D-173).
+        $wouldHold = [];
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The rule.
 
         // Log each due request without changing anything.
         foreach ($dueRequests as $dueRequest)
         {
             $requestUID = (int) $dueRequest['requestUID'];
+            // Looking only, so no lock: nothing depends on the answer.
+            $adminState = g2ml_globalAdminErasureState((int) $dueRequest['userUID']);
+
+            if ($adminState !== null && $adminState['held']) // It would not be erased.
+            {
+                $wouldHold[] = $requestUID; // Listed apart.
+                continue; // Nothing is due to happen to it.
+            }
 
             // Write a log entry saying this request is due.
             logActivity('data_deletion_due_dryrun', 'success', null, [
@@ -588,6 +599,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             'mode'         => $mode,
             'due'          => count($dueRequests),
             'wouldProcess' => $wouldProcess,
+            'held'         => $wouldHold, // Waiting for another global administrator.
         ];
     }
 
@@ -634,6 +646,8 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     $deadline  = microtime(true) + $timeBudgetSeconds;
     $processed = 0;
     $failed    = 0;
+    // Requests of the only global administrator, which wait (#461, D-173).
+    $held      = 0;
     $partial   = false;
     // Set when the recorded account stops being usable during this batch (#342).
     $actorLost = false;
@@ -654,7 +668,16 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         // I8/I9 — g2ml_processDataDeletion() re-reads and requires
         // status='pending' itself, and its anonymisation call is already
         // transactional. No reimplementation here.
-        $success = g2ml_processDataDeletion($requestUID, $actorUID);
+        $outcome = null; // Set by the call.
+        $success = g2ml_processDataDeletion($requestUID, $actorUID, $outcome);
+
+        // Held: not carried out and not failed. It is only counted, so that the
+        // log does not gain a line for it on every run.
+        if ($outcome === 'held')
+        {
+            $held = $held + 1; // Counted for the run's record.
+            continue; // Next request.
+        }
 
         // Count the request as carried out or as failed.
         if ($success === true)
@@ -695,6 +718,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         'due'       => count($dueRequests),
         'processed' => $processed,
         'failed'    => $failed,
+        'held'      => $held,
         'partial'   => $partial,
     ];
 

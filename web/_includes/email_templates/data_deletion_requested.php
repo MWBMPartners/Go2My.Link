@@ -20,6 +20,7 @@
  *   $graceDays    — Days before deletion is executed
  *   $cancelURL    — Link to cancel the deletion request
  *   $linkChoiceText — What happens to their short links (#246)
+ *   $heldText     — Why the erasure waits, for the only global administrator (#461)
  *   $siteName     — Site name (auto-injected)
  *   $siteURL      — Site URL (auto-injected)
  *   $currentYear  — Current year (auto-injected)
@@ -80,6 +81,12 @@ if (!isset($preheader)) // Not given, or given as null.
 if (!isset($linkChoiceText)) // Not given, or given as null.
 {
     $linkChoiceText = ''; // Use the default.
+}
+
+// Default for $heldText: nothing extra, for everybody but the only global administrator (#461).
+if (!isset($heldText)) // Not given, or given as null.
+{
+    $heldText = ''; // Use the default.
 }
 ?>
 <!DOCTYPE html>
@@ -164,6 +171,12 @@ if (!isset($linkChoiceText)) // Not given, or given as null.
                                     </td>
                                 </tr>
                             </table>
+
+                            <?php if ($heldText !== '') { // The only global administrator. ?>
+                            <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
+                                <strong><?php echo htmlspecialchars($heldText, ENT_QUOTES, 'UTF-8'); // Why it waits, made safe for HTML. ?></strong>
+                            </p>
+                            <?php } // End of the hold. ?>
 
                             <p class="g2ml-text" style="margin:0 0 20px; color:#495057; font-size:16px; line-height:1.6;">
                                 Changed your mind? You can cancel this request within the grace period:

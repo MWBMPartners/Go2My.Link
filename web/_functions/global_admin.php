@@ -33,7 +33,7 @@
  *     with activity logging switched off.
  *   - Both changes end the account's sign-ins.
  *
- * Dependencies: db_query.php, effective_role.php, account_types.php, auth.php,
+ * Dependencies: db_query.php, global_admin_rules.php, effective_role.php, account_types.php, auth.php,
  * environment.php, update_admin.php (the password check),
  * admin_account_events.php, email.php.
  *
@@ -59,47 +59,9 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // Keep the global scope clean.
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog().
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // Who counts, and the lock.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin_account_events.php'; // Who is told, and how.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_admin.php'; // g2ml_updateAdminReauthFromDatabase().
-
-/** How long one change waits for another one to finish, in seconds. */
-const G2ML_GLOBAL_ADMIN_LOCK_SECONDS = 10;
-
-/** The name of the database lock: one per database, and short enough for MySQL. */
-const G2ML_GLOBAL_ADMIN_LOCK_SQL = "CONCAT('g2ml-global-admin-', MD5(DATABASE()))";
-
-/**
- * SQL: the account has a global-administrator grant that is switched on and in
- * date now, in the only organisation where such a grant counts.
- *
- * @param  string $users      The name tblUsers has in the statement (letters only, written in the code).
- * @param  string $condition  More conditions on `g`, starting with ' AND ', or ''.
- * @return string
- */
-function g2ml_globalAdminLiveGrantSQL(string $users, string $condition): string
-{
-    return g2ml_roleGrantExistsSQL($users, 'GlobalAdmin', " AND `g`.`orgHandle` = '[default]' AND `g`.`isActive` = 1 AND (`g`.`expiresAt` IS NULL OR `g`.`expiresAt` > NOW()) AND `t`.`isActive` = 1" . $condition); // Switched on, in date, of an active type, in [default].
-}
-
-/**
- * SQL: the account is a global administrator who can be relied on to still be
- * there tomorrow. It can sign in today (switched on, not suspended, not erased,
- * password usable, e-mail confirmed), is not waiting to be erased, and its role
- * does not come from a grant with an end date.
- *
- * @param  string $users  The name tblUsers has in the statement.
- * @return string         A bracketed condition; no '?' values.
- */
-function g2ml_globalAdminUsableSQL(string $users): string
-{
-    $u = '`' . $users . '`.'; // The account's columns.
-
-    return '(' . g2ml_effectiveRoleSQL($users) . " = 'GlobalAdmin'" // The role in effect (#382).
-        . ' AND ' . $u . '`isActive` = 1 AND ' . $u . '`isSuspended` = 0 AND ' . $u . '`emailVerified` = 1 AND ' . $u . '`forcePasswordReset` = 0' // Can sign in.
-        . ' AND ' . $u . "`passwordHash` NOT IN ('', '[INVALIDATED]') AND " . $u . "`username` NOT LIKE '[erased-%'" // Not erased.
-        . " AND NOT EXISTS (SELECT 1 FROM `tblDataDeletionRequests` AS `d` WHERE `d`.`userUID` = " . $u . "`userUID` AND `d`.`requestType` = 'deletion' AND `d`.`status` IN ('pending', 'processing'))" // Not about to be erased.
-        . ' AND (NOT ' . g2ml_roleGrantExistsSQL($users, 'GlobalAdmin', '') . ' OR ' . g2ml_globalAdminLiveGrantSQL($users, ' AND `g`.`expiresAt` IS NULL') . '))'; // Set directly, or a grant with no end.
-}
 
 /**
  * SQL: the account holds the global administrator role in any form: it counts
@@ -288,9 +250,7 @@ function g2ml_staffChangeGlobalAdmin(string $what, string $copyRoot, int $userUI
     }
 
     // One change at a time: the checks that follow stay true until the change is made.
-    $lock = dbSelectOne('SELECT GET_LOCK(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . ', ?) AS `got`', 'i', [G2ML_GLOBAL_ADMIN_LOCK_SECONDS]); // 0 to 1: did this request get the lock?
-
-    if (!is_array($lock) || (int) $lock['got'] !== 1) // Somebody else is still changing.
+    if (!g2ml_globalAdminLock()) // Somebody else is still changing.
     {
         return g2ml_globalAdminRefusal(g2ml_words('global_admins.error_busy', 'Nothing changed. Another change to the global administrators is being made. Try again in a moment.')); // Said.
     }
@@ -306,7 +266,7 @@ function g2ml_staffChangeGlobalAdmin(string $what, string $copyRoot, int $userUI
     }
     finally // Success, refusal or fault.
     {
-        dbSelectOne('SELECT RELEASE_LOCK(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . ') AS `released`'); // Next, please.
+        g2ml_globalAdminUnlock(); // Next, please.
     }
 }
 

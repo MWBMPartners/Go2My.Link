@@ -1336,23 +1336,6 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         }
     }
 
-    // Check for existing pending deletion request
-    $sql  = "SELECT requestUID FROM tblDataDeletionRequests
-             WHERE userUID = ? AND requestType = 'deletion'
-               AND status IN ('pending', 'processing')
-             LIMIT 1";
-    $stmt = $db->prepare($sql);
-    $stmt->bind_param('i', $userUID);
-    $stmt->execute();
-    $existing = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-
-    // Refuse when a deletion request is already waiting.
-    if ($existing !== null)
-    {
-        return ['success' => false, 'error' => 'A deletion request is already pending'];
-    }
-
     // getSetting() lives in settings.php.
     if (function_exists('getSetting'))
     {
@@ -1366,8 +1349,48 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         $graceDays = 30;
     }
 
+    // The check for a waiting request, the hold on the last global
+    // administrator (#461, D-173) and the save happen under the lock that
+    // adding and removing global administrators use, so neither can change in
+    // between.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The lock and the rule.
+
+    if (!g2ml_globalAdminLock()) // Busy for longer than the wait.
+    {
+        return ['success' => false, 'error' => g2ml_words('delete.error_busy', 'Your deletion request was not submitted. Please try again in a moment.')]; // Say so.
+    }
+
+    $locked = true; // Given back once the request is saved, or at the end.
+
     try
     {
+        // Check for existing pending deletion request
+        $sql  = "SELECT requestUID FROM tblDataDeletionRequests
+                 WHERE userUID = ? AND requestType = 'deletion'
+                   AND status IN ('pending', 'processing')
+                 LIMIT 1";
+        $stmt = $db->prepare($sql); // Prepared.
+        $stmt->bind_param('i', $userUID); // This account.
+        $stmt->execute(); // Asked.
+        $existing = $stmt->get_result()->fetch_assoc(); // A waiting request, if any.
+        $stmt->close(); // Done with it.
+
+        // Refuse when a deletion request is already waiting.
+        if ($existing !== null)
+        {
+            return ['success' => false, 'error' => 'A deletion request is already pending'];
+        }
+
+        // Whether this is the only global administrator: accepted, but held.
+        $adminState = g2ml_globalAdminErasureState($userUID);
+
+        if ($adminState === null) // Not known: do not guess.
+        {
+            return ['success' => false, 'error' => 'Request failed. Please try again later.']; // Nothing saved.
+        }
+
+        $held = $adminState['held']; // Told to the person below.
+
         // With migration 059: the organisation, and when the answer was given, are stored with it (#379, D-115).
         if ($orgColumnExists)
         {
@@ -1398,6 +1421,17 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         $requestUID = $stmt->insert_id;
         $stmt->close();
 
+        // Saved: give the lock back before the e-mail, which can be slow.
+        g2ml_globalAdminUnlock();
+        $locked = false; // Not to be given back twice.
+
+        $heldText = ''; // Nothing extra to say.
+
+        if ($held) // The only global administrator.
+        {
+            $heldText = g2ml_words('delete.held_email', 'You are the only global administrator who can sign in, so your account will not be erased yet. Appoint another global administrator first, on the page "Staff: global administrators". After that your account is erased.'); // Why, and what to do.
+        }
+
         // Send confirmation email
         if (function_exists('g2ml_sendEmail') && function_exists('getCurrentUser'))
         {
@@ -1418,6 +1452,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
                     'graceDays'   => $graceDays,
                     'cancelURL'   => g2ml_currentSiteURL('admin', '/privacy/delete?cancel=' . $requestUID),
                     'linkChoiceText' => g2ml_linkChoiceSummary($linkChoice),
+                    'heldText'    => $heldText, // Only for the only global administrator.
                 ]);
             }
         }
@@ -1432,12 +1467,19 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
         }
 
         // Report success with the request number, the waiting days and whether the organisation answer was kept.
-        return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays, 'orgChoiceNotStored' => $orgChoiceNotStored];
+        return ['success' => true, 'requestUID' => $requestUID, 'graceDays' => $graceDays, 'orgChoiceNotStored' => $orgChoiceNotStored, 'held' => $held];
     }
     catch (\Throwable $e)
     {
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_requestDataDeletion failed: ' . $e->getMessage());
         return ['success' => false, 'error' => 'Request failed. Please try again later.'];
+    }
+    finally // However it ended.
+    {
+        if ($locked) // Still held: a refusal or a fault.
+        {
+            g2ml_globalAdminUnlock(); // Give it back.
+        }
     }
 }
 
@@ -6358,13 +6400,22 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
  * older code did, left the person's data in place for good with nothing to
  * retry it (#247). The failure is written to the PHP error log.
  *
- * @param  int  $requestUID         The deletion request to process
- * @param  int  $processedByUserUID Admin user processing the request
- * @return bool                     true if processed successfully
+ * The only global administrator who can be relied on is not erased (#461,
+ * D-173): the request stays 'pending' and nothing is changed until another one
+ * has been appointed. The check, and the erasure of a global administrator,
+ * happen under the lock that adding and removing global administrators use.
+ *
+ * @param  int         $requestUID         The deletion request to process
+ * @param  int         $processedByUserUID Admin user processing the request
+ * @param  string|null $outcome            Set to 'erased', 'held' or 'failed'.
+ * @param-out string $outcome
+ * @return bool                            true if processed successfully
  */
-function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): bool
+function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?string &$outcome = null): bool
 {
-    $db = getDB();
+    $outcome = 'failed'; // Until shown otherwise.
+
+    $db = getDB(); // The connection.
 
     // Report failure when the database is not available.
     if ($db === null)
@@ -6396,8 +6447,58 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
         $orgChoice = (string) $request['orgChoice'];
     }
 
-    // Carry out the erasure.
-    $success = g2ml_anonymiseUserData((int) $request['userUID'], (string) $request['linkChoice'], $orgChoice, $requestUID);
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The lock and the rule.
+
+    $success = false; // Until the erasure has worked.
+    $held    = false; // Until the rule says to wait.
+
+    // Without the lock nothing is erased; the request is tried again next run.
+    if (g2ml_globalAdminLock())
+    {
+        $locked = true; // Ours to give back.
+
+        try // However it ends.
+        {
+            $adminState = g2ml_globalAdminErasureState((int) $request['userUID']); // May this account go?
+
+            if ($adminState !== null) // When it cannot be read, nothing is erased.
+            {
+                $held = $adminState['held']; // The only global administrator waits.
+
+                // Only a global administrator's erasure needs the lock to stay: the others must not wait on it.
+                if (!$adminState['admin'])
+                {
+                    g2ml_globalAdminUnlock(); // Given back early.
+                    $locked = false; // Not twice.
+                }
+
+                if (!$held) // Carry out the erasure.
+                {
+                    $success = g2ml_anonymiseUserData((int) $request['userUID'], (string) $request['linkChoice'], $orgChoice, $requestUID);
+                }
+            }
+
+            if ($success) // Mark it done while the lock is still held.
+            {
+                // Mark the request completed, and record who processed it and when.
+                $sql  = "UPDATE `tblDataDeletionRequests`
+                         SET `status` = 'completed', `processedByUserUID` = ?, `processedAt` = NOW()
+                         WHERE `requestUID` = ?";
+                $stmt = $db->prepare($sql);
+                $stmt->bind_param('ii', $processedByUserUID, $requestUID);
+                $stmt->execute();
+                $stmt->close();
+                $outcome = 'erased'; // Done.
+            }
+        }
+        finally // Success or fault.
+        {
+            if ($locked) // Still ours.
+            {
+                g2ml_globalAdminUnlock(); // Given back.
+            }
+        }
+    }
 
     if (!$success)
     {
@@ -6415,19 +6516,17 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID): boo
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion could not record the failed attempt: ' . $e->getMessage());
         }
 
+        // A held request is not a failure, and is not written to the error log on every run.
+        if ($held)
+        {
+            $outcome = 'held'; // Waiting for another global administrator.
+            return false; // Not erased.
+        }
+
         // Say in the server log that the request stays pending, and report failure.
         g2ml_serverLog('[Go2My.Link] ERROR: g2ml_processDataDeletion — erasure failed for requestUID ' . $requestUID . '; the request stays pending and will be tried again.');
         return false;
     }
-
-    // Mark the request completed, and record who processed it and when.
-    $sql  = "UPDATE `tblDataDeletionRequests`
-             SET `status` = 'completed', `processedByUserUID` = ?, `processedAt` = NOW()
-             WHERE `requestUID` = ?";
-    $stmt = $db->prepare($sql);
-    $stmt->bind_param('ii', $processedByUserUID, $requestUID);
-    $stmt->execute();
-    $stmt->close();
 
     return true;
 }
