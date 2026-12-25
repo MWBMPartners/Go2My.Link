@@ -674,6 +674,14 @@ test('#438: when the activity log cannot be read the e-mail is still sent and th
         try
         {
             g2ml_438_page($world['admin']['uid'], G2ML_438_ORG, ['action_type' => 'revoke_key', 'api_key_uid' => (string) $made['uid']]); // Withdraw.
+
+            // The page's record failed too, so no count was tried. Now say the record was written: the count is tried, fails, and must not stop the e-mail.
+            $pageMail = $GLOBALS['g2ml_438_mail']; // What the page sent.
+            $GLOBALS['g2ml_438_mail'] = []; // Only the direct call.
+            g2ml_apiKeyEmailNotice('revoked', g2ml_apiKeyNoticeFacts(g2ml_438_key($world['admin']['uid'], G2ML_438_ORG, 'Uncountable'), G2ML_438_ORG), $world['admin']['uid'], true); // Record said to stand.
+            g2ml_sendPendingAdminNotices(); // Sent.
+            assert_same(2, count($GLOBALS['g2ml_438_mail'])); // Still told.
+            $GLOBALS['g2ml_438_mail'] = $pageMail; // Back to the page's own.
         }
         finally // Whatever happened.
         {
