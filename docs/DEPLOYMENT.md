@@ -1130,9 +1130,9 @@ reference. No migration is part of a new installation.
 2. 📋 All **25** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **104** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **105** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   eighty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   eighty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1209,12 +1209,13 @@ reference. No migration is part of a new installation.
    `140_link_erasure.sql`, `141_emergency_access_words.sql`,
    `142_global_admin_page_words.sql`, `143_link_creates_limit.sql`,
    `144_api_key_notice_words.sql`,
-   `145_api_write_scope_words.sql` and
-   `146_invitation_limits.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 104 without needing to
+   `145_api_write_scope_words.sql`,
+   `146_invitation_limits.sql` and
+   `147_create_unknown_words.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
+   `for f in web/_sql/seeds/*.sql` loop picks up all 105 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 104 seeds,
+> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 105 seeds,
 > 48 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1421,10 +1422,11 @@ key names instead of words:
 | `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
 | `144_api_key_notice_words.sql` | #438: the words of the e-mails sent when an API key is made or withdrawn. Plain `INSERT IGNORE`. Apply before uploading the code | The e-mails use the same English built into the code |
 | `145_api_write_scope_words.sql` | #441: the API help page's sentence for the `urls:write` permission, which now also switches links off and on and sets dates. The `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help page says less than the permission allows |
-| `146_invitation_limits.sql` | #466: the four limits on organisation invitations (20 an hour and 50 a day, per organisation and per person; a number you chose is kept) and the words shown when one is reached | The same limits apply anyway, and cannot be changed until the rows exist |
+| `146_invitation_limits.sql` | #466: the four limits on organisation invitations (20 an hour and 50 a day, per organisation and per person; a number you chose is kept) and the words shown when one is reached | The same limits apply anyway, but the refusal messages show as translation keys and the numbers cannot be changed until the rows exist |
+| `147_create_unknown_words.sql` | #467: two sentences for the create forms when the database connection is lost while a link is being saved | Those two messages show as translation keys |
 
-All eighty-three are safe to run more than once and safe on a database that already has them.
-Sixty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+All eighty-four are safe to run more than once and safe on a database that already has them.
+Sixty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.

@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
   only warn: each had a clean run (D-117). Page speed still only warns.
+### 🔌 Create forms no longer just say "try again" after a lost connection (#467)
+
+- If the database connection is lost while a link is being saved, the link may exist. The home page form and the
+  dashboard create page now say that the save could not be confirmed, and tell signed-in people to check their
+  list of links first. The home page's script gets `500` (not `422`) then, and the place taken under the
+  home page's limit is kept.
+- To apply: seed `147_create_unknown_words.sql`, before the code.
+
 ### ✉️ Organisation invitations are limited (#466)
 
 - Inviting, cancelling and inviting again could send e-mail to any address without end. Now an organisation,
@@ -22,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Cancelled ones count. Nothing is deleted. The four numbers are settings (`org.invitations_per_hour`,
   `org.invitations_per_day`, `org.invitations_per_person_per_hour`, `org.invitations_per_person_per_day`);
   0 switches one off.
-- To apply: seed `146_invitation_limits.sql`. The limits work without it.
+- To apply: seed `146_invitation_limits.sql`. The limits work without it; the refusal messages need it.
 
 ### 📧 The e-mail after an install now sends (#460)
 

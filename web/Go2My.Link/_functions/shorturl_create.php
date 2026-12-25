@@ -814,7 +814,8 @@ final class G2mlCheckedDestination // One address and what the check said about 
 //                 itself failed (#197); absent on every other failure and on
 //                 success. outcomeUnknown is true when the database
 //                 connection was lost while the row was being saved, so the
-//                 link may or may not exist (#440).
+//                 link may or may not exist (#440); 'error' then says so
+//                 (#467).
 // ============================================================================
 /**
  * Create a short URL record and return its address.
@@ -1565,12 +1566,28 @@ function createShortURL(string $longURL, array $options = []): array
     {
         g2ml_serverLog('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
 
-        // Refuse with the general error.
+        // The words for whoever is waiting. After a lost connection the link may
+        // be there, so "try again" alone could make a second one (#467). The
+        // API has its own words and reads outcomeUnknown instead.
+        if ($outcomeUnknown !== true) // Nothing was saved.
+        {
+            $failureWords = 'Failed to create the short URL. Please try again.'; // The usual words.
+        }
+        elseif ($userUID !== null) // Signed in: there is a list to look at.
+        {
+            $failureWords = g2ml_words('links.create_unknown', 'We could not confirm whether your link was saved. Check your list of links before you try again, so that you do not make a second one.');
+        }
+        else // A visitor has no list.
+        {
+            $failureWords = g2ml_words('links.create_unknown_visitor', 'We could not confirm whether your link was saved, so we have no short address to show you. You can try again. If the first one was saved, you will have made a second link.');
+        }
+
+        // Refuse with those words.
         return [
             'success'   => false,
             'shortCode' => null,
             'shortURL'  => null,
-            'error'     => 'Failed to create the short URL. Please try again.',
+            'error'     => $failureWords,
             'databaseFault' => $databaseFault, // The API answers 503 when true (#434).
             'outcomeUnknown' => $outcomeUnknown, // The API says "check first" when true (#440).
         ];

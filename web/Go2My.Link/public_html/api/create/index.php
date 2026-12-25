@@ -380,8 +380,12 @@ $result = createShortURL($longURL, [
     'userUID'   => $creatorUserUID, // null for anonymous users
 ]);
 
-// A refused creation gives back the place taken under the limit.
-if (!$result['success'])
+// Whether the database connection was lost, so the link may be there after all (#467).
+$createOutcomeUnknown = (isset($result['outcomeUnknown']) && $result['outcomeUnknown'] === true);
+
+// A refused creation gives back the place taken under the limit. When the link
+// may have been saved the place is kept, as it is for a link that was made.
+if (!$result['success'] && !$createOutcomeUnknown)
 {
     g2ml_formRateLimitRelease($rateCheck['attemptUID']);
 }
@@ -411,10 +415,18 @@ else
 {
     if ($isStructuredRequest)
     {
+        // A lost connection is our fault (500, as the API answers); anything else is the request's (422).
+        $failureStatus = 422;
+
+        if ($createOutcomeUnknown) // The connection was lost.
+        {
+            $failureStatus = 500; // Our fault.
+        }
+
         g2ml_apiRespond([
             'success' => false,
             'error'   => $result['error'],
-        ], 422);
+        ], $failureStatus);
     }
     else
     {
