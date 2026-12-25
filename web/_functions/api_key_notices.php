@@ -21,7 +21,9 @@
  *
  * At most 20 keys made and 20 withdrawn are e-mailed about in one clock hour,
  * for each organisation (for each owner in '[default]'). Only the e-mails are
- * capped: every key is still made or withdrawn, and every record written.
+ * capped: every key is still made or withdrawn, and every record written. When a
+ * record cannot be written, that e-mail is sent whatever the count, so the
+ * person is not left with neither.
  *
  *   - g2ml_apiKeyRecordNotice()  writes the record
  *   - g2ml_apiKeyEmailNotice()   keeps the e-mail for the front controller
@@ -154,15 +156,16 @@ function g2ml_apiKeyOrgIsShared(string $orgHandle): bool
 
 /**
  * Which e-mail of its kind this would be in the present clock hour, counted
- * from the security records, so this key's own record is included.
+ * from the security records. Only for a key whose own record was written, which
+ * is then one of those counted.
  *
  * @param  string $event     'created' or 'revoked'.
  * @param  array  $facts     From g2ml_apiKeyNoticeFacts().
  * @param  bool   $isShared  Counted for the owner instead of the organisation.
- * @param  bool   $recorded  Whether this key's record was written.
- * @return int|null          Null when the count cannot be taken.
+ * @return array{number: int, until: string}|null  The place in the hour, and when
+ *                           the hour ends (HH:00, UTC). Null when the count cannot be taken.
  */
-function g2ml_apiKeyNoticeNumber(string $event, array $facts, bool $isShared, bool $recorded): ?int
+function g2ml_apiKeyNoticeNumber(string $event, array $facts, bool $isShared): ?array
 {
     $action = 'api_key_revoked'; // Withdrawals are counted apart...
 
@@ -189,21 +192,14 @@ function g2ml_apiKeyNoticeNumber(string $event, array $facts, bool $isShared, bo
     $values[] = $facts['apiKeyUID']; // Which key.
 
     // Records up to this key's own, so two made at once get different numbers.
-    $row = dbSelectOne('SELECT COUNT(*) AS `number` FROM `tblActivityLog` AS `l`' . $join . ' WHERE `l`.`logAction` = ? AND `l`.' . $sinceHour . ' AND `l`.`orgHandle` = ?' . $whose . ' AND `l`.`logUID` <= COALESCE((SELECT MAX(`logUID`) FROM `tblActivityLog` WHERE `logAction` = ? AND `apiKeyUID` = ? AND ' . $sinceHour . '), 18446744073709551615)', $types, $values);
+    $row = dbSelectOne('SELECT COUNT(*) AS `number`, DATE_FORMAT(DATE_ADD(NOW(), INTERVAL 1 HOUR), \'%H:00\') AS `until` FROM `tblActivityLog` AS `l`' . $join . ' WHERE `l`.`logAction` = ? AND `l`.' . $sinceHour . ' AND `l`.`orgHandle` = ?' . $whose . ' AND `l`.`logUID` <= COALESCE((SELECT MAX(`logUID`) FROM `tblActivityLog` WHERE `logAction` = ? AND `apiKeyUID` = ? AND ' . $sinceHour . '), 18446744073709551615)', $types, $values);
 
     if (!is_array($row)) // Could not be counted.
     {
         return null; // Say so.
     }
 
-    $number = (int) $row['number']; // Records so far.
-
-    if (!$recorded) // This one is not among them.
-    {
-        $number++; // So add it.
-    }
-
-    return $number; // Its place in the hour.
+    return ['number' => (int) $row['number'], 'until' => (string) $row['until']]; // Its place in the hour, and when that ends.
 }
 
 /**
@@ -321,14 +317,24 @@ function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID, bool
 {
     $isShared = g2ml_apiKeyOrgIsShared($facts['orgHandle']); // Strangers share it.
     $number   = null; // Not known until counted.
+    $until    = ''; // When the hour ends, once known.
 
-    try // A count that fails must not stop the e-mail.
+    if ($recorded) // With no record there is no cap: this e-mail is then the only trace they get.
     {
-        $number = g2ml_apiKeyNoticeNumber($event, $facts, $isShared, $recorded); // Its place in the hour.
-    }
-    catch (\Throwable $problem) // Anything at all.
-    {
-        g2ml_serverLog('[Go2My.Link] ERROR: e-mails about API keys could not be counted: ' . get_class($problem)); // Written down, and sent anyway.
+        try // A count that fails must not stop the e-mail.
+        {
+            $place = g2ml_apiKeyNoticeNumber($event, $facts, $isShared); // Its place in the hour.
+
+            if ($place !== null) // It could be counted.
+            {
+                $number = $place['number']; // Which one this is.
+                $until  = $place['until']; // When the hour ends.
+            }
+        }
+        catch (\Throwable $problem) // Anything at all.
+        {
+            g2ml_serverLog('[Go2My.Link] ERROR: e-mails about API keys could not be counted: ' . get_class($problem)); // Written down, and sent anyway.
+        }
     }
 
     if ($number !== null && $number > G2ML_API_KEY_MAILS_PER_HOUR) // Enough for this hour.
@@ -402,11 +408,11 @@ function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID, bool
     {
         if ($event === 'created') // New keys.
         {
-            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_created', 'We will not e-mail about any more new API keys for the rest of this hour, so check the API keys page.');
+            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_created', 'We will not e-mail about any more new API keys until {time} (UTC), so check the API keys page.', ['time' => $until]);
         }
         else // Withdrawals.
         {
-            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_revoked', 'We will not e-mail about any more withdrawn API keys for the rest of this hour, so check the API keys page.');
+            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_revoked', 'We will not e-mail about any more withdrawn API keys until {time} (UTC), so check the API keys page.', ['time' => $until]);
         }
     }
 

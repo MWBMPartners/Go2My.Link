@@ -457,15 +457,16 @@ function g2ml_438_restoreColumns(mysqli $db): void
 }
 
 // Test: account erasure.
-test('#438: erasing an account sets the withdrawal date on a kept key and takes its name out of the records', function () use ($db): void
+test('#438: erasing an account sets the withdrawal date on a kept key and takes its name out of the records', function (): void
 {
-    g2ml_438_world(function (array $world) use ($db): void // The two organisations.
+    g2ml_438_world(function (array $world): void // The two organisations.
     {
         $made      = g2ml_438_create($world['admin']['uid']); // Their key, in an organisation that carries on.
         $withdrawn = g2ml_438_create($world['admin']['uid']); // One already withdrawn...
         dbUpdate("UPDATE `tblAPIKeys` SET `isActive` = 0, `revokedAt` = '2020-01-01 00:00:00' WHERE `apiKeyUID` = ?", 'i', [$withdrawn['uid']]); // ...long ago.
 
-        g2ml_eraseAPIKeys($db, $world['admin']['uid']); // As account erasure does.
+        // The site's own connection, which works in UTC whatever zone the database server is in.
+        g2ml_eraseAPIKeys(getDB(), $world['admin']['uid']); // As account erasure does.
 
         $row = dbSelectOne('SELECT `isActive`, `revokedByUserUID`, ABS(TIMESTAMPDIFF(SECOND, `revokedAt`, NOW())) AS `age` FROM `tblAPIKeys` WHERE `apiKeyUID` = ?', 'i', [$made['uid']]); // The kept key.
         assert_same(0, (int) $row['isActive']); // Switched off.
@@ -510,12 +511,14 @@ function g2ml_438_key(int $userUID, string $org, string $name = 'Capped 438'): i
  * cannot run across the turn of an hour.
  *
  * @param  int $hoursOn  Hours after the present one.
- * @return void
+ * @return string        When that hour ends, as the e-mail should say it.
  */
-function g2ml_438_clock(int $hoursOn = 0): void
+function g2ml_438_clock(int $hoursOn = 0): string
 {
     $moment = (int) (floor(time() / 3600) * 3600) + 1800 + ($hoursOn * 3600); // Half past.
     assert_true(mysqli_query(getDB(), 'SET `timestamp` = ' . $moment) === true); // Held there.
+
+    return 'until ' . gmdate('H:00', $moment + 1800) . ' (UTC)'; // The next full hour.
 }
 
 /**
@@ -543,7 +546,7 @@ test('#438: an organisation is e-mailed about at most 20 new keys and 20 withdra
         // Always let the clock go again.
         try
         {
-            g2ml_438_clock(); // Half past.
+            $until = g2ml_438_clock(); // Half past.
 
             // Both events, counted apart.
             foreach (['created' => 'api_key_created', 'revoked' => 'api_key_revoked'] as $event => $action) // Each.
@@ -560,7 +563,7 @@ test('#438: an organisation is e-mailed about at most 20 new keys and 20 withdra
                     }
 
                     assert_same(2, count($mail), $event . ' ' . $number . ' was not e-mailed'); // Both administrators.
-                    $last = str_contains($mail[0]['all'], 'for the rest of this hour'); // The closing words.
+                    $last = str_contains($mail[0]['all'], $until); // The closing words, with the exact end time.
                     assert_same($number === 20, $last, $event . ' ' . $number . ': closing words'); // Only on the last.
 
                     if ($last) // It also says where to look.
@@ -579,6 +582,51 @@ test('#438: an organisation is e-mailed about at most 20 new keys and 20 withdra
         }
         finally // Whatever happened.
         {
+            mysqli_query(getDB(), 'SET `timestamp` = DEFAULT'); // The real clock.
+        }
+    });
+});
+
+// Test: a record that cannot be written must not cost the e-mail as well.
+test('#438: when the security record cannot be written the e-mail is sent, capped or not, without the closing words', function () use ($db): void
+{
+    g2ml_438_world(function (array $world) use ($db): void // The two organisations.
+    {
+        // Refuses new records about API keys, while the old ones can still be counted.
+        $block = "CREATE TRIGGER `g2ml438_block` BEFORE INSERT ON `tblActivityLog` FOR EACH ROW IF NEW.`logAction` IN ('api_key_created', 'api_key_revoked') THEN SIGNAL SQLSTATE '45000'; END IF"; // One statement.
+
+        // Always take the block away and let the clock go again.
+        try
+        {
+            $until = g2ml_438_clock(); // Half past.
+
+            // Nineteen recorded, so the next would be the twentieth.
+            for ($number = 1; $number <= 19; $number++) // Each one.
+            {
+                g2ml_438_tellOne('created', $world['admin']['uid'], G2ML_438_ORG); // Recorded and sent.
+            }
+
+            // At the last place, then past it.
+            foreach ([19, 20] as $recorded) // How many records stand.
+            {
+                assert_true(mysqli_query($db, $block) === true, mysqli_error($db)); // Records now fail.
+                $mail = g2ml_438_tellOne('created', $world['admin']['uid'], G2ML_438_ORG); // One more.
+                assert_true(mysqli_query($db, 'DROP TRIGGER `g2ml438_block`') === true, mysqli_error($db)); // Records work again.
+                assert_same($recorded, count(g2ml_438_records('api_key_created'))); // It was not recorded.
+                assert_same(2, count($mail), 'after ' . $recorded . ' records, not e-mailed'); // Still told.
+                assert_false(str_contains($mail[0]['all'], $until), 'after ' . $recorded . ' records, closing words'); // Not the last one.
+
+                // The twentieth that is recorded closes the hour, as usual.
+                if ($recorded === 19) // Once.
+                {
+                    $last = g2ml_438_tellOne('created', $world['admin']['uid'], G2ML_438_ORG); // Recorded.
+                    assert_contains($until, $last[0]['all']); // Says so.
+                }
+            }
+        }
+        finally // Whatever happened.
+        {
+            mysqli_query($db, 'DROP TRIGGER IF EXISTS `g2ml438_block`'); // No block left behind.
             mysqli_query(getDB(), 'SET `timestamp` = DEFAULT'); // The real clock.
         }
     });
