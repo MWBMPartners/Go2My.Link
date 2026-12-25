@@ -511,11 +511,10 @@ function g2ml_cronRunJobs(string $jobName, int $timeBudgetSeconds): array
  *      longer active (for example the request was its own), the batch stops and
  *      the report carries 'actor_not_configured' (#342).
  *
- * Known edge case (by design, not a bug): if g2ml_processDataDeletion()'s
- * internal status UPDATE fails after a successful anonymise, the next run
- * re-selects the same row and re-anonymises it — harmless, because
- * g2ml_anonymiseUserData() is idempotent, making this a self-healing retry
- * rather than a hazard.
+ * A request is marked completed in the same transaction as its erasure, so a
+ * failure leaves both undone and the next run tries again (#465). A request the
+ * person cancels while the batch is running is counted as 'cancelled', not as
+ * failed.
  *
  * The tblDataDeletionRequests.requestType enum also allows 'anonymisation',
  * but no code path in this application ever inserts that value — this
@@ -657,6 +656,8 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
     $failed    = 0;
     // Requests of the only global administrator, which wait (#461, D-173).
     $held      = 0;
+    // Requests the person cancelled after this run listed them (#465).
+    $cancelled = 0;
     $partial   = false;
     // Set when the recorded account stops being usable during this batch (#342).
     $actorLost = false;
@@ -685,6 +686,13 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         if ($outcome === 'held')
         {
             $held = $held + 1; // Counted for the run's record.
+            continue; // Next request.
+        }
+
+        // Cancelled while the batch ran (#465): only counted, like a held one.
+        if ($outcome === 'cancelled')
+        {
+            $cancelled = $cancelled + 1; // Counted for the run's record.
             continue; // Next request.
         }
 
@@ -728,6 +736,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         'processed' => $processed,
         'failed'    => $failed,
         'held'      => $held,
+        'cancelled' => $cancelled,
         'partial'   => $partial,
     ];
 

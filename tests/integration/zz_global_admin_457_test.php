@@ -1254,7 +1254,7 @@ test('#461 review: a request cancelled while the erasure waits for the lock is n
             proc_close($process); // Ended.
         }
 
-        assert_same('failed', $output); // Not erased.
+        assert_same('cancelled', $output); // Not erased, and not a failure.
         assert_same('rejected', g2ml_461_row($request)['status']); // Still cancelled.
         assert_false(str_starts_with((string) dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$person])['username'], '[erased-')); // Untouched.
     });
@@ -1307,16 +1307,10 @@ test('#461 review: the lock is given back after a fault during an erasure', func
         {
             $outcome = null; // What happened.
 
-            try // The fault may come back as an exception or as a refusal.
-            {
-                g2ml_processDataDeletion($request, $staying, $outcome); // The erasure.
-            }
-            catch (\mysqli_sql_exception $fault) // Expected.
-            {
-                $outcome = 'fault'; // Noted.
-            }
-
-            assert_same('fault', $outcome); // The fault happened.
+            assert_false(g2ml_processDataDeletion($request, $staying, $outcome)); // The erasure.
+            assert_same('failed', $outcome); // The fault happened.
+            assert_same('pending', g2ml_461_row($request)['status']); // Not marked done,
+            assert_false(str_starts_with(g2ml_465_username($leaving), '[erased-'), 'undone with it'); // and nothing erased (#465).
             assert_true(g2ml_461_lock_free($db), 'the lock is free again'); // Given back.
         }
         finally // Whatever happened.
@@ -1398,6 +1392,154 @@ test('#463 the delete-account page counts wrong passwords, even with a link choi
             dbDelete('DELETE FROM `tblActivityLog` WHERE `userUID` = ?', 'i', [$person]); // Tidy.
             dbDelete('DELETE FROM `tblFormAttempts`'); // The record caps.
         });
+    });
+});
+
+// ============================================================================
+// #465: cancelling while an erasure runs
+// ============================================================================
+
+/**
+ * An account's user name, which says whether it has been erased.
+ *
+ * @param  int $userUID
+ * @return string
+ */
+function g2ml_465_username(int $userUID): string
+{
+    return (string) dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$userUID])['username']; // As stored.
+}
+
+test('#465 a request cancelled after the erasure has started is not carried out', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        $person  = g2ml_457_user('User'); // Asks, then cancels.
+        $actor   = g2ml_457_user('User'); // Recorded as carrying it out.
+        $request = g2ml_461_request($person); // Waiting.
+        $db->begin_transaction(); // The test holds the account row,
+        $db->query('SELECT `userUID` FROM `tblUsers` WHERE `userUID` = ' . $person . ' FOR UPDATE'); // so the erasure stops inside its own transaction.
+        $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/erasure_race_worker.php', (string) $request, (string) $actor]; // The erasure, no shell.
+        $pipes   = []; // Its output.
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes); // Started.
+        $output  = ''; // Its answer.
+
+        // Always let the account row go.
+        try
+        {
+            $waiting = 0; // Is it at the account row?
+
+            for ($try = 0; $try < 80 && $waiting === 0; $try++) // Up to eight seconds.
+            {
+                usleep(100000); // A tenth of a second.
+                $waiting = (int) $db->query("SELECT COUNT(*) AS `total` FROM `information_schema`.`PROCESSLIST` WHERE `INFO` LIKE 'SELECT `email`, `username`, `emailVerified`%' AND `ID` <> CONNECTION_ID()")->fetch_assoc()['total']; // The worker's statement.
+            }
+
+            assert_same(1, $waiting, 'the erasure is inside its transaction'); // Past every earlier check.
+            assert_same('cancelled', g2ml_cancelDataDeletion($request, $person)); // Cancelled now.
+            $db->commit(); // The erasure goes on.
+        }
+        finally // Whatever happened.
+        {
+            $db->rollback(); // Harmless after the commit.
+            $output = trim((string) stream_get_contents($pipes[1])); // Its answer.
+            proc_close($process); // Ended.
+        }
+
+        assert_same('cancelled', $output); // Stopped, and said why.
+        assert_same('rejected', g2ml_461_row($request)['status']); // Still cancelled.
+        assert_false(str_starts_with(g2ml_465_username($person), '[erased-'), 'not erased'); // Untouched.
+    });
+});
+
+test('#465 cancelling changes only a waiting request of the same person, and says so', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $person  = g2ml_457_user('User'); // Asks.
+        $other   = g2ml_457_user('User'); // Somebody else.
+        $request = g2ml_461_request($person); // Waiting.
+
+        assert_same('not_pending', g2ml_cancelDataDeletion($request, $other)); // Not theirs.
+        assert_same('pending', g2ml_461_row($request)['status']); // Untouched.
+        dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'completed' WHERE `requestUID` = ?", 'i', [$request]); // Erased meanwhile.
+        assert_same('not_pending', g2ml_cancelDataDeletion($request, $person)); // Too late.
+        assert_same('completed', g2ml_461_row($request)['status']); // Still done.
+        dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'pending' WHERE `requestUID` = ?", 'i', [$request]); // Waiting again.
+        assert_same('cancelled', g2ml_cancelDataDeletion($request, $person)); // Theirs and waiting.
+        assert_same('rejected', g2ml_461_row($request)['status']); // Done.
+    });
+});
+
+test('#465 the timed job does not count a request cancelled during its batch as failed', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $first  = g2ml_461_request(g2ml_457_user('User')); // Taken first.
+        $second = g2ml_461_request(g2ml_457_user('User')); // Cancelled while the first runs.
+        dbUpdate('UPDATE `tblDataDeletionRequests` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `requestUID` = ?', 'i', [$first]); // Certainly first.
+
+        g2ml_461_job([$first, $second], 2, false, function () use ($first, $second): void
+        {
+            // The record of the first one cancels the second, as a person could at that moment.
+            assert_true(dbRawQuery("CREATE TRIGGER `g2ml_465_cancel` AFTER INSERT ON `tblActivityLog` FOR EACH ROW BEGIN IF NEW.`logAction` = 'data_deletion_executed' THEN UPDATE `tblDataDeletionRequests` SET `status` = 'rejected' WHERE `requestUID` = " . $second . "; END IF; END") !== false);
+
+            // Always drop it.
+            try
+            {
+                $report = g2ml_cronRunDeletionJob(30); // One run.
+                assert_same(1, $report['processed']); // The first.
+                assert_same(0, $report['failed']); // Nothing failed.
+                assert_same(1, $report['cancelled']); // The second.
+                assert_same('rejected', g2ml_461_row($second)['status']); // Still cancelled.
+            }
+            finally // Whatever happened.
+            {
+                dbRawQuery('DROP TRIGGER `g2ml_465_cancel`'); // Removed.
+            }
+        });
+    });
+});
+
+test('#463 review: wrong passwords do not use up the record of a later right guess', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $person = g2ml_457_user('User'); // Guessed at.
+        dbDelete('DELETE FROM `tblFormAttempts`'); // Fresh caps.
+
+        // Always tidy up.
+        try
+        {
+            for ($try = 0; $try < G2ML_SECURITY_LOG_MAX_PER_HOUR + 1; $try++) // More than the cap.
+            {
+                logActivity('data_deletion_failed', 'wrong_password', 401, ['userUID' => $person]); // A wrong one.
+                logActivity('change_password', 'wrong_current', 401, ['userUID' => $person]); // And here.
+            }
+
+            $root = sys_get_temp_dir() . '/g2ml_465_' . bin2hex(random_bytes(5)); // A folder for the count.
+            mkdir($root . '/_auth_keys', 0700, true); // Private.
+            $result = changePassword($person, G2ML_457_PASSWORD, 'weak', $root, time()); // Right, with a weak new one.
+
+            foreach ((array) glob($root . '/_auth_keys/{,.}[!.]*', GLOB_BRACE) as $file) // Each file.
+            {
+                @unlink((string) $file); // Removed.
+            }
+
+            @rmdir($root . '/_auth_keys'); // The inner folder.
+            @rmdir($root); // The outer one.
+            assert_false($result['success']); // Refused,
+            $total = (int) dbSelectOne("SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` = 'change_password' AND `logStatus` = 'refused_after_password'", 'i', [$person])['total']; // Records of it.
+            assert_same(1, $total); // and the right guess left a trace.
+            logActivity('data_deletion_failed', 'refused_after_password', 400, ['userUID' => $person]); // The erasure page's.
+            $total = (int) dbSelectOne("SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` = 'data_deletion_failed' AND `logStatus` = 'refused_after_password'", 'i', [$person])['total']; // Records of it.
+            assert_same(1, $total); // Not hidden by the wrong ones.
+        }
+        finally // Whatever happened.
+        {
+            dbDelete('DELETE FROM `tblActivityLog` WHERE `userUID` = ?', 'i', [$person]); // Tidy.
+            dbDelete('DELETE FROM `tblFormAttempts`'); // The record caps.
+        }
     });
 });
 

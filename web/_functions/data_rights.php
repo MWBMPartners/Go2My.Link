@@ -1483,6 +1483,39 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
     }
 }
 
+/**
+ * Cancel a person's own waiting deletion request. Only a request still
+ * 'pending' is changed, so one that an erasure has finished meanwhile is not
+ * marked cancelled (#465). While an erasure holds the request, this waits.
+ *
+ * @param  int    $requestUID
+ * @param  int    $userUID     The person cancelling; it must be their request.
+ * @return string              'cancelled', 'not_pending' (nothing changed) or
+ *                             'failed' (the database did not do it).
+ */
+function g2ml_cancelDataDeletion(int $requestUID, int $userUID): string
+{
+    $changed = dbUpdate( // How many rows changed, or false.
+        // A waiting organisation question (#247) dies with the request.
+        "UPDATE `tblDataDeletionRequests` SET `status` = 'rejected', `processedAt` = NOW(), `orgChoiceTokenHash` = NULL, `orgChoiceDeadline` = NULL
+         WHERE `requestUID` = ? AND `userUID` = ? AND `requestType` = 'deletion' AND `status` = 'pending'",
+        'ii', // Two numbers.
+        [$requestUID, $userUID] // Which request, and whose.
+    );
+
+    if ($changed === false) // Not done.
+    {
+        return 'failed'; // Try again.
+    }
+
+    if ($changed < 1) // It was no longer waiting.
+    {
+        return 'not_pending'; // Too late.
+    }
+
+    return 'cancelled'; // Done.
+}
+
 // ============================================================================
 // 🔒 Erase (anonymise) one person's account (#247)
 // ============================================================================
@@ -6060,9 +6093,13 @@ function g2ml_erasureFreeValue(mysqli $db, int $userUID, string $column, string 
  *                                  are asked by e-mail (D-040)
  * @param  int|null    $requestUID  The deletion request being carried out, where the
  *                                  e-mailed question is recorded
+ * @param  int|null    $completeByUserUID  When given, $requestUID must still be a
+ *                                  waiting request of this person: it is locked,
+ *                                  and marked done by this account together with
+ *                                  the erasure, or nothing happens (#465)
  * @return bool                     true if the erasure completed
  */
-function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHOICE_DEFAULT, ?string $orgChoice = null, ?int $requestUID = null): bool
+function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHOICE_DEFAULT, ?string $orgChoice = null, ?int $requestUID = null, ?int $completeByUserUID = null): bool
 {
 
     // Open the database connection.
@@ -6121,6 +6158,29 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
             $db->rollback();
             g2ml_serverLog('[Go2My.Link] ERROR: g2ml_anonymiseUserData — no user ' . $userUID . '.');
             return false;
+        }
+
+        // A request being carried out is locked here, so a cancellation either
+        // came first (and stops the erasure) or waits and finds it done (#465).
+        // The account row is always locked before the request row.
+        if ($completeByUserUID !== null)
+        {
+            // Only a request that is still waiting.
+            $stillWaiting = g2ml_erasureSelect(
+                $db,
+                "SELECT `requestUID` FROM `tblDataDeletionRequests`
+                 WHERE `requestUID` = ? AND `userUID` = ? AND `requestType` = 'deletion' AND `status` = 'pending'
+                 FOR UPDATE",
+                'ii',
+                [$requestUID, $userUID]
+            );
+
+            // Cancelled, or already done: nothing is erased.
+            if (count($stillWaiting) === 0)
+            {
+                $db->rollback(); // Nothing was changed.
+                return false; // The caller reads why.
+            }
         }
 
         // The forms of their address to search for, and the address as typed.
@@ -6369,6 +6429,18 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
         // domains.
         g2ml_eraseOrganisation($db, $userUID, $orgChoice, $requestUID);
 
+        // Mark the request done, and record who processed it and when, in the
+        // same transaction as the erasure (#465).
+        if ($completeByUserUID !== null)
+        {
+            g2ml_erasureRun( // Both happen, or neither.
+                $db, // The erasure's connection.
+                "UPDATE `tblDataDeletionRequests` SET `status` = 'completed', `processedByUserUID` = ?, `processedAt` = NOW() WHERE `requestUID` = ?",
+                'ii', // Two numbers.
+                [$completeByUserUID, $requestUID] // Who, and which request.
+            );
+        }
+
         // Files last, so that a database error above stops the erasure
         // before anything is deleted from disk.
         g2ml_eraseExportFiles($db, $userUID);
@@ -6393,8 +6465,9 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
 /**
  * Execute a pending data deletion request (after grace period).
  *
- * Only a deletion request still 'pending' is processed. When the erasure
- * succeeds the request becomes 'completed'. When it fails for a technical
+ * Only a deletion request still 'pending' is processed, and one cancelled at any
+ * point before the erasure's own transaction has locked it is left alone (#465).
+ * When the erasure succeeds the request becomes 'completed'. When it fails for a technical
  * reason (the database was unavailable, say) the request STAYS 'pending',
  * so the next run of the erasure job tries again; marking it 'rejected', as
  * older code did, left the person's data in place for good with nothing to
@@ -6407,7 +6480,7 @@ function g2ml_anonymiseUserData(int $userUID, string $linkChoice = G2ML_LINK_CHO
  *
  * @param  int         $requestUID         The deletion request to process
  * @param  int         $processedByUserUID Admin user processing the request
- * @param  string|null $outcome            Set to 'erased', 'held' or 'failed'.
+ * @param  string|null $outcome            Set to 'erased', 'held', 'cancelled' or 'failed'.
  * @param-out string $outcome
  * @return bool                            true if processed successfully
  */
@@ -6435,7 +6508,13 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
     // Do nothing unless it is a deletion request that is still pending.
     if ($request === null || $request['status'] !== 'pending' || $request['requestType'] !== 'deletion')
     {
-        return false;
+        // The person cancelled it, which is not a failure.
+        if ($request !== null && $request['status'] === 'rejected')
+        {
+            $outcome = 'cancelled'; // Said to the caller.
+        }
+
+        return false; // Nothing is erased.
     }
 
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The lock and the rule.
@@ -6459,6 +6538,11 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
 
             if ($request === null || $request['status'] !== 'pending' || $request['requestType'] !== 'deletion') // No longer wanted.
             {
+                if ($request !== null && $request['status'] === 'rejected') // Cancelled meanwhile.
+                {
+                    $outcome = 'cancelled'; // Not a failure.
+                }
+
                 return false; // The lock is given back below.
             }
 
@@ -6485,20 +6569,13 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
 
                 if (!$held) // Carry out the erasure.
                 {
-                    $success = g2ml_anonymiseUserData((int) $request['userUID'], (string) $request['linkChoice'], $orgChoice, $requestUID);
+                    // It also marks the request completed, in the same transaction (#465).
+                    $success = g2ml_anonymiseUserData((int) $request['userUID'], (string) $request['linkChoice'], $orgChoice, $requestUID, $processedByUserUID);
                 }
             }
 
-            if ($success) // Mark it done while the lock is still held.
+            if ($success) // Erased and marked done.
             {
-                // Mark the request completed, and record who processed it and when.
-                $sql  = "UPDATE `tblDataDeletionRequests`
-                         SET `status` = 'completed', `processedByUserUID` = ?, `processedAt` = NOW()
-                         WHERE `requestUID` = ?";
-                $stmt = $db->prepare($sql);
-                $stmt->bind_param('ii', $processedByUserUID, $requestUID);
-                $stmt->execute();
-                $stmt->close();
                 $outcome = 'erased'; // Done.
             }
         }
@@ -6513,6 +6590,15 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
 
     if (!$success)
     {
+        // Cancelled while this ran (#465): nothing failed, and nothing to retry.
+        $now = dbSelectOne('SELECT `status` FROM `tblDataDeletionRequests` WHERE `requestUID` = ?', 'i', [$requestUID]); // As it is now.
+
+        if (is_array($now) && $now['status'] === 'rejected') // The person cancelled it.
+        {
+            $outcome = 'cancelled'; // Said to the caller.
+            return false; // Not erased.
+        }
+
         // Recorded so the scheduled job tries the others first next time
         // (g2ml_cronFindDueDeletionRequests()).
         try

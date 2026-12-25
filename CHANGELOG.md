@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there after a right password is now recorded. The count file drops rows that no longer matter, is not taken
   as empty when it is too large to read, and a server-log line says when it cannot be used. The site must be
   able to write in `_auth_keys/` for passwords to be accepted on these pages.
+- Cancelling now holds however late it comes (#465): the erasure locks the request and stops if it is no
+  longer waiting, and marks it done in the same step as erasing, so a person is never told it was cancelled
+  when the account is being erased. The timed job does not count a cancelled request as failed.
+- A right password on a form that is refused anyway (now also a weak or leaked new password) has its own
+  hourly limit on records, so wrong tries cannot hide it. No password is checked at all unless the count of
+  wrong ones can be written.
 - On the global administrators page: a role with an end date can be made permanent, a refused addition keeps the
   search, removing yourself shows a confirmation, the e-mail goes to the person changed first and says who made the
   change, and the page warns that old API keys work again. The dashboard warning counts by the same rule as

@@ -31,6 +31,7 @@
 declare(strict_types=1); // Strict types.
 
 require_once dirname(__DIR__, 2) . '/web/_functions/update_admin.php'; // The code under test.
+require_once dirname(__DIR__, 2) . '/web/_functions/security.php'; // g2ml_verifyPassword().
 
 // ============================================================================
 // Helpers (names start with _g2mlUa so they cannot clash with other tests)
@@ -1101,4 +1102,31 @@ test('#384 U8: the page shows plain sentences, never internal code words, labels
     assert_contains('Pressing Roll back will replace', $page, 'what Roll back does'); // Said.
     assert_contains("\$updatesStatus['hatchExpires']", $page, 'whether an escape hatch is active is shown'); // Shown.
     assert_contains("\$updatesOk = g2ml_updateAdminCleanText((string) \$updatesResult['message'], 1200)", $page, 'what Prepare left behind is kept'); // Kept.
+});
+
+test('#463 review: when the count of wrong passwords cannot be written, no password is checked', function (): void
+{
+    $copy = _g2mlUaCopy(); // A copy.
+    $file = $copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE; // The count file.
+    $hash = _g2mlUaHash(); // The stored password.
+    $now  = 1797300000; // A time.
+    mkdir($file); // A folder where the file belongs: the lock can be made, the count cannot be written.
+
+    assert_same('unavailable', g2ml_updateAdminReauth($copy, 7, 'wrong', $hash, $now)['reason']); // Not counted.
+    $right = g2ml_updateAdminReauth($copy, 7, 'right-password', $hash, $now); // The right one.
+    assert_false($right['ok'], 'the right password is not accepted either'); // Or guesses would be free.
+    assert_same('unavailable', $right['reason']); // Said so.
+    rmdir($file); // Out of the way.
+
+    file_put_contents($file, '{}'); // A real file...
+    chmod($file, 0400); // ...that may not be changed.
+
+    if (function_exists('posix_geteuid') && posix_geteuid() !== 0) // Not root (root can write anywhere).
+    {
+        assert_false(g2ml_updateAdminReauth($copy, 7, 'right-password', $hash, $now)['ok'], 'refused when read-only'); // Refused.
+    }
+
+    chmod($file, 0600); // Open again for tidying.
+    assert_true(g2ml_updateAdminReauth($copy, 7, 'right-password', $hash, $now)['ok'], 'accepted once it can be written'); // Back.
+    _g2mlUaRemove($copy); // Tidy up.
 });

@@ -2473,6 +2473,12 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
     // A weak new password ends the change with the reasons.
     if (!$passwordCheck['valid'])
     {
+        // Recorded: the current password was right, and a guess must leave a trace (#463).
+        logActivity('change_password', 'refused_after_password', 400, [
+            'userUID' => $userUID,
+        ]);
+
+        // Say what is wrong with the new one.
         return ['success' => false, 'error' => implode(' ', $passwordCheck['errors'])];
     }
 
@@ -2483,6 +2489,11 @@ function changePassword(int $userUID, string $currentPassword, string $newPasswo
 
     if ($leakError !== '') // The password is on the list.
     {
+        // Recorded for the same reason as a weak one (#463).
+        logActivity('change_password', 'refused_after_password', 400, [
+            'userUID' => $userUID,
+        ]);
+
         return ['success' => false, 'error' => $leakError]; // Say why.
     }
 

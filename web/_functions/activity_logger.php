@@ -129,7 +129,7 @@ function g2ml_activitySecurityRecords(): array
         'csrf_failure'              => null, // A form's security token was refused.
         'rate_limited'              => null, // A limit on a public form was reached.
         'cron_dispatch_denied'      => null, // Wrong token on the timed-job address.
-        'change_password'           => null, // A password change, or a wrong current password.
+        'change_password'           => null, // A password change, a wrong current password, or a refusal after a right one.
         'password_reset_request'    => null, // Somebody asked to reset a password.
         'password_reset'            => null, // A password was reset.
         'consent_recorded'          => null, // Proof of a consent choice.
@@ -286,7 +286,14 @@ function g2ml_activityCappedLogKey(string $action, ?string $status): ?string
         return 'log_wrong_current'; // Its cap.
     }
 
-    if ($action === 'data_deletion_failed') // The erasure form's refusals (#463).
+    // A right password on a form refused anyway. Its own cap, or ten wrong
+    // tries would leave no room to record the right one after them (#463).
+    if (($action === 'data_deletion_failed' || $action === 'change_password') && $status === 'refused_after_password')
+    {
+        return 'log_refused_after_password'; // Its cap.
+    }
+
+    if ($action === 'data_deletion_failed') // The erasure form's wrong passwords (#463).
     {
         return 'log_wrong_current'; // The same cap: they are guesses at the same password.
     }

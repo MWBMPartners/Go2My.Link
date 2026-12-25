@@ -577,7 +577,8 @@ function g2ml_updateAdminReauthUnavailable(string $what): array
  * Check a password typed again. After G2ML_UPDATE_ADMIN_REAUTH_MAX wrong ones
  * the account is refused for G2ML_UPDATE_ADMIN_REAUTH_LOCK seconds, whatever
  * is typed, so a stolen sign-in cannot be used to guess the password. When the
- * counts cannot be written, the answer is "no" (when unsure, change nothing).
+ * counts cannot be written, the password is not looked at and the answer is
+ * "no" (when unsure, change nothing).
  *
  * @param  string $copyRoot
  * @param  int    $userUID     The signed-in account.
@@ -660,6 +661,14 @@ function g2ml_updateAdminReauthCounted(string $copyRoot, int $userUID, #[\Sensit
     if ($typed === '') // Nothing typed.
     {
         return array('ok' => false, 'reason' => 'empty', 'wait' => 0); // Refused, and not counted.
+    }
+
+    // Before the password is looked at: prove the count can be kept, by writing
+    // it back as it is. Otherwise wrong guesses would go uncounted while the
+    // right one was still accepted (#463).
+    if (!g2ml_updateAdminReauthWrite($copyRoot, $counts, $now)) // It cannot be written.
+    {
+        return g2ml_updateAdminReauthUnavailable('cannot be written'); // Nothing is checked.
     }
 
     if ($storedHash !== '' && function_exists('g2ml_verifyPassword') && g2ml_verifyPassword($typed, $storedHash)) // Right.

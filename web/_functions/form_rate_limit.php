@@ -117,7 +117,7 @@ function g2ml_formRateLimitKeyIsValid(string $formKey): bool
 
     // The counts that cap how many security records one address can cause
     // (#348, activity_logger.php). They refuse nobody.
-    $logKeys = ['log_unknown_email', 'log_refused_login', 'log_csrf', 'log_cron_denied', 'log_role_refused', 'log_wrong_current'];
+    $logKeys = ['log_unknown_email', 'log_refused_login', 'log_csrf', 'log_cron_denied', 'log_role_refused', 'log_wrong_current', 'log_refused_after_password'];
 
     if (in_array($formKey, $logKeys, true)) // One of the fixed record caps.
     {

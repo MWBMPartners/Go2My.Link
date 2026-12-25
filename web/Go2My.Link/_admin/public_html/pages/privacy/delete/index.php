@@ -223,17 +223,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
             }
             else
             {
-                // Cancel the request by setting status to 'rejected'
-                $updateResult = dbUpdate(
-                    // A waiting organisation question (#247) dies with the request.
-                    "UPDATE tblDataDeletionRequests SET status = 'rejected', processedAt = NOW(),
-                            orgChoiceTokenHash = NULL, orgChoiceDeadline = NULL WHERE requestUID = ?",
-                    'i',
-                    [$cancelRequestUID]
-                );
+                // Cancel it, only if it is still waiting when the change is made (#465).
+                $cancelOutcome = g2ml_cancelDataDeletion($cancelRequestUID, (int) $userUID);
 
                 // Say it worked and log it, or show why it did not.
-                if ($updateResult !== false)
+                if ($cancelOutcome === 'cancelled')
                 {
                     if (function_exists('__')) {
                         $actionSuccess = __('delete.cancel_success');
@@ -248,6 +242,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'cancel')
                             'userUID' => $userUID,
                             'logData' => ['requestUID' => $cancelRequestUID],
                         ]);
+                    }
+                }
+                elseif ($cancelOutcome === 'not_pending') // Carried out, or cancelled, a moment ago.
+                {
+                    if (function_exists('__')) // Translations are loaded.
+                    {
+                        $actionError = __('delete.error_not_cancellable'); // Their language.
+                    }
+                    else // No translations.
+                    {
+                        $actionError = 'This request can no longer be cancelled.'; // In English.
                     }
                 }
                 else

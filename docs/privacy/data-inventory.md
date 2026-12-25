@@ -266,7 +266,7 @@ Both pages still show `LEGAL_REVIEW_NEEDED` boxes. I found no privacy link in th
 
 | What the code records | Limit |
 | --- | --- |
-| Failed sign-ins (known and unknown addresses), lockouts, refused security tokens, reached form limits, refusals for lack of rights and wrong current passwords, including on the delete-account page, where a request refused after a right password is recorded too (`tblActivityLog`) | Kept whatever the logging and Do Not Track settings say, with fewer details for those cases (#343, #348). At most 10 an hour per network address and kind for repeatable ones, so a flood is not counted in full, and many addresses can each add 10. Nothing is recorded if the cap cannot be counted. A failed CAPTCHA is not recorded. No screen to review the log |
+| Failed sign-ins (known and unknown addresses), lockouts, refused security tokens, reached form limits, refusals for lack of rights and wrong current passwords, including on the delete-account page, where a request refused after a right password is recorded too, as is a password change refused for its new password after a right current one; those two have their own hourly limit (#463) (`tblActivityLog`) | Kept whatever the logging and Do Not Track settings say, with fewer details for those cases (#343, #348). At most 10 an hour per network address and kind for repeatable ones, so a flood is not counted in full, and many addresses can each add 10. Nothing is recorded if the cap cannot be counted. A failed CAPTCHA is not recorded. No screen to review the log |
 | Errors, including a refused CAPTCHA key (`tblErrorLog`, server log) | Nobody is notified |
 | API failed-sign-in back-off (`tblAPIRequestLog`) | 30 days; no alert |
 | New-sign-in e-mail to the user | Only a new IP |
