@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
   only warn: each had a clean run (D-117). Page speed still only warns.
+### 📧 The e-mail after an install now sends (#460)
+
+- After an install from the staff Updates screen, the global administrators were never e-mailed: the send ran
+  after the database connection had been closed. It is now the dashboard's last step, after the page.
 
 ### 🔌 A guide for our own apps (#442)
 

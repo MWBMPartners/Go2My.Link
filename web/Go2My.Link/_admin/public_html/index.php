@@ -215,6 +215,12 @@ if ($resolved['file'] !== null)
     {
         g2ml_sendPendingAdminNotices(); // Before shutdown closes the database.
     }
+
+    // The e-mail about an install, kept by the Updates page until it had gone (#460).
+    if (function_exists('g2ml_sendPendingUpdateNotices')) // Loaded only when that page ran.
+    {
+        g2ml_sendPendingUpdateNotices(); // Before shutdown closes the database.
+    }
 }
 else
 {

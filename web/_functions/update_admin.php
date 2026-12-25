@@ -1160,7 +1160,7 @@ function g2ml_updateAdminNotify(string $kind, array $facts, ?array $recipients =
  * @param  int    $userUID
  * @param  array  $facts    'version', 'build', 'reason', 'text' and 'copy' (optional).
  * @param  bool   $email    Whether the administrators are e-mailed.
- * @param  bool   $afterPage  When true, the e-mail is sent after the page has been sent to the browser (so the escape hatch code is on the screen before any mail delay).
+ * @param  bool   $afterPage  When true, the e-mail is kept until the dashboard's front controller has sent the page (g2ml_sendPendingUpdateNotices()), so the escape hatch code is on the screen before any mail delay.
  * @return void
  */
 function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, array $facts, bool $email = true, bool $afterPage = false): void
@@ -1201,27 +1201,65 @@ function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, a
 
     if ($afterPage) // The page goes first.
     {
-        register_shutdown_function(function () use ($kind, $facts): void // Runs when the page is finished.
-        {
-            while (ob_get_level() > 0) // Send every buffer on its way to the browser.
-            {
-                @ob_end_flush(); // One level.
-            }
-
-            flush(); // Push it out.
-
-            if (function_exists('fastcgi_finish_request')) // The browser can be let go while the mail is sent.
-            {
-                @fastcgi_finish_request(); // Done with the browser.
-            }
-
-            g2ml_updateAdminNotify($kind, $facts); // Sent, after the screen has the code.
-        });
+        // Kept for the front controller's last step. NOT register_shutdown_function():
+        // such a function runs after the database connection has been closed, so the
+        // addresses could not be read and nothing was ever sent (#460).
+        $GLOBALS['_g2ml_update_mail'] = array('kind' => $kind, 'facts' => $facts); // Sent by g2ml_sendPendingUpdateNotices().
 
         return; // Queued.
     }
 
     g2ml_updateAdminNotify($kind, $facts); // Sent.
+}
+
+/**
+ * Send the e-mail g2ml_updateAdminReport() kept for after the page, if any. The
+ * dashboard's front controller calls this as its last step, while the database
+ * connection is still open (#460).
+ *
+ * @return void
+ */
+function g2ml_sendPendingUpdateNotices(): void
+{
+    if (!isset($GLOBALS['_g2ml_update_mail'])) // Nothing waiting.
+    {
+        return; // Done.
+    }
+
+    $waiting = $GLOBALS['_g2ml_update_mail']; // Taken once.
+    unset($GLOBALS['_g2ml_update_mail']); // Never sent twice.
+    ignore_user_abort(true); // Send it even if the person leaves.
+
+    if (session_status() === PHP_SESSION_ACTIVE) // The next click need not wait.
+    {
+        session_write_close(); // Saved and let go.
+    }
+
+    while (ob_get_level() > 0 && @ob_end_flush()) // Send every buffer on its way to the browser.
+    {
+        continue; // Until none is left.
+    }
+
+    flush(); // Push it out.
+
+    // The two functions that let the browser go now (PHP-FPM and LiteSpeed).
+    if (function_exists('fastcgi_finish_request')) // PHP-FPM.
+    {
+        fastcgi_finish_request(); // Done with the browser.
+    }
+    elseif (function_exists('litespeed_finish_request')) // LiteSpeed.
+    {
+        litespeed_finish_request(); // Done with the browser.
+    }
+
+    try // A mail or database fault must not add an error to the finished page.
+    {
+        g2ml_updateAdminNotify($waiting['kind'], $waiting['facts']); // Sent.
+    }
+    catch (Throwable $problem) // Anything at all.
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: the e-mail about an update could not be sent: ' . $problem->getMessage()); // Written down.
+    }
 }
 
 /**
