@@ -3911,14 +3911,20 @@
                 {
                     "check": "setting",
                     "key": "api.link_creates_per_hour"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "org.unreadable"
                 }
             ],
-            "probeBecause": "The setting check names the thing this file adds; when it is there, the file has run.",
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
             "touches": [
-                "tblSettings"
+                "tblSettings",
+                "tblTranslations"
             ],
             "after": [],
-            "note": "How many short links one API key may make in an hour (D-174): 1000. Only adds the row when it is missing, so a number somebody chose is kept. The code uses 1000 without it."
+            "note": "How many short links one API key may make in an hour (D-174): 1000. Only adds the row when it is missing, so a number somebody chose is kept. The code uses 1000 without it. Also two sentences for the organisation pages (#451)."
         },
         {
             "file": "migrations/009_cuercode_qr_integration.sql",

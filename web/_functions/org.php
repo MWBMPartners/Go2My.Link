@@ -606,15 +606,27 @@ function getOrganisation(string $orgHandle): ?array
  */
 function g2ml_renderOrganisationUnavailable(bool $readFailed): void // Prints the alert.
 {
+    $key     = 'org.not_found'; // Its translation key.
     $message = 'Organisation not found.'; // There is no such organisation.
 
     if ($readFailed === true) // A fault, not a missing organisation.
     {
         http_response_code(503); // Temporary.
+        $key     = 'org.unreadable'; // Its translation key.
         $message = 'The data could not be read just now. Please try again shortly.'; // Never says why.
     }
 
-    echo '<div class="container py-5"><div class="alert alert-danger" role="alert">' . $message . '</div></div>'; // Fixed words only.
+    if (function_exists('__')) // The translations are loaded.
+    {
+        $translated = __($key); // In the visitor's language.
+
+        if ($translated !== '' && $translated !== $key) // A real translation, not the key handed back.
+        {
+            $message = $translated; // Use it; otherwise the English above stands.
+        }
+    }
+
+    echo '<div class="container py-5"><div class="alert alert-danger" role="alert">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</div></div>'; // Escaped.
 }
 
 /**

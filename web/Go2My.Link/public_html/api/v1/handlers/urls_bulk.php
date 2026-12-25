@@ -115,6 +115,20 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
     // Collect one result entry per submitted row, in the same order.
     $results = [];
 
+    // Every destination is looked up BEFORE the key's lock is taken: up to 100
+    // lookups can take many seconds, and the key's other creates wait on that
+    // lock (#439).
+    _g2ml_apiUrlsRefuseWhenFull($keyRow, count($items)); // No lookups for a key with no room.
+    $checked = []; // Row number => that row's destination check.
+
+    foreach ($items as $inputIndex => $item) // Each row that names a destination.
+    {
+        if (is_array($item) && isset($item['destination_url']) && is_string($item['destination_url']) && trim($item['destination_url']) !== '') // It has one.
+        {
+            $checked[$inputIndex] = G2mlCheckedDestination::check($item['destination_url']); // Slow, so not under the lock.
+        }
+    }
+
     // The hourly limit on links one key makes (D-174): every link asked for
     // counts, and the key's place is held until the last row is done.
     $room = _g2ml_apiUrlsOpenCreateRoom($keyRow, count($items)); // Refuses before any row is tried.
@@ -124,7 +138,14 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
         // Try each row on its own; a bad row is recorded in its result and never stops the others.
         foreach ($items as $inputIndex => $item)
         {
-            $results[] = _g2ml_apiUrlsBulkCreateOne((int) $inputIndex, $item, $orgHandle, $userUID, $apiKeyUID);
+            $rowCheck = null; // A row with no destination has none.
+
+            if (isset($checked[$inputIndex])) // This row's was looked up.
+            {
+                $rowCheck = $checked[$inputIndex]; // Hand it on.
+            }
+
+            $results[] = _g2ml_apiUrlsBulkCreateOne((int) $inputIndex, $item, $orgHandle, $userUID, $apiKeyUID, $rowCheck); // This row's result.
         }
     }
     finally // Made or not.
@@ -147,9 +168,10 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
  * @param  string $orgHandle   The verified key's own org (never client-supplied).
  * @param  int    $userUID     The verified key's own owning user.
  * @param  int    $apiKeyUID   The verified key's own apiKeyUID.
+ * @param  G2mlCheckedDestination|null $checked  The row's destination, looked up before the lock (#439).
  * @return array                {input_index, success, short_code?, short_url?, error?}
  */
-function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHandle, int $userUID, int $apiKeyUID): array
+function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHandle, int $userUID, int $apiKeyUID, ?G2mlCheckedDestination $checked): array // One row.
 {
     if (!is_array($item))
     {
@@ -266,12 +288,15 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
         $createOptions['tags'] = $itemTags;
     }
 
+    // createShortURL() uses the earlier check only for exactly the address it was made for.
+    $createOptions['checkedDestination'] = $checked; // Or null, and it checks now.
+
     // Try to create the short URL for the trimmed destination.
     $failedReads = dbFailedReadCount();
     $created     = createShortURL(trim($item['destination_url']), $createOptions);
 
     // Nothing was made and a read failed on the way: this row can be sent again (#434).
-    if ($created['success'] !== true && dbFailedReadCount() !== $failedReads)
+    if ($created['success'] !== true && (($checked !== null && $checked->readFailed === true) || dbFailedReadCount() !== $failedReads)) // A read failed, during the early check or since.
     {
         return [
             'input_index' => $inputIndex,

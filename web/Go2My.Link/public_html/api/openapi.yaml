@@ -234,8 +234,8 @@ info:
     made, with `429` `create_limit_hourly` and `Retry-After` giving the seconds
     until there is room. Create calls made with one key take turns, so calls
     made at the same moment cannot go over. A call that has waited too long
-    for its turn is refused with `503` `create_limit_busy`: nothing was made,
-    so send it again.
+    for its turn is refused with `503` `create_limit_busy` and
+    `Retry-After: 5`: nothing was made, so send it again.
 
     On every **successful** response, `meta.rateLimit` reports
     `{limit, remaining, resetAt}`: `limit` is the daily limit that applies
@@ -706,10 +706,12 @@ paths:
             the database failed (`create_failed` or `code_generation_failed`),
             OR the link limit could not be checked because other creates for
             the same person or organisation were in progress for too long
-            (`link_limit_busy`). Try again.
+            (`link_limit_busy`), OR another call with this API key was still
+            making links and this one gave up waiting, so nothing was made
+            (`create_limit_busy`). Try again.
           headers:
             Retry-After:
-              description: Sent with every 503 except when the API is switched off. Seconds to wait before retrying (120 when the database cannot be reached, 60 to 1800 in maintenance, otherwise 60).
+              description: Sent with every 503 except when the API is switched off. Seconds to wait before retrying (120 when the database cannot be reached, 60 to 1800 in maintenance, 5 for `create_limit_busy`, otherwise 60).
               schema:
                 type: integer
           content:
@@ -1525,7 +1527,10 @@ components:
         between 60 and 1800, and an unreadable read sends `Retry-After: 60`
         (as do "the link limit could not be checked" and a new link the
         database could not save, `error_code` `create_failed` or
-        `code_generation_failed`).
+        `code_generation_failed`). Creating links (`POST /urls` and
+        `POST /urls/bulk`) can also answer `create_limit_busy`: another call
+        with this API key was still making links, so nothing was made; it
+        sends `Retry-After: 5`.
       headers:
         Retry-After:
           description: Sent with every 503 except when the API is switched off. Seconds to wait before retrying.

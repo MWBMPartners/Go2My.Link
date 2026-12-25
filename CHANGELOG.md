@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `401` says how to sign in (`WWW-Authenticate`). A request body over 1 MB is refused (`413`).
 - Plain HTTP to the API is now refused (`403 https_required`) instead of redirected.
 - One key may make at most 1,000 links an hour (changeable; 0 switches it off). Create calls made with one key
-  take turns, so calls sent at the same moment cannot go over (`503 create_limit_busy` if the wait is too long).
+  take turns, so calls sent at the same moment cannot go over (`503 create_limit_busy`, with `Retry-After: 5`, if
+  the wait is too long). Destinations are checked before a call takes its turn.
 - The request log has an index that skips refused calls.
 - A save the database could not do is `503`, not `500`; tags that were not saved are reported; a failed read of
   an organisation, a clashing QR link or a plan is no longer reported as something else or remembered; the

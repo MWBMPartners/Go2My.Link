@@ -194,8 +194,9 @@ per-minute limit but not the daily one, so a fault on our side does not use up y
 one at a time or in bulk (`api.link_creates_per_hour`; 0 switches it off, any other number below
 100 counts as 100). A call that would go over is refused whole, so nothing is made: `429`,
 `create_limit_hourly`, with `Retry-After`. Create calls made with one key take turns, so calls made at
-the same moment cannot go over. A call that waits more than 5 seconds for its turn is answered `503`
-`create_limit_busy` with `Retry-After`: nothing was made, so send it again.
+the same moment cannot go over. Destinations are checked before a call takes its turn, so a long bulk
+call does not spend its turn looking addresses up. A call that waits more than 5 seconds for its turn is
+answered `503` `create_limit_busy` with `Retry-After: 5`: nothing was made, so send it again.
 
 ## 📄 What a reply looks like
 

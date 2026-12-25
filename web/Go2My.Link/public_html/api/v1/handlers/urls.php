@@ -532,6 +532,45 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
 // ============================================================================
 
 /**
+ * The refusal for a key that has no room left this hour.
+ *
+ * @param  int $wait  Seconds until there is room.
+ * @return G2mlApiHandlerException  429 with Retry-After.
+ */
+function _g2ml_apiUrlsCreateLimitFull(int $wait): G2mlApiHandlerException // Built here, thrown by the caller.
+{
+    $message = 'This API key has made as many links as it may in an hour. Nothing was made by this call.' . g2ml_testCopyLiveNote('api.link_creates_per_hour'); // Why.
+
+    return new G2mlApiHandlerException(429, $message, null, 'create_limit_hourly', [], $wait); // With Retry-After.
+}
+
+/**
+ * Refuse a key that is already over its limit, before any destination is looked
+ * up and without waiting for the lock. The check that counts is still the one
+ * made while the lock is held.
+ *
+ * @param  array $keyRow  The verified API key row.
+ * @param  int   $wanted  How many links the call asks to make.
+ * @return void
+ *
+ * @throws G2mlApiHandlerException  429 when over the limit, 503 when it cannot be checked.
+ */
+function _g2ml_apiUrlsRefuseWhenFull(array $keyRow, int $wanted): void // Returns when there may be room.
+{
+    $wait = g2ml_apiCreateLimitWait((int) $keyRow['apiKeyUID'], $wanted); // A read, with no lock.
+
+    if ($wait === null) // It could not be checked.
+    {
+        throw g2ml_apiUnreadableError(); // "Try again".
+    }
+
+    if ($wait > 0) // No room.
+    {
+        throw _g2ml_apiUrlsCreateLimitFull($wait); // Nothing more to do.
+    }
+}
+
+/**
  * Hold the key's place under the hourly limit, or refuse before anything is
  * made. Used by both create routes, which must call
  * g2ml_apiCreateLimitClose() with the answer once the links are made.
@@ -555,14 +594,12 @@ function _g2ml_apiUrlsOpenCreateRoom(array $keyRow, int $wanted): array // Retur
 
     if ($gate['state'] === 'busy') // Another call with this key is still running.
     {
-        throw new G2mlApiHandlerException(503, 'Another call with this API key is still making links. Nothing was made by this call. Please try again shortly.', null, 'create_limit_busy'); // Why.
+        throw new G2mlApiHandlerException(503, 'Another call with this API key is still making links. Nothing was made by this call. Please try again shortly.', null, 'create_limit_busy', [], G2ML_API_CREATE_LOCK_WAIT_SECONDS); // Retry-After: as long as this call waited.
     }
 
     if ($gate['state'] === 'full') // No room.
     {
-        $message = 'This API key has made as many links as it may in an hour. Nothing was made by this call.' . g2ml_testCopyLiveNote('api.link_creates_per_hour'); // Why.
-
-        throw new G2mlApiHandlerException(429, $message, null, 'create_limit_hourly', [], $gate['wait']); // With Retry-After.
+        throw _g2ml_apiUrlsCreateLimitFull($gate['wait']); // With Retry-After.
     }
 
     return $gate; // Held: close it after making the links.
@@ -709,6 +746,12 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $createOptions['tags'] = $tags;
     }
 
+    // The destination is looked up BEFORE the key's lock is taken: it can take
+    // seconds, and the key's other creates wait on that lock (#439).
+    _g2ml_apiUrlsRefuseWhenFull($keyRow, 1); // No lookups for a key with no room.
+    $checked                             = G2mlCheckedDestination::check($destinationURL); // Slow, so not under the lock.
+    $createOptions['checkedDestination'] = $checked; // createShortURL() stores the address this checked.
+
     $room = _g2ml_apiUrlsOpenCreateRoom($keyRow, 1); // The hourly limit, held while the link is made (D-174).
 
     try // Let go on every path.
@@ -726,7 +769,7 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     if ($created['success'] !== true)
     {
         // Nothing was made and a read failed on the way: "try again" (#434).
-        if (dbFailedReadCount() !== $failedReads)
+        if ($checked->readFailed === true || dbFailedReadCount() !== $failedReads) // A read failed, during the early check or since.
         {
             throw g2ml_apiUnreadableError();
         }

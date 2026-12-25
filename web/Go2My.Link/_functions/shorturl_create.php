@@ -691,6 +691,52 @@ function g2ml_validateLinkDestination(string $rawURL): array
 }
 
 // ============================================================================
+// ⏱️ A destination check made ahead of the create (#439)
+// ============================================================================
+/**
+ * The answer of the destination check for one address, made before the create.
+ *
+ * Looking a host up can take seconds. The API's create handlers do it before
+ * they take the key's lock, and hand the answer to createShortURL() as the
+ * 'checkedDestination' option.
+ *
+ * Only check() can make one, so the answer in it always comes from really
+ * running g2ml_validateLinkDestination() on the address it names. It cannot be
+ * made up from text a client sent, and createShortURL() ignores it for any
+ * other address. Use it within the same request only.
+ */
+final class G2mlCheckedDestination // One address and what the check said about it.
+{
+    /**
+     * @param string $asGiven    The address that was checked, without blank ends.
+     * @param array  $answer     What g2ml_validateLinkDestination() answered.
+     * @param bool   $readFailed True when a database read failed during the check.
+     */
+    private function __construct( // Private: only check() makes one.
+        public readonly string $asGiven, // The address asked about.
+        public readonly array $answer, // The check's own answer.
+        public readonly bool $readFailed // Some of our short domains could not be read (#434).
+    )
+    {
+    }
+
+    /**
+     * Run the destination check on an address and keep what it said.
+     *
+     * @param  string $longURL  The destination as submitted.
+     * @return self
+     */
+    public static function check(string $longURL): self // The only way to make one.
+    {
+        $asGiven     = trim($longURL); // As createShortURL() reads it.
+        $failedReads = dbFailedReadCount(); // Before the check reads our own domains.
+        $answer      = g2ml_validateLinkDestination($asGiven); // The one shared check (#205).
+
+        return new self($asGiven, $answer, dbFailedReadCount() !== $failedReads); // All three, kept together.
+    }
+}
+
+// ============================================================================
 // ✨ createShortURL — Create a new short URL
 // ============================================================================
 // Creates a new short URL record in tblShortURLs. Generates a unique random
@@ -749,6 +795,10 @@ function g2ml_validateLinkDestination(string $rawURL): array
 //                  as absent (null). FORMAT validation (36-char UUID shape) is
 //                  the API handler's job — that is the boundary that sees
 //                  untrusted client input.
+//   - checkedDestination: (G2mlCheckedDestination|null) The destination check,
+//                  already made for this request (#439). Used only when it was
+//                  made for exactly this address; otherwise, and for anything
+//                  that is not one of these, the check is run here as usual.
 //   - qrCodeLinkedAt:     (string|null) DATETIME string for the existing
 //                  tblShortURLs.qrCodeLinkedAt column (#145); null (the
 //                  column's default) when absent.
@@ -813,8 +863,19 @@ function createShortURL(string $longURL, array $options = []): array
         'error'     => 'Failed to create the short URL. Please try again.',
     ];
 
-    $failedReads      = dbFailedReadCount(); // Before the check reads our own domains.
-    $destinationCheck = g2ml_validateLinkDestination($longURL);
+    $checked = null; // No earlier check.
+
+    if (isset($options['checkedDestination'])) // The caller checked ahead (#439).
+    {
+        $checked = $options['checkedDestination']; // What they handed over.
+    }
+
+    if (!($checked instanceof G2mlCheckedDestination) || $checked->asGiven !== $longURL) // None, or not for this address.
+    {
+        $checked = G2mlCheckedDestination::check($longURL); // Check it now.
+    }
+
+    $destinationCheck = $checked->answer; // What the check said.
 
     // Pass on the refusal from the destination check.
     if ($destinationCheck['ok'] === false)
@@ -830,7 +891,7 @@ function createShortURL(string $longURL, array $options = []): array
 
     // Our own short domains could not all be read, so this address was only
     // checked against the built-in ones (#434).
-    if ($isMadeByAPI === true && dbFailedReadCount() !== $failedReads)
+    if ($isMadeByAPI === true && $checked->readFailed === true) // Checked against the built-in domains only.
     {
         return $notMade;
     }

@@ -1410,7 +1410,7 @@ key names instead of words:
 | `139_session_cookie_wording.sql` | #369, D-159: the Cookie Policy's new sentence about when the session cookie is set. Plain `INSERT IGNORE`; apply it before the code is uploaded | The page shows the translation key instead of the words |
 | `140_link_erasure.sql` | #447: the setting `api.link_erasures_per_day` (500; a number you chose is kept), the label of the `urls:erase` permission, two help sentences and the staff page's words about an erased link. Apply it after migration `064` | The words show as translation keys; erasing still works, with a limit of 500 |
 | `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
-| `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept) | The limit is 1,000 anyway, and cannot be changed until the row exists |
+| `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
 
 All seventy-nine are safe to run more than once and safe on a database that already has them.
 Sixty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use

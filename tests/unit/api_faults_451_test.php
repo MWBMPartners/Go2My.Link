@@ -34,6 +34,8 @@ function getSetting($key, $default = null) { if ($key === 'cuercode.integration_
 function g2ml_apiKeyHasScope($keyRow, $scope) { return true; } // Every scope.
 function g2ml_apiCreateLimitOpen($key, $wanted) { return ['state' => 'open', 'wait' => 0, 'locked' => 0]; } // Room for more.
 function g2ml_apiCreateLimitClose($gate) {} // Nothing is held.
+function g2ml_apiCreateLimitWait($key, $wanted) { return 0; } // Room for more.
+class G2mlCheckedDestination { public bool $readFailed = false; public static function check($url) { return new self(); } } // The destination is fine.
 function dbFailedReadCount() { return 0; } // No read failed during the create.
 function g2ml_orgHandlesMatch($a, $b) { return strcasecmp($a, $b) === 0; } // As the database compares.
 function dbSelectOne($sql, $types = '', $params = []) { return false; } // The look-up fails.
