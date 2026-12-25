@@ -437,3 +437,45 @@ test('#440: the request fingerprint is blanked whenever the name is freed', func
     g2ml_eraseAPIKeys($db, $f['user']); // Account erasure's part.
     assert_same('0', g2mlReview_value($db, $held)); // Blank.
 });
+
+test('#440: a reply whose links cannot be checked for erasure is emptied and left unfinished, not "removed"', function () use ($db): void // One case.
+{
+    $f    = g2mlPipe_key($db); // Owner and key.
+    $body = '{"destination_url":"https://example.com/unchecked"}'; // The call.
+    $hash = g2ml_apiIdempotencyRequestHash('urls', ['destination_url' => 'https://example.com/unchecked'], $body); // Its fingerprint.
+    $gate = g2ml_apiIdempotencyOpen($f['uid'], 'unchecked-1', $hash); // Claim the name.
+    assert_same('claimed', $gate['state']); // Ours.
+
+    g2mlUnreadable_withoutLinkID($db, function () use ($gate): void // While the erased check cannot be read.
+    {
+        g2ml_apiIdempotencyStore($gate, '[default]', ['short_code' => 'unchecked-1'], 201); // Keep the reply.
+    });
+
+    assert_same('unfinished', g2mlIdem_column($db, $f['uid'], 'unchecked-1', 'state')); // Not "done".
+    assert_same(null, g2mlIdem_column($db, $f['uid'], 'unchecked-1', 'replyData')); // Nothing kept that might be erased.
+    assert_same('unfinished', g2ml_apiIdempotencyOpen($f['uid'], 'unchecked-1', $hash)['state']); // The caller checks the list.
+});
+
+test('#440: a reply that names an erased link and cannot be emptied is not marked finished', function () use ($db): void // One case.
+{
+    $f    = g2mlPipe_key($db); // Owner and key.
+    $code = 'gone-' . $f['uid']; // A link of its own.
+    $body = '{"destination_url":"https://example.com/stuck"}'; // The call.
+    $hash = g2ml_apiIdempotencyRequestHash('urls', ['destination_url' => 'https://example.com/stuck'], $body); // Its fingerprint.
+    g2ml_apiurls_test_exec($db, "INSERT INTO `tblShortURLs` (`orgHandle`, `shortCode`, `destinationURL`, `createdByUserUID`, `isActive`, `erasedAt`) VALUES ('[default]', '" . $code . "', NULL, " . $f['user'] . ', 0, NOW())'); // Erased while the call ran.
+    $gate = g2ml_apiIdempotencyOpen($f['uid'], 'stuck-1', $hash); // Claim the name.
+    assert_same('claimed', $gate['state']); // Ours.
+    g2ml_apiurls_test_exec($db, 'CREATE TRIGGER `g2ml_stuck_440` BEFORE UPDATE ON `tblAPIIdempotency` FOR EACH ROW BEGIN IF NEW.`emptiedAt` IS NOT NULL AND OLD.`emptiedAt` IS NULL THEN SIGNAL SQLSTATE \'45000\' SET MYSQL_ERRNO = 1205; END IF; END'); // Emptying fails.
+
+    try // Always remove it again.
+    {
+        g2ml_apiIdempotencyStore($gate, '[default]', ['short_code' => $code], 201); // Keep the reply.
+    }
+    finally // Always.
+    {
+        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_stuck_440`'); // Mend it.
+    }
+
+    assert_same('unfinished', g2mlIdem_column($db, $f['uid'], 'stuck-1', 'state')); // Not "done".
+    assert_same('unfinished', g2ml_apiIdempotencyOpen($f['uid'], 'stuck-1', $hash)['state']); // Never replayed.
+});

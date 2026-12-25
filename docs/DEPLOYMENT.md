@@ -1132,7 +1132,7 @@ reference. No migration is part of a new installation.
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 4. 🌱 All **102** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
-   seventy-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+   seventy-nine later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
    `058_truthful_marketing_translations.sql`,
    `059_link_destination_translations.sql`,
@@ -1432,7 +1432,7 @@ is untouched.
 `116` writes its settings with `ON DUPLICATE KEY UPDATE` on the description only (a length you chose is
 kept), adds its texts with `INSERT IGNORE`, and replaces two texts of `113`.
 `140` uses it for one setting's description only (its value is kept).
-`137` and `138` add nothing: each only runs `UPDATE`, and only where the text is exactly the old text.
+`137`, `138` and `145` add nothing: each only runs `UPDATE`, and only where the text is exactly the old text.
 
 **Also re-import `004_linkspage_templates.sql` on an existing database (#287), after the new code is
 uploaded.** Unlike the files above, it is not INSERT IGNORE: it refreshes the five system LinksPage

@@ -365,10 +365,13 @@ for 24 hours.
 | `409` | `idempotency_in_progress` | The first call is still running: wait for `Retry-After`, send it again |
 | `409` | `idempotency_unfinished` | The first call stopped part-way, ended in `500`, or had a bulk row whose outcome is unknown: check `GET /urls`, then use a new value |
 | `409` | `idempotency_reply_removed` | It succeeded before, and the stored reply has since been removed (the link was erased) |
-| `503` | `service_unavailable` | The value could not be tracked, so nothing was run: try again |
+| `503` | `service_unavailable` | The value could not be tracked, so nothing was run: try again (see below if it then answers `idempotency_unfinished`) |
 
-Only successful replies are kept: after a refusal or a `503` the same value may be used again. A
-bulk reply is replayed whole, failed rows included, so send failed rows again with a new value.
+Only successful replies are kept: after a refusal or a `503` the same value may normally be used
+again. If the database was failing when the `503` was sent, the value may not have been freed, and a
+repeat can answer `409` `idempotency_unfinished` for up to 24 hours: check your list, then use a new
+value. After any `idempotency_unfinished`, wait a minute before listing your links, so that work
+still being saved has time to appear. A bulk reply is replayed whole, failed rows included, so send failed rows again with a new value.
 After 24 hours the value is forgotten, so sending it again makes a new link.
 
 **When nobody knows whether a link was made** (#440). If the database connection is lost while a

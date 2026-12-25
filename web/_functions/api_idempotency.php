@@ -379,7 +379,13 @@ function g2ml_apiIdempotencyStore(array $gate, string $orgHandle, mixed $data, i
 
         if ($saved !== false) // It is there.
         {
-            _g2ml_apiIdempotencyEmptyIfErased($gate['uid'], $orgHandle, $data); // A link erased while the call ran.
+            if (!_g2ml_apiIdempotencyEmptyIfErased($gate['uid'], $orgHandle, $data)) // Not checked, or not emptied.
+            {
+                g2ml_apiIdempotencyUnfinished($gate, $status); // Never replayed, and never said to be "removed".
+
+                return; // Done, and the lock let go.
+            }
+
             dbUpdate( // Finished.
                 "UPDATE `tblAPIIdempotency` SET `state` = 'done', `finishedAt` = NOW() " // Now it may be replayed.
                 . 'WHERE `idempotencyUID` = ? AND `apiKeyUID` IS NOT NULL AND `statusCode` IS NOT NULL', // Only when the reply was saved.
@@ -394,18 +400,21 @@ function g2ml_apiIdempotencyStore(array $gate, string $orgHandle, mixed $data, i
 
 /**
  * Empty a reply just stored when one of its links has been erased meanwhile: a
- * long bulk call can outlast the erasure of its first link.
+ * long bulk call can outlast the erasure of its first link. A reply whose links
+ * cannot be checked is emptied too, because it may hold an erased address.
  *
  * @param  int    $uid        The row.
  * @param  string $orgHandle  The key's organisation.
  * @param  mixed  $data       The reply's "data".
- * @return void
+ * @return bool              True when the row may be marked "done"; false when
+ *                           the links could not be checked, or an erased
+ *                           link's reply could not be emptied.
  */
-function _g2ml_apiIdempotencyEmptyIfErased(int $uid, string $orgHandle, mixed $data): void // Check the links.
+function _g2ml_apiIdempotencyEmptyIfErased(int $uid, string $orgHandle, mixed $data): bool // Check the links.
 {
     if (!function_exists('g2ml_linkErasureReady') || !g2ml_linkErasureReady()) // Nothing can be erased without migration 064.
     {
-        return; // Nothing to check.
+        return true; // Nothing to check.
     }
 
     $codes = []; // The links named in the reply.
@@ -426,7 +435,7 @@ function _g2ml_apiIdempotencyEmptyIfErased(int $uid, string $orgHandle, mixed $d
 
     if ($codes === []) // No links.
     {
-        return; // Nothing to check.
+        return true; // Nothing to check.
     }
 
     $marks  = implode(', ', array_fill(0, count($codes), '?')); // One placeholder each.
@@ -436,10 +445,19 @@ function _g2ml_apiIdempotencyEmptyIfErased(int $uid, string $orgHandle, mixed $d
         array_merge([$orgHandle], $codes) // Values.
     );
 
-    if ($erased !== null) // One is, or it could not be checked: keep nothing.
+    if ($erased === null) // None is erased.
     {
-        dbUpdate('UPDATE `tblAPIIdempotency` SET `replyData` = NULL, `emptiedAt` = NOW() WHERE `idempotencyUID` = ?', 'i', [$uid]); // Empty it.
+        return true; // The reply stays.
     }
+
+    $emptied = dbUpdate('UPDATE `tblAPIIdempotency` SET `replyData` = NULL, `emptiedAt` = NOW() WHERE `idempotencyUID` = ?', 'i', [$uid]); // One is, or may be: keep nothing.
+
+    if ($erased === false) // Not checked: "removed" might be untrue.
+    {
+        return false; // Leave it unfinished.
+    }
+
+    return $emptied !== false; // "Done" only when the address has gone.
 }
 
 /**

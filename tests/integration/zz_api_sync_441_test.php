@@ -296,7 +296,7 @@ test('#441: a block saved after the first read refuses a call that only switches
 {
     $f     = g2mlPipe_key($db); // Owner and key.
     $code  = g2mlSync_link($db, $f, 'late', ', `isActive` = 0'); // Off.
-    $other = g2ml_test_connect(getenv('G2ML_TEST_DB_SOCKET'), (string) getenv('G2ML_TEST_DB_HOST'), (int) getenv('G2ML_TEST_DB_PORT'), (string) getenv('G2ML_TEST_DB_NAME'), (string) getenv('G2ML_TEST_DB_USER'), (string) getenv('G2ML_TEST_DB_PASS')); // A second connection.
+    $other = g2ml_test_connect(getenv('G2ML_TEST_DB_SOCKET'), g2ml_test_env('G2ML_TEST_DB_HOST', '127.0.0.1'), (int) g2ml_test_env('G2ML_TEST_DB_PORT', '3306'), g2ml_test_env('G2ML_TEST_DB_NAME', 'mwtools_Go2MyLink'), g2ml_test_env('G2ML_TEST_DB_USER', 'root'), g2ml_test_env('G2ML_TEST_DB_PASS', '')); // A second connection.
     assert_true($other !== null); // Connected.
 
     // The call reads the link first and our short domains second: holding the

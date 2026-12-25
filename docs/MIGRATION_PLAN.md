@@ -266,8 +266,8 @@ Step C101: web/_sql/seeds/143_link_creates_limit.sql
 Step C102: web/_sql/seeds/145_api_write_scope_words.sql
 ```
 
-⚠️ **All 101 must be loaded, in filename order.** The numbers have gaps (there
-is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125` or `133`); that is expected. Many
+⚠️ **All 102 must be loaded, in filename order.** The numbers have gaps (there
+is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125`, `133` or `144`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of
 text.

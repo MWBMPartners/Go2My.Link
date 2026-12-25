@@ -49,11 +49,11 @@ that makes a new link**, so before retrying old work, look for the link first (b
 | --- | --- |
 | No reply at all (timeout, dropped connection) | Send the same call with the same `Idempotency-Key`. `GET`, `PUT` and `DELETE` are safe to send again as they are |
 | `429` `rate_limit_minute`, `rate_limit_daily`, `create_limit_hourly`, `erase_limit_daily`, `too_many_failed_attempts` | Wait for `Retry-After` seconds, then send it again. After `too_many_failed_attempts`, check your key first |
-| `503` with `Retry-After` (`service_unavailable`, `plan_check_failed`, `create_limit_busy`, `link_limit_busy`, `create_failed`, `code_generation_failed`, `maintenance`) | Wait that long, then send the same call with the same value |
+| `503` with `Retry-After` (`service_unavailable`, `plan_check_failed`, `create_limit_busy`, `link_limit_busy`, `create_failed`, `code_generation_failed`, `maintenance`) | Wait that long, then send the same call with the same value. If the database was failing, the same value may then answer `409` `idempotency_unfinished` for up to 24 hours: treat it as the row for that below |
 | `503` `tags_not_saved` | Send the same `PUT` again |
 | `503` `api_disabled` | The API is switched off. Do not hammer it: try much later |
 | `409` `idempotency_in_progress` | Your first call is still running. Wait for `Retry-After`, send it again |
-| `409` `idempotency_unfinished`, a `500` on a create (`create_outcome_unknown` among them), or a bulk row with `create_outcome_unknown` | A link may or may not exist. Look with `GET /urls?updated_since=` (or by QR id) before making another with a **new** value |
+| `409` `idempotency_unfinished`, a `500` on a create (`create_outcome_unknown` among them), or a bulk row with `create_outcome_unknown` | A link may or may not exist. After `idempotency_unfinished`, wait a minute, then look with `GET /urls?updated_since=` (or by QR id) before making another with a **new** value |
 | `409` `idempotency_key_reused` | A fault in your program: one value was used for two different requests |
 | `409` `idempotency_reply_removed` | It worked earlier and the link has since been erased. Nothing to do |
 | `409` `alias_taken` | Choose another custom code |
