@@ -303,7 +303,8 @@ test('#435 review: over HTTP, the per-minute refusal comes first and the daily o
     // The same key once more.
     $both = g2mlUnreadable_call((string) $made['plaintextKey'], 'GET', 'ping');
     assert_same('rate_limit_minute', $both['body']['error']['error_code']);
-    assert_contains('Retry-After: 60', $both['headers']);
+    assert_same(1, preg_match('/^Retry-After: (\d+)/m', $both['headers'], $minute)); // As expected.
+    assert_true((int) $minute[1] >= 50 && (int) $minute[1] <= 56, 'Expected about 56 seconds (#451), got ' . $minute[1]); // The counted call is 5 seconds old.
 });
 
 // Test: every figure that falls back notes that it could not be read
@@ -519,7 +520,10 @@ test('#434 review: a create the database could not save answers 503, keeping cre
         return g2mlReview_handle(function () use ($keyRow, $extra) { return g2ml_apiHandleUrlsCreate($keyRow, g2ml_apiurls_test_context(array('destination_url' => 'https://example.com/s') + $extra)); });
     };
 
-    // With the link table gone, neither kind of create can be saved.
+    // With the link table gone, neither kind of create can be saved. The hourly
+    // limit on links (D-174) reads that table first, so it is off for this check.
+    $savedSettings = $GLOBALS['_g2ml_settings_cache']; // As loaded.
+    $GLOBALS['_g2ml_settings_cache']['System']['api.link_creates_per_hour'] = 0; // Off.
     g2mlUnreadable_withoutTable($db, 'tblShortURLs', function () use ($create): void
     {
         $custom = $create(array('custom_code' => 'rev-save-fail'));
@@ -527,6 +531,7 @@ test('#434 review: a create the database could not save answers 503, keeping cre
         $random = $create(array());
         assert_same(array(503, 'code_generation_failed'), array($random['status'], $random['code']));
     });
+    $GLOBALS['_g2ml_settings_cache'] = $savedSettings; // On again.
 
     // A value the database refuses is not "try again": it would fail every time.
     // Each of the error numbers that mean this is made to happen in turn.

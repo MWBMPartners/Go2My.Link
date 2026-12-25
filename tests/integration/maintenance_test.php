@@ -205,6 +205,22 @@ function g2ml_mi_request(string $folder, string $host, string $method, string $p
 }
 
 /**
+ * The request id an API answer carries, or '' when it has none (#437).
+ *
+ * @param  mixed $json  The decoded answer.
+ * @return string
+ */
+function g2ml_mi_requestID(mixed $json): string // A helper for this test.
+{
+    if (isset($json['meta']['requestId'])) // It has one.
+    {
+        return (string) $json['meta']['requestId']; // As sent.
+    }
+
+    return ''; // None.
+}
+
+/**
  * Both switches off and the test's rows gone.
  *
  * @param  mysqli $db
@@ -294,6 +310,7 @@ $g2mlMaintenanceTests = function (mysqli $db): void
             assert_same(503, $write['status'], 'An API write');
             $json = json_decode($write['body'], true);
             assert_same(503, $json['error']['code']);
+            assert_same(1, preg_match('/^[0-9a-f]{16}$/', (string) g2ml_mi_requestID($json)), 'The maintenance refusal carries a request id (#437)'); // As expected.
             assert_true(g2ml_mi_request($main, 'go2my.link', 'GET', '/api/v1/index.php?_apiroute=ping')['status'] !== 503, 'An API read');
 
             // The home page's create form is refused.

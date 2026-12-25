@@ -148,9 +148,10 @@ function _g2ml_apiRateLimitUnreadable(): array
 }
 
 /**
- * The seconds until the daily allowance has room again (#435).
+ * The seconds until an allowance has room again (#435, #451).
  *
- * Room appears when enough counted calls are 24 hours old to bring the count
+ * Used for the daily allowance and for the per-minute one.
+ * Room appears when enough counted calls are older than the window (24 hours for the daily one) to bring the count
  * below the limit. Usually the count equals the limit, so that is the oldest
  * call, already read with the count. Only when more are counted than the limit
  * (a limit that was lowered, or calls that arrived together) is one more query
@@ -161,10 +162,11 @@ function _g2ml_apiRateLimitUnreadable(): array
  * @param  string $dailyFrom   The FROM and WHERE of the counting query.
  * @param  string $types       Its parameter types.
  * @param  array  $params      Its parameters.
- * @return int|null            Between 1 and 86400, or null when the log could
- *                             not be read (#434).
+ * @param  int    $windowSeconds  How long a call is counted for.
+ * @return int|null            Between 1 and the window, or null when the log
+ *                             could not be read (#434).
  */
-function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dailyFrom, string $types, array $params): ?int
+function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dailyFrom, string $types, array $params, int $windowSeconds = 86400): ?int // Seconds, or null.
 {
     $excess  = (int) $dailyRow['cnt'] - $dailyLimit; // How many beyond the limit.
     $freesIn = null; // Not known yet.
@@ -176,7 +178,7 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
     elseif ($dailyLimit > 0) // A later one: skip past the extra calls.
     {
         $row = dbSelectOne(
-            'SELECT TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(rl.createdAt, INTERVAL 1 DAY)) AS freesIn ' . $dailyFrom . ' ORDER BY rl.createdAt ASC LIMIT 1 OFFSET ' . $excess,
+            'SELECT TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(rl.createdAt, INTERVAL ' . $windowSeconds . ' SECOND)) AS freesIn ' . $dailyFrom . ' ORDER BY rl.createdAt ASC LIMIT 1 OFFSET ' . $excess, // When that call leaves the window.
             $types,
             $params
         );
@@ -196,10 +198,10 @@ function _g2ml_apiDailyRetryAfter(array $dailyRow, int $dailyLimit, string $dail
 
     if ($freesIn === null) // A limit of zero, or no such call is left: the longest wait.
     {
-        return 86400;
+        return $windowSeconds; // The whole window.
     }
 
-    return max(1, min(86400, (int) $freesIn + 1)); // The window includes its first second, hence the one more.
+    return max(1, min($windowSeconds, (int) $freesIn + 1)); // The window includes its first second, hence the one more.
 }
 
 /**
@@ -315,9 +317,10 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
     // The per-minute count comes first (#435). When it refuses, the 24-hour count
     // is not run. That only helps a caller refused by the per-minute limit: once
     // the daily allowance is used up, every retry still runs the 24-hour count.
+    $burstFrom = 'FROM tblAPIRequestLog rl WHERE rl.apiKeyUID = ? ' // This key's counted calls.
+        . 'AND rl.`responseCode` NOT IN (401, 429) AND rl.createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)'; // Refused keys (#351) and refused calls (#435) use no allowance.
     $burstRow = dbSelectOne(
-        'SELECT COUNT(*) AS cnt FROM tblAPIRequestLog '
-        . 'WHERE apiKeyUID = ? AND `responseCode` NOT IN (401, 429) AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND)', // Refused keys (#351) and refused calls (#435) use no allowance.
+        'SELECT COUNT(*) AS cnt, TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(MIN(rl.createdAt), INTERVAL 60 SECOND)) AS freesIn ' . $burstFrom, // With the wait, were it refused (#451).
         'i',
         [$apiKeyUID]
     );
@@ -337,12 +340,19 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
             g2ml_testCopyNoteSettingRefusal('api.default_per_minute', $burstCount); // A test copy says when live refused (D-086).
         }
 
+        $retryAfter = _g2ml_apiDailyRetryAfter($burstRow, $burstLimit, $burstFrom, 'i', [$apiKeyUID], 60); // The time really left (#451).
+
+        if ($retryAfter === null) // The wait could not be worked out.
+        {
+            return _g2ml_apiRateLimitUnreadable(); // 503, never a made-up minute.
+        }
+
         return [
             'allowed'    => false,
             'limit'      => $burstLimit,
             'remaining'  => 0,
-            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
-            'retryAfter' => 60,
+            'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + $retryAfter), // When there is room.
+            'retryAfter' => $retryAfter, // The same, in seconds.
             'window'     => 'minute', // Which limit refused (#360).
         ];
     }
@@ -432,6 +442,181 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
         'resetAt'    => gmdate('Y-m-d\TH:i:s\Z', time() + 60),
         'retryAfter' => 0,
     ];
+}
+
+// ============================================================================
+// 🔗 How many links one key may make (D-174)
+// ============================================================================
+
+/**
+ * The most links one API key may make in an hour, or 0 for no limit.
+ *
+ * The setting is api.link_creates_per_hour. Any other number below 100 counts
+ * as 100, so that a full bulk call always fits.
+ *
+ * @return int
+ */
+function g2ml_apiCreateLimit(): int // 0 means off.
+{
+    $limit = (int) getSetting('api.link_creates_per_hour', 1000); // As set, or 1,000.
+
+    if ($limit === 0) // Switched off.
+    {
+        return 0; // No limit.
+    }
+
+    return max(100, $limit); // Never below one full bulk call.
+}
+
+/**
+ * May this key make this many more links now? (D-174)
+ *
+ * Reads one link: the one that, if it is less than an hour old, shows the key
+ * has no room for $wanted more. The index on createdViaAPIKeyUID serves it.
+ *
+ * This only reads. A caller that goes on to make links must hold the key's
+ * lock (g2ml_apiCreateLimitOpen()), or calls made at the same moment could all
+ * pass the check together.
+ *
+ * @param  int $apiKeyUID  The key.
+ * @param  int $wanted     How many links the call asks to make.
+ * @return int|null        0 when allowed; otherwise the seconds to wait;
+ *                         null when it could not be checked.
+ */
+function g2ml_apiCreateLimitWait(int $apiKeyUID, int $wanted): ?int // 0, seconds, or null.
+{
+    $limit = g2ml_apiCreateLimit(); // The number, or 0.
+
+    if ($limit === 0) // Switched off.
+    {
+        return 0; // Allowed.
+    }
+
+    $offset = max(0, $limit - $wanted); // How many newer links may stand before it.
+    $row    = dbSelectOne( // At most one row.
+        'SELECT TIMESTAMPDIFF(SECOND, `createdAt`, NOW()) AS `age` FROM `tblShortURLs` ' // Its age in seconds.
+        . 'WHERE `createdViaAPIKeyUID` = ? ORDER BY `urlUID` DESC LIMIT 1 OFFSET ' . $offset, // Counting back from the newest.
+        'i', // The key is a number.
+        [$apiKeyUID] // This key only.
+    );
+
+    if ($row === false) // The read failed.
+    {
+        return null; // The caller answers 503.
+    }
+
+    if ($row === null || !isset($row['age']) || (int) $row['age'] >= 3600) // Fewer links than that, or it is an hour old.
+    {
+        return 0; // There is room.
+    }
+
+    g2ml_testCopyNoteSettingRefusal('api.link_creates_per_hour', $limit); // A test copy says when live refused (D-086).
+
+    return max(1, 3600 - (int) $row['age'] + 1); // When that link turns an hour old.
+}
+
+/**
+ * How long a create call waits for another call with the same key, in seconds.
+ */
+const G2ML_API_CREATE_LOCK_WAIT_SECONDS = 5; // The same wait as the link limit's lock.
+
+/**
+ * The database lock's name, worked out in SQL from the key's number. It
+ * includes the database's name because lock names are shared by the whole
+ * database server, and it is hashed to stay within the 64-character limit.
+ */
+const G2ML_API_CREATE_LOCK_NAME_SQL = "CONCAT('g2ml_keymake_', LEFT(SHA2(CONCAT(DATABASE(), '|', ?), 256), 40))"; // 53 characters.
+
+/**
+ * Check the hourly limit and hold the key's place while the links are made.
+ *
+ * The lock makes calls with one key take turns, so they cannot all pass the
+ * check before any of them has made a link. It is always taken BEFORE the
+ * link limit's lock (link_limit.php, inside createShortURL()) and nothing
+ * takes them the other way round, so the two cannot block each other for good.
+ *
+ * When 'state' is 'open', make the links and then ALWAYS call
+ * g2ml_apiCreateLimitClose() with the same answer.
+ *
+ * @param  int $apiKeyUID  The key.
+ * @param  int $wanted     How many links the call asks to make.
+ * @return array{state: string, wait: int, locked: int}
+ *         state is 'open', 'full' (wait holds the seconds), 'busy' (another
+ *         call held the lock too long) or 'unreadable'. locked is the key
+ *         whose lock is held, or 0 for none.
+ */
+#[\NoDiscard('links may be made only when state is open')]
+function g2ml_apiCreateLimitOpen(int $apiKeyUID, int $wanted): array // The answer, with any lock held.
+{
+    $gate = ['state' => 'open', 'wait' => 0, 'locked' => 0]; // Nothing held yet.
+
+    if (g2ml_apiCreateLimit() === 0) // Switched off.
+    {
+        return $gate; // No lock is needed.
+    }
+
+    $lockRow = dbSelectOne( // Take the key's turn.
+        'SELECT GET_LOCK(' . G2ML_API_CREATE_LOCK_NAME_SQL . ', ?) AS `gotLock`', // Waits for the one ahead.
+        'ii', // Both numbers.
+        [$apiKeyUID, G2ML_API_CREATE_LOCK_WAIT_SECONDS] // Which key, how long.
+    );
+
+    if (!is_array($lockRow) || $lockRow['gotLock'] === null) // The lock could not be asked for.
+    {
+        $gate['state'] = 'unreadable'; // Never let through unchecked.
+
+        return $gate; // Nothing held.
+    }
+
+    if ((int) $lockRow['gotLock'] !== 1) // Still busy after the wait.
+    {
+        $gate['state'] = 'busy'; // Try again.
+
+        return $gate; // Nothing held.
+    }
+
+    $gate['locked'] = $apiKeyUID; // Held from here.
+    $wait           = g2ml_apiCreateLimitWait($apiKeyUID, $wanted); // Checked while holding it.
+
+    if ($wait === 0) // There is room.
+    {
+        return $gate; // The caller makes the links, then closes.
+    }
+
+    g2ml_apiCreateLimitClose($gate); // Nothing will be made.
+    $gate['locked'] = 0; // Let go.
+
+    if ($wait === null) // It could not be checked.
+    {
+        $gate['state'] = 'unreadable'; // Say so.
+
+        return $gate; // Refused.
+    }
+
+    $gate['state'] = 'full'; // No room.
+    $gate['wait']  = $wait; // Seconds until there is.
+
+    return $gate; // Refused.
+}
+
+/**
+ * Let go of the lock held by g2ml_apiCreateLimitOpen(). Safe when none is held.
+ *
+ * @param  array{state: string, wait: int, locked: int} $gate  That function's answer.
+ * @return void
+ */
+function g2ml_apiCreateLimitClose(array $gate): void // Releases.
+{
+    if ($gate['locked'] === 0) // Nothing held.
+    {
+        return; // Nothing to do.
+    }
+
+    dbSelectOne( // Let the next call in.
+        'SELECT RELEASE_LOCK(' . G2ML_API_CREATE_LOCK_NAME_SQL . ') AS `released`', // The same name.
+        'i', // The key's number.
+        [$gate['locked']] // Which key.
+    );
 }
 
 // ============================================================================
@@ -661,9 +846,10 @@ function g2ml_apiBoundLogValue(?string $value, int $maxLength): ?string
  * @param  string|null $userAgent     The raw User-Agent header, truncated to fit the column.
  * @param  array|null  $requestBody   The decoded request body, or null for bodiless requests.
  *                                     Redacted before storage — see g2ml_apiRedactRequestBody().
+ * @param  string|null $requestId     The call's id (#437), also in the reply. Ours, never the caller's.
  * @return void
  */
-function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMethod, int $responseCode, ?int $responseTimeMs, string $ipAddress, ?string $userAgent, ?array $requestBody): void
+function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMethod, int $responseCode, ?int $responseTimeMs, string $ipAddress, ?string $userAgent, ?array $requestBody, ?string $requestId = null): void // One row for one call.
 {
     $encodedBody = null;
 
@@ -692,14 +878,37 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
     $boundedHttpMethod = g2ml_apiBoundLogValue($httpMethod, 10);
     $boundedIpAddress  = g2ml_apiBoundLogValue($ipAddress, 45);
 
-    // Write the audit row.
-    dbInsert(
-        'INSERT INTO tblAPIRequestLog '
-        . '(apiKeyUID, endpoint, httpMethod, responseCode, responseTimeMs, ipAddress, userAgent, requestBody) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        'issiisss',
-        [$apiKeyUID, $boundedEndpoint, $boundedHttpMethod, $responseCode, $responseTimeMs, $boundedIpAddress, $truncatedUserAgent, $encodedBody]
-    );
+    // The row's values, without the request id.
+    $types  = 'issiisss'; // One letter for each value.
+    $values = [$apiKeyUID, $boundedEndpoint, $boundedHttpMethod, $responseCode, $responseTimeMs, $boundedIpAddress, $truncatedUserAgent, $encodedBody]; // In the order of the columns.
+    $stored = false; // Not written yet.
+    $retry  = true;  // Write without the id.
+
+    if ($requestId !== null) // There is an id to keep (#437).
+    {
+        $stored = dbInsert( // With the id.
+            'INSERT INTO `tblAPIRequestLog` ' // The audit row.
+            . '(`apiKeyUID`, `endpoint`, `httpMethod`, `responseCode`, `responseTimeMs`, `ipAddress`, `userAgent`, `requestBody`, `requestId`) ' // Its columns.
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', // Placeholders only.
+            $types . 's', // The id is text.
+            array_merge($values, [$requestId]) // The id last.
+        );
+
+        // Error 1054 is "unknown column": migration 065 has not run. The row
+        // must still be written, because the limits count these rows.
+        $retry = ($stored === false && dbLastErrno() === 1054); // Only for a missing column.
+    }
+
+    if ($retry) // Write the audit row as before.
+    {
+        dbInsert( // Without the id.
+            'INSERT INTO `tblAPIRequestLog` ' // The audit row.
+            . '(`apiKeyUID`, `endpoint`, `httpMethod`, `responseCode`, `responseTimeMs`, `ipAddress`, `userAgent`, `requestBody`) ' // Its columns.
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)', // Placeholders only.
+            $types, // As above.
+            $values // As above.
+        );
+    }
 
     // Probabilistic prune — Dreamhost cron is limited, so old rows are swept
     // opportunistically (mirrors the same 1-in-100 pattern used for session

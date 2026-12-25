@@ -565,7 +565,8 @@ function createOrganisation(string $name, string $handle, array $options = []): 
  * Get organisation details with tier information.
  *
  * @param  string     $orgHandle
- * @return array|null  Org data array or null if not found
+ * @return array|null  Org data array; null if not found or if it could not be
+ *                     read (dbFailedReadCount() tells the two apart, #451)
  */
 function getOrganisation(string $orgHandle): ?array
 {
@@ -579,13 +580,53 @@ function getOrganisation(string $orgHandle): ?array
         [$orgHandle]
     );
 
-    if (is_array($org) && isset($org['tierName'])) // The organisation has a plan.
+    if (!is_array($org)) // Not found, or the read failed (#451).
+    {
+        return null; // Never false, which the return type refuses.
+    }
+
+    if (isset($org['tierName'])) // The organisation has a plan.
     {
         // A test copy's own plan values (#158). Only the plan's columns: the rest are the organisation's.
         $org = g2ml_testCopyOverlayRow('plan', (string) $org['tierID'], $org, ['tierName', 'maxLinks', 'maxCustomDomains', 'maxLinksPages']);
     }
 
     return $org; // As before.
+}
+
+/**
+ * Say why a dashboard page could not load the organisation (#451).
+ *
+ * getOrganisation() answers null both when there is no such organisation and
+ * when the database could not be read. The page tells the two apart with
+ * dbFailedReadCount(), as the API's handler does.
+ *
+ * @param  bool $readFailed  True when a database read failed on the way.
+ * @return void
+ */
+function g2ml_renderOrganisationUnavailable(bool $readFailed): void // Prints the alert.
+{
+    $key     = 'org.not_found'; // Its translation key.
+    $message = 'Organisation not found.'; // There is no such organisation.
+
+    if ($readFailed === true) // A fault, not a missing organisation.
+    {
+        http_response_code(503); // Temporary.
+        $key     = 'org.unreadable'; // Its translation key.
+        $message = 'The data could not be read just now. Please try again shortly.'; // Never says why.
+    }
+
+    if (function_exists('__')) // The translations are loaded.
+    {
+        $translated = __($key); // In the visitor's language.
+
+        if ($translated !== '' && $translated !== $key) // A real translation, not the key handed back.
+        {
+            $message = $translated; // Use it; otherwise the English above stands.
+        }
+    }
+
+    echo '<div class="container py-5"><div class="alert alert-danger" role="alert">' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</div></div>'; // Escaped.
 }
 
 /**

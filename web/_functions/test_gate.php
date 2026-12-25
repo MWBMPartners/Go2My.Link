@@ -2126,6 +2126,11 @@ function g2ml_testGateRespond(string $verdict, string $copy, string $error, stri
         if ($kind === 'api-v1') // The public API's shape.
         {
             $body = ['status' => 'error', 'error' => ['code' => $status, 'message' => $message, 'field' => null, 'error_code' => 'test_site_private']]; // As every API error.
+
+            if (defined('G2ML_API_REQUEST_ID')) // The front controller gave this call an id (#437).
+            {
+                $body['meta'] = ['timestamp' => gmdate('Y-m-d\TH:i:s\Z'), 'requestId' => G2ML_API_REQUEST_ID]; // As every API error.
+            }
         }
         else
         {

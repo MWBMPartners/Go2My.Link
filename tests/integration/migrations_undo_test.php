@@ -335,12 +335,14 @@ test('undo (#340) set-up: a new site made as the installer makes it', function (
     assert_true($import['ok'], $last['file']);
 });
 
-test('undo (#340) 042, 043, 045 to 064: undo and run again, newest first', function (): void
+test('undo (#340) 042, 043, 045 to 065: undo and run again, newest first', function (): void // One case.
 {
     // The redirect lookup reads the column migration 064 adds, so its undo
     // refuses while that lookup is installed (#447). A stand-in takes its place.
     g2ml_undo_query('DROP PROCEDURE IF EXISTS `sp_lookupShortURL`');
     g2ml_undo_query('CREATE PROCEDURE `sp_lookupShortURL`() SELECT 1');
+    // The request log's indexes and request id column (#449, #437).
+    g2ml_undo_round_trip('065'); // Its round trip first: it changes only the log.
     // The full circle for 064 first, then left undone: its rule names columns older undos remove.
     g2ml_undo_round_trip('064');
     g2ml_undo_run('migrations_undo', '064');
@@ -672,6 +674,16 @@ test('undo (#447) 064: refused while a link is erased, while an erasure is recor
     assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '064'), 'Undone'));
     // Remove the link.
     g2ml_undo_query("DELETE FROM `tblShortURLs` WHERE `shortCode` = 'undo-064'");
+});
+
+test('undo (#449, #437) 065: refused while the log holds a request id', function (): void // One case.
+{
+    // Put the migration back.
+    g2ml_undo_run('migrations', '065'); // The column and indexes.
+    // A logged call with an id.
+    g2ml_undo_refuses('065', "INSERT INTO `tblAPIRequestLog` (`endpoint`, `httpMethod`, `responseCode`, `ipAddress`, `requestId`) VALUES ('/api/v1/ping', 'GET', 200, '127.0.0.1', 'abcdabcdabcdabcd')", 'SELECT COUNT(`requestId`) FROM `tblAPIRequestLog`', "DELETE FROM `tblAPIRequestLog` WHERE `requestId` = 'abcdabcdabcdabcd'"); // The id is what would be lost.
+    // With none, it goes ahead.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '065'), 'Undone')); // As expected.
 });
 
 test('undo (#340) 021 and 049: a plan value somebody changed is kept', function (): void

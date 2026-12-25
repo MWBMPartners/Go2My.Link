@@ -67,12 +67,13 @@ $isAdmin     = canManageOrg($orgHandle);
         <!-- Organisation Overview                                             -->
         <!-- ================================================================ -->
         <?php
-        $org = getOrganisation($orgHandle);
+        $failedReads = dbFailedReadCount(); // Before asking.
+        $org         = getOrganisation($orgHandle);
 
-        // Show an error and stop when the organisation cannot be found.
+        // Show an error and stop when the organisation cannot be found or read.
         if ($org === null)
         {
-            echo '<div class="alert alert-danger" role="alert">Organisation not found.</div>';
+            g2ml_renderOrganisationUnavailable(dbFailedReadCount() !== $failedReads); // "Not found" or "try again" (#451).
             return;
         }
 

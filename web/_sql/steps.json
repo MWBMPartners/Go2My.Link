@@ -3926,6 +3926,39 @@
             "note": "Words for the staff page that adds and removes global administrators (#457, D-173), and the one-administrator warning now points at it."
         },
         {
+            "file": "seeds/143_link_creates_limit.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "setting",
+                    "key": "api.link_creates_per_hour"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "org.unreadable"
+                }
+            ],
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblSettings",
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "How many short links one API key may make in an hour (D-174): 1000. Only adds the row when it is missing, so a number somebody chose is kept. The code uses 1000 without it. Also two sentences for the organisation pages (#451)."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",
@@ -5286,6 +5319,44 @@
                 "migrations/046_staff_link_switch.sql"
             ],
             "note": "Adds tblLinkErasures (with its requestLogCheckedUID column and code index), tblShortURLs.erasedAt and its check (#447, D-170), each only when missing. Before the code, then re-import sp_lookupShortURL (never before this file: every short link would fail). Changes tblShortURLs, a large and busy table: run it at a quiet time. Its undo file (migrations_undo/064_link_erasure.sql) is not a step."
+        },
+        {
+            "file": "migrations/065_api_request_log.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "column",
+                    "table": "tblAPIRequestLog",
+                    "column": "requestId"
+                },
+                {
+                    "check": "index",
+                    "table": "tblAPIRequestLog",
+                    "index": "IDX_apireq_key_code_created"
+                },
+                {
+                    "check": "index",
+                    "table": "tblAPIRequestLog",
+                    "index": "IDX_apireq_request_id"
+                }
+            ],
+            "probeBecause": "The column and index checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblAPIRequestLog"
+            ],
+            "after": [],
+            "note": "Adds tblAPIRequestLog.requestId and its index (#437) and the rate limiter's index on key, status and time (#449), each only when missing. Before or after the code. Run it at a quiet time: every API call writes to the table. Its undo file (migrations_undo/065_api_request_log.sql) is not a step."
         },
         {
             "file": "dry_run.sql",

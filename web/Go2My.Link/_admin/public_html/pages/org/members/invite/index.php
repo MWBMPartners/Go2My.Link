@@ -49,8 +49,14 @@ if ($orgHandle === '[default]' || !canManageOrg($orgHandle))
     return;
 }
 
-// Load the organisation, whose name is shown on the page.
-$org = getOrganisation($orgHandle);
+// Load the organisation, whose name is shown on the page. Without it, stop.
+$failedReads = dbFailedReadCount(); // Before asking.
+$org         = getOrganisation($orgHandle);
+if ($org === null)
+{
+    g2ml_renderOrganisationUnavailable(dbFailedReadCount() !== $failedReads); // "Not found" or "try again" (#451).
+    return;
+}
 
 // Work out whether the invitation was already sent, and start with no error.
 $formSuccess = !empty($GLOBALS['_g2ml_saved']['sent']);

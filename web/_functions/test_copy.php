@@ -131,6 +131,7 @@ const G2ML_TEST_COPY_GATE_SETTINGS = [
     'ratelimit.anonymous_per_hour' => 'lowest', 'ratelimit.anonymous_per_day' => 'lowest',
     'api.default_daily_limit' => 'lowest', 'api.default_per_minute' => 'lowest',
     'api.preauth_fail_per_minute' => 'lowest_zero_off', 'api.public_enabled' => 'switch',
+    'api.link_creates_per_hour' => 'lowest_zero_off', // The lower number; 0 is no limit (D-174).
     'cuercode.integration_enabled' => 'switch', 'cuercode.allow_external_shortcode' => 'switch',
     'linkspage.custom_html_enabled' => 'switch', 'redirect.allow_private_destinations' => 'switch',
     'redirect.forward_utm_params' => 'switch', 'analytics.geolocation_enabled' => 'switch',

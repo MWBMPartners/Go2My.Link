@@ -181,13 +181,22 @@ organisation's allowance.
 There is also a guard in front of authentication: 20 failed attempts a minute from one address
 (`api.preauth_fail_per_minute`), which slows down anyone guessing at keys.
 
-Going over any limit gives you `429` and a `Retry-After` header saying how long to wait. For the
-per-minute limit that is 60 seconds; for the daily allowance it is the time until enough earlier
-calls are 24 hours old. If both are used up, you are told about the per-minute one first.
+Going over any limit gives you `429` and a `Retry-After` header saying how long to wait: the time
+until enough earlier calls have left the window (up to 60 seconds for the per-minute limit, up to
+24 hours for the daily one). The guard against failed sign-ins always says 60 seconds. If both
+request limits are used up, you are told about the per-minute one first.
 
 Calls refused with `429` use up neither allowance (they are still recorded in the log), so a
 program that waits and tries again gets back in. Calls answered `503` count towards the
 per-minute limit but not the daily one, so a fault on our side does not use up your day.
+
+**Links made per hour** (D-174). One key may make at most 1,000 short links in any hour, whether
+one at a time or in bulk (`api.link_creates_per_hour`; 0 switches it off, any other number below
+100 counts as 100). A call that would go over is refused whole, so nothing is made: `429`,
+`create_limit_hourly`, with `Retry-After`. Create calls made with one key take turns, so calls made at
+the same moment cannot go over. Destinations are checked before a call takes its turn, so a long bulk
+call does not spend its turn looking addresses up. A call that waits more than 5 seconds for its turn is
+answered `503` `create_limit_busy` with `Retry-After: 5`: nothing was made, so send it again.
 
 ## 📄 What a reply looks like
 
@@ -213,8 +222,10 @@ In the `meta.rateLimit` block, `limit` is the daily limit that applies to your k
 is the smaller of what is left under the daily and per-minute limits, and `resetAt` is 60
 seconds after the check (not the time the daily allowance frees up).
 
-`meta.requestId` is 16 characters (`0`-`9`, `a`-`f`), different on every request. The service
-does not store it, so it cannot be looked up later. Errors have no `meta`, so no request id.
+`meta.requestId` is 16 characters (`0`-`9`, `a`-`f`), different on every request. Every error
+reply has a `meta` too, with `timestamp` and `requestId` (no rate-limit figures), and every reply
+sends the same id in the `X-Request-Id` header. The service keeps it in the request log (30 days
+unless changed), so quote it when you report a problem. An id you send yourself is ignored.
 
 The `meta` times look like `2026-09-08T11:59:00Z`. **Every other date** (`created_at`,
 `updated_at`, `start_date`, `end_date`, `click_count_since`, and the click figures' `from`,
@@ -357,6 +368,11 @@ in your own organisation, the reply also gives `error.existing_short_code` and
 
 `DELETE` deactivates the link rather than erasing it.
 
+**When a change cannot be saved** (#451). If the database cannot save a `PUT` or `DELETE`, the
+reply is `503` `service_unavailable` with `Retry-After: 60` (`500` if the database refuses a value,
+which would happen every time). If a `PUT` saves the other changes but not every tag, the reply is
+`503` `tags_not_saved`: send the same request again, which is safe.
+
 ### 📊 Click figures
 
 | Route | Permission needed | What it does |
@@ -423,12 +439,13 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | ✨ 201 | Created — a new link, or a bulk batch |
 | ⚠️ 400 | On `POST` and `PUT`: the body is not JSON, or is a single value instead of an object or list (`invalid_json`) |
 | 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
-| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached, or a QR link was asked for while the CueRCode integration is switched off. (A plain HTTP request is not answered `403`: it is redirected with `301`) |
+| 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached, or a QR link was asked for while the CueRCode integration is switched off, or the request was sent over plain HTTP (`https_required`) |
 | 🔍 404 | No such route, or no such link *for you* |
 | ⚔️ 409 | Something clashes — usually a custom ending already in use |
+| 📦 413 | On `POST` and `PUT`: the request body is over 1 MB (`body_too_large`). It is not read further or logged |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
-| ⏱️ 429 | Too many requests. Check `Retry-After` |
-| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), something needed for the answer could not be read (`Retry-After: 60`, `service_unavailable`), a new link could not be saved (`Retry-After: 60`, `create_failed` or `code_generation_failed`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
+| ⏱️ 429 | Too many requests, or the key has made too many links this hour. Check `Retry-After` |
+| 🔧 503 | The operator has switched the public API off (`api.public_enabled`), the plan could not be checked (`Retry-After: 60`), the database cannot be reached (`Retry-After: 120`), something needed for the answer could not be read (`Retry-After: 60`, `service_unavailable`), a new link could not be saved (`Retry-After: 60`, `create_failed` or `code_generation_failed`), a change or removal could not be saved (`Retry-After: 60`, `service_unavailable`), not every tag was saved (`tags_not_saved`), or the service is in maintenance and the call would change something (`POST`, `PUT`, `DELETE`; reading carries on; `Retry-After` 60 to 1800) |
 | 💥 500 | Something went wrong at our end. The cause is never revealed to the caller |
 
 **A failed read is never shown as missing data.** If the service cannot read its database while
@@ -436,25 +453,27 @@ answering, you get `503` with `Retry-After: 60`, not an empty list, "not found",
 zero clicks. This includes the rate limits: if a plan, a limit or the request log cannot be read,
 the call is refused with `503` rather than judged on a guess. Wait and send the call again; keep
 your key and anything you have stored. In a bulk
-create, a row that was not made for this reason has the `error_code` `service_unavailable`.
+create, a row that was not made because the database could not be read or could not save it has
+the `error_code` `service_unavailable`.
 
 ## 🔒 What happens before your request reaches a route
 
 Every call runs the same gauntlet, and every outcome is written to the audit log whether it
 succeeded or not, with a few exceptions. When the database cannot be reached, the call is answered
-`503` with `Retry-After: 120` before any of these steps, and cannot be logged there. Two other
-refusals are not logged either: a plain HTTP request the web server redirects, and a call refused
-because the service is in maintenance.
+`503` with `Retry-After: 120` before any of these steps, and cannot be logged there. A call refused
+because the service is in maintenance is not logged either.
 
-1. HTTPS. The web server answers a plain HTTP request with a `301` redirect to HTTPS before the
-   API sees it, so use the `https://` address (a followed redirect can turn a `POST` into a
-   `GET`). The service would answer `403` itself only if a plain request got past that.
+1. HTTPS. A plain HTTP request is answered `403` `https_required`. The API is not redirected to
+   HTTPS, as the website is, so that a program using the wrong address is noticed at once (#439).
+   A key sent this way travelled unencrypted: revoke it and make a new one.
 2. An unrecognised or malformed route is treated as `404`, never as a more specific error.
 3. The master switch `api.public_enabled` — `503` when the operator has switched the API off, or
    when the settings, and so the switch, cannot be read.
 4. The failed-attempt guard, by address, before any key is looked at — `429`, or `503` when the
    failed attempts cannot be counted.
 5. The key is read from `Authorization: Bearer`, or failing that `X-API-Key` — `401` if neither.
+   A `401` sends `WWW-Authenticate: Bearer realm="Go2My.Link API"`, with `error="invalid_token"`
+   added when a key was sent.
 6. The key is checked — `401` if invalid, expired, withdrawn, suspended, its owner or
    organisation is inactive, its owner is no longer an administrator of the organisation, or
    the key is paused until its owner confirms their email address, sets a new password or accepts the Terms.
@@ -464,7 +483,8 @@ because the service is in maintenance.
    `service_unavailable` here, not `plan_check_failed` at the next step.
 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
 9. Route and permission — `404` for an unknown route, `403` for a missing permission.
-10. For `POST` and `PUT`, the JSON body is read — `400` if it cannot be. An empty body is
+10. For `POST` and `PUT`, the body is read: `413` if it is over 1 MB, then `400` if it is not
+   JSON. An empty body is
    treated as `{}`; a missing required field is then reported by the route itself as `422`.
 11. The route runs.
 

@@ -373,9 +373,13 @@ test('failure pages (#292): the API answers a fault with its own JSON or XML', f
         $response = g2mlFailTest_request('main', 'localhost', '/api/v1/index.php?_apiroute=ping');
         assert_same(500, $response['status']);
         assert_contains('application/json', $response['headers']);
+        $answer = json_decode($response['body'], true); // Decoded.
+        assert_true(isset($answer['meta']['requestId']), 'The fault reply carries a request id (#437)'); // In the body.
+        assert_contains('X-Request-Id: ' . $answer['meta']['requestId'], $response['headers']); // And the header.
+        unset($answer['meta']); // Checked above.
         assert_same(
             array('status' => 'error', 'error' => array('code' => 500, 'message' => 'An unexpected error occurred.', 'field' => null, 'error_code' => 'internal_error')),
-            json_decode($response['body'], true)
+            $answer // What this step gave.
         );
 
         // Ask for the XML format and check it answers in XML.

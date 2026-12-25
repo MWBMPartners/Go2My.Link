@@ -249,6 +249,8 @@ test('#357: the timed-job address answers a line of text, and the API answers JS
     $decoded = json_decode($api['body'], true); // The answer.
     assert_same('error', $decoded['status']); // The API's error shape.
     assert_contains('private test site', $decoded['error']['message']); // Why.
+    assert_true(isset($decoded['meta']['requestId'], $decoded['meta']['timestamp']), 'the refusal carries meta (#437)'); // As every API error.
+    assert_contains('X-Request-Id: ' . $decoded['meta']['requestId'], $api['headers']); // The same id as the header.
 });
 
 test('#357: a global administrator and a named person are let in; anyone else is refused', function () use ($db): void

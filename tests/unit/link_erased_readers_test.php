@@ -45,6 +45,7 @@ function g2mlErasedReaders_exempt(): array
         'Go2My.Link/_admin/public_html/pages/links/index.php'         => 'Only the signed-in person\'s links; an erased link has no creator.',
         'Go2My.Link/_admin/public_html/pages/links/edit/index.php'    => 'Only the signed-in person\'s links; an erased link has no creator.',
         'Go2My.Link/_functions/link_limit.php'                        => 'Counts switched-on links; an erased link is always off.',
+        '_functions/api_ratelimit.php'                                => 'Counts the links a key made in the last hour (D-174). An erased one was still made, so it counts: erasing must not give the room back.',
         '_functions/analytics.php'                                    => 'Click counts, which are kept after an erasure (D-065).',
         '_functions/api_response.php'                                 => 'A comment about the width of the code column.',
         '_functions/data_export.php'                                  => 'Only the person\'s own links; an erased link has no creator.',

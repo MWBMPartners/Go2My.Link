@@ -194,3 +194,4 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-171](D-171-strangers-do-not-keep-the-owner-locked-out.md) | 2026-12-24 | Strangers' wrong passwords do not keep the owner locked out (applied from D-137; no question asked) | In force |
 | [D-172](D-172-emergency-access.md) | 2026-12-24 | Emergency access: the reset link may be shown on screen after the server-file code; no outsiders as organisation administrators yet; a second-administrator page is its own issue | In force |
 | [D-173](D-173-global-administrator-page.md) | 2026-12-24 | A staff page adds and removes global administrators; a removal always leaves another one who can sign in, and the only one's own erasure is held | In force |
+| [D-174](D-174-a-limit-on-links-one-api-key-may-make.md) | 2026-12-24 | One API key may make at most 1,000 links an hour; the number can be changed or the limit switched off | In force |

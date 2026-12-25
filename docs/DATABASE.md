@@ -108,7 +108,7 @@ Schema files are located in `web/_sql/schema/`.
 | Table | Purpose |
 | --- | --- |
 | `tblAPIKeys` | 🔑 API key storage and metadata. Whether a key may be made or used also depends on the organisation's plan having API access (#328; see `docs/API.md`). Seed `083_api_plan_access_translations.sql` holds the words for it |
-| `tblAPIRequestLog` | 📋 API request audit trail |
+| `tblAPIRequestLog` | 📋 API request audit trail. `requestId` is the id the reply carried (#437). The index on key, status and time keeps the rate limiter from reading refused calls (#449). Existing databases: migration `065_api_request_log.sql` |
 
 #### 📄 LinksPage
 

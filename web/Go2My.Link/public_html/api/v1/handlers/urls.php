@@ -430,6 +430,27 @@ function g2ml_apiCreateErrorCode(array $result): string
     return 'create_failed'; // Anything else.
 }
 
+/**
+ * What to throw when an UPDATE of a link failed (#451).
+ *
+ * The database's own trouble (a lock, a full disk, a lost connection) is "try
+ * again". A value it refused (empty, out of range, cut short, wrong kind, too
+ * long) would fail every time, so it stays a 500. The same numbers as
+ * createShortURL() uses.
+ *
+ * @param  string $what  The words for the server log, for a refused value.
+ * @return RuntimeException
+ */
+function _g2ml_apiUrlsWriteFault(string $what): RuntimeException // Chooses 503 or 500.
+{
+    if (in_array(dbLastErrno(), [1048, 1264, 1265, 1292, 1366, 1406], true)) // A refused value.
+    {
+        return new RuntimeException($what); // The front controller answers 500.
+    }
+
+    return new G2mlApiHandlerException(503, 'The change could not be saved just now. Please try again shortly.', null, 'service_unavailable'); // Never says why.
+}
+
 // ============================================================================
 // 🔗 CueRCode dynamic-QR field validators (#145)
 // ============================================================================
@@ -507,6 +528,84 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
 }
 
 // ============================================================================
+// 🚦 The limit on links one key makes (D-174)
+// ============================================================================
+
+/**
+ * The refusal for a key that has no room left this hour.
+ *
+ * @param  int $wait  Seconds until there is room.
+ * @return G2mlApiHandlerException  429 with Retry-After.
+ */
+function _g2ml_apiUrlsCreateLimitFull(int $wait): G2mlApiHandlerException // Built here, thrown by the caller.
+{
+    $message = 'This API key has made as many links as it may in an hour. Nothing was made by this call.' . g2ml_testCopyLiveNote('api.link_creates_per_hour'); // Why.
+
+    return new G2mlApiHandlerException(429, $message, null, 'create_limit_hourly', [], $wait); // With Retry-After.
+}
+
+/**
+ * Refuse a key that is already over its limit, before any destination is looked
+ * up and without waiting for the lock. The check that counts is still the one
+ * made while the lock is held.
+ *
+ * @param  array $keyRow  The verified API key row.
+ * @param  int   $wanted  How many links the call asks to make.
+ * @return void
+ *
+ * @throws G2mlApiHandlerException  429 when over the limit, 503 when it cannot be checked.
+ */
+function _g2ml_apiUrlsRefuseWhenFull(array $keyRow, int $wanted): void // Returns when there may be room.
+{
+    $wait = g2ml_apiCreateLimitWait((int) $keyRow['apiKeyUID'], $wanted); // A read, with no lock.
+
+    if ($wait === null) // It could not be checked.
+    {
+        throw g2ml_apiUnreadableError(); // "Try again".
+    }
+
+    if ($wait > 0) // No room.
+    {
+        throw _g2ml_apiUrlsCreateLimitFull($wait); // Nothing more to do.
+    }
+}
+
+/**
+ * Hold the key's place under the hourly limit, or refuse before anything is
+ * made. Used by both create routes, which must call
+ * g2ml_apiCreateLimitClose() with the answer once the links are made.
+ *
+ * @param  array $keyRow  The verified API key row.
+ * @param  int   $wanted  How many links the call asks to make.
+ * @return array{state: string, wait: int, locked: int}  The open gate.
+ *
+ * @throws G2mlApiHandlerException  429 when over the limit, 503 when another
+ *                                  call with this key is still making links, or
+ *                                  the limit cannot be checked.
+ */
+function _g2ml_apiUrlsOpenCreateRoom(array $keyRow, int $wanted): array // Returns only when there is room.
+{
+    $gate = g2ml_apiCreateLimitOpen((int) $keyRow['apiKeyUID'], $wanted); // Takes the key's turn.
+
+    if ($gate['state'] === 'unreadable') // It could not be checked.
+    {
+        throw g2ml_apiUnreadableError(); // "Try again": never let through unchecked.
+    }
+
+    if ($gate['state'] === 'busy') // Another call with this key is still running.
+    {
+        throw new G2mlApiHandlerException(503, 'Another call with this API key is still making links. Nothing was made by this call. Please try again shortly.', null, 'create_limit_busy', [], G2ML_API_CREATE_LOCK_WAIT_SECONDS); // Retry-After: as long as this call waited.
+    }
+
+    if ($gate['state'] === 'full') // No room.
+    {
+        throw _g2ml_apiUrlsCreateLimitFull($gate['wait']); // With Retry-After.
+    }
+
+    return $gate; // Held: close it after making the links.
+}
+
+// ============================================================================
 // ✨ POST /api/v1/urls — create (scope urls:write)
 // ============================================================================
 
@@ -534,8 +633,10 @@ function _g2ml_apiUrlsValidateQrExternalUuid(array $body): string
  *
  * @throws G2mlApiHandlerException  403 (QR kill-switch off / missing qr:link scope),
  *                                   409 (alias OR qr_external_uuid collision),
+ *                                   429 (the hourly limit on links, D-174),
  *                                   422 on validation failure, 503 when the
- *                                   database cannot be read or cannot save.
+ *                                   database cannot be read or cannot save, or
+ *                                   another call with this key is still running.
  */
 function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
 {
@@ -645,15 +746,30 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
         $createOptions['tags'] = $tags;
     }
 
-    // Try to create the short URL.
-    $failedReads = dbFailedReadCount();
-    $created     = createShortURL($destinationURL, $createOptions);
+    // The destination is looked up BEFORE the key's lock is taken: it can take
+    // seconds, and the key's other creates wait on that lock (#439).
+    _g2ml_apiUrlsRefuseWhenFull($keyRow, 1); // No lookups for a key with no room.
+    $checked                             = G2mlCheckedDestination::check($destinationURL); // Slow, so not under the lock.
+    $createOptions['checkedDestination'] = $checked; // createShortURL() stores the address this checked.
+
+    $room = _g2ml_apiUrlsOpenCreateRoom($keyRow, 1); // The hourly limit, held while the link is made (D-174).
+
+    try // Let go on every path.
+    {
+        // Try to create the short URL.
+        $failedReads = dbFailedReadCount();
+        $created     = createShortURL($destinationURL, $createOptions);
+    }
+    finally // Made or not.
+    {
+        g2ml_apiCreateLimitClose($room); // The next call may go.
+    }
 
     // The create failed: turn its answer into the right error reply.
     if ($created['success'] !== true)
     {
         // Nothing was made and a read failed on the way: "try again" (#434).
-        if (dbFailedReadCount() !== $failedReads)
+        if ($checked->readFailed === true || dbFailedReadCount() !== $failedReads) // A read failed, during the early check or since.
         {
             throw g2ml_apiUnreadableError();
         }
@@ -708,10 +824,15 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
                 array_merge([$qrExternalUuid, $orgHandle], $ownerParams) // Bind values, the owner's included.
             );
 
+            if ($existing === false) // A failed read is not "nobody's link" (#451).
+            {
+                throw g2ml_apiUnreadableError(); // "Try again" (503).
+            }
+
             if (is_array($existing)) // It is one of theirs.
             {
                 $details['existing_short_code'] = $existing['shortCode']; // Its code.
-                $details['existing_short_url']  = g2ml_apiShortAddress((string) $existing['shortCode'], $existing['sharedShortCode'] !== null, $orgHandle, getDefaultShortDomain($orgHandle)); // Its address.
+                $details['existing_short_url']  = g2ml_apiShortAddress((string) $existing['shortCode'], $existing['sharedShortCode'] !== null, $orgHandle, _g2ml_apiUrlsOrgDomain($orgHandle)); // Its address; 503 if the domain cannot be read (#451).
             }
 
             // The QR code's id is already linked to a link: refuse with 409.
@@ -1010,7 +1131,8 @@ function g2ml_apiHandleUrlsGet(array $keyRow, array $context): array
  * @return array
  *
  * @throws G2mlApiHandlerException  404 (not in this org), 422 (validation),
- *                                   503 (the database cannot be read).
+ *                                   503 (the database cannot be read or cannot
+ *                                   save, or some tags were not saved, #451).
  */
 function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 {
@@ -1138,24 +1260,31 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
         // Run the UPDATE.
         $updateResult = dbUpdate($updateSQL, $setTypes, $setParams);
 
-        // A failed UPDATE is a server fault.
+        // The database could not save it (#451).
         if ($updateResult === false)
         {
-            throw new RuntimeException('Failed to update the short URL.');
+            throw _g2ml_apiUrlsWriteFault('Failed to update the short URL.'); // 503, or 500 for a refused value.
         }
     }
 
     if ($tagsToApply !== null)
     {
-        // Additive and fully defensive, mirroring createShortURL()'s own tag
-        // handling — a tag failure must never fail the whole update.
+        // Tags are only added, never removed. How many there are to add, once tidied.
+        $askedFor = count(g2ml_normaliseTags($tagsToApply)); // Words that tidy away to nothing are not counted.
+        $attached = 0; // How many were linked.
+
         try
         {
-            g2ml_attachTagsToShortURL((int) $existing['urlUID'], $orgHandle, $tagsToApply);
+            $attached = g2ml_attachTagsToShortURL((int) $existing['urlUID'], $orgHandle, $tagsToApply); // Those now on the link.
         }
         catch (Throwable $tagAttachError)
         {
             g2ml_serverLog('[Go2My.Link] WARNING: API tag attach failed for URL ' . $existing['urlUID'] . ': ' . $tagAttachError->getMessage());
+        }
+
+        if ($attached < $askedFor) // Some are missing: say so, rather than answer as if all were saved (#451).
+        {
+            throw new G2mlApiHandlerException(503, 'Not all the tags were saved; any other changes were. Send the same request again; that is safe.', 'tags', 'tags_not_saved'); // Safe to send again.
         }
     }
 
@@ -1231,10 +1360,10 @@ function g2ml_apiHandleUrlsDelete(array $keyRow, array $context): array
         array_merge([$code, $orgHandle], $ownerParams) // Bind values, the owner's included.
     );
 
-    // A failed UPDATE is a server fault.
+    // The database could not save it (#451).
     if ($affectedRows === false)
     {
-        throw new RuntimeException('Failed to deactivate the short URL.');
+        throw _g2ml_apiUrlsWriteFault('Failed to deactivate the short URL.'); // 503, or 500 for a refused value.
     }
 
     // No row changed: either the code is not in this organisation or the link was already inactive.

@@ -257,6 +257,11 @@ test('#434: a create that cannot read the link table gives 503, and a bulk row s
     g2ml_apiurls_test_exec($db, "UPDATE `tblUsers` SET `role` = 'User' WHERE `userUID` = " . $user);
     $keyRow = array('userUID' => $user, 'orgHandle' => '[default]', 'apiKeyUID' => 0, 'permissions' => array('urls:write'));
 
+    // The hourly limit on links (D-174) reads the table first. It is off here,
+    // so that what is tested is still the create itself.
+    $savedSettings = $GLOBALS['_g2ml_settings_cache']; // As loaded.
+    $GLOBALS['_g2ml_settings_cache']['System']['api.link_creates_per_hour'] = 0; // Off.
+
     g2mlUnreadable_withoutTable($db, 'tblShortURLs', function () use ($keyRow): void
     {
         $threw = 0; // The status that was thrown.
@@ -278,6 +283,7 @@ test('#434: a create that cannot read the link table gives 503, and a bulk row s
         $bulk = g2ml_apiHandleUrlsBulkCreate($keyRow, g2ml_apiurls_test_context(array('items' => array(array('destination_url' => 'https://example.com/b', 'custom_code' => 'c434bulk')))));
         assert_same('service_unavailable', $bulk['results'][0]['error_code']);
     });
+    $GLOBALS['_g2ml_settings_cache'] = $savedSettings; // On again.
 });
 
 // Test: unreadable clicks are never reported as none
