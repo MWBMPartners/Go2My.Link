@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧾 API: request handling and faults (#437, #439, #449, #451, D-174)
+
+- Every reply carries one request id, in `X-Request-Id`, in `meta.requestId` (error replies now have a `meta`
+  too) and in the request log.
+- A `401` says how to sign in (`WWW-Authenticate`). A request body over 1 MB is refused (`413`).
+- Plain HTTP to the API is now refused (`403 https_required`) instead of redirected.
+- One key may make at most 1,000 links an hour (changeable; 0 switches it off).
+- The request log has an index that skips refused calls.
+- A save the database could not do is `503`, not `500`; tags that were not saved are reported; a failed read of
+  an organisation, a clashing QR link or a plan is no longer reported as something else or remembered; the
+  per-minute `Retry-After` is the real wait.
+- To apply: migration `065_api_request_log.sql` and seed `143_link_creates_limit.sql`.
+
 ### 🚨 Emergency access for administrators (#456, D-172)
 
 - The setup wizard's sign-in page offers "restore an administrator". With a one-time code from a file on the
