@@ -3665,6 +3665,10 @@ function g2ml_eraseAPIKeys(mysqli $db, int $userUID): void
         [$userUID, $userUID]
     );
 
+    // Empty the stored replies their keys' calls left (#440), while the keys still say whose they are.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Not every caller has loaded it.
+    g2ml_apiIdempotencyEmptyForOwner($db, $userUID); // Throws on failure, as the rest of the erasure does.
+
     // Go through each of their keys.
     foreach ($keys as $key)
     {

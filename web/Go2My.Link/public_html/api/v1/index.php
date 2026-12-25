@@ -603,11 +603,13 @@ $g2mlApiRouteTable = [
         'scope'          => 'urls:write',
         'handler'        => 'g2ml_apiHandleUrlsCreate',
         'successStatus'  => 201,
+        'idempotent'     => true, // Takes the Idempotency-Key header (#440).
     ],
     'POST urls/bulk' => [
         'scope'          => 'urls:write',
         'handler'        => 'g2ml_apiHandleUrlsBulkCreate',
         'successStatus'  => 201,
+        'idempotent'     => true, // Takes the Idempotency-Key header (#440).
     ],
     'GET analytics' => [
         'scope'   => 'analytics:read',
@@ -725,6 +727,7 @@ else
 // missing REQUIRED field on their own terms (422 with a field name).
 // ============================================================================
 $g2mlApiDecodedBody = null;
+$g2mlApiRawBody     = ''; // The body as sent, once read.
 
 // Only POST and PUT carry a body.
 if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
@@ -736,8 +739,6 @@ if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
     {
         $g2mlApiDeclaredSize = (int) $_SERVER['CONTENT_LENGTH']; // As stated.
     }
-
-    $g2mlApiRawBody = ''; // Nothing read yet.
 
     // Read at most one byte more than allowed, so an undeclared size is caught too (#439).
     if ($g2mlApiDeclaredSize <= G2ML_API_MAX_BODY_BYTES) // Not already too big.
@@ -798,6 +799,95 @@ if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
 }
 
 // ============================================================================
+// 🔁 Step 9c: Safe retries — the Idempotency-Key header (#440)
+// ============================================================================
+// Only the routes marked 'idempotent' (the two creates) look at the header. A
+// repeat is answered from the stored reply here, before the handler runs, so it
+// makes nothing and does not meet the limit on links made in an hour.
+// ============================================================================
+$g2mlApiIdempotency = null; // This call's claimed name, when it sent one.
+
+if (isset($g2mlApiRoute['idempotent']) && $g2mlApiRoute['idempotent'] === true) // A create.
+{
+    ignore_user_abort(true); // A caller who gives up must not stop the work half-way.
+
+    if (isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) && is_string($_SERVER['HTTP_IDEMPOTENCY_KEY'])) // The header was sent.
+    {
+        $g2mlApiIdempotencyName    = $_SERVER['HTTP_IDEMPOTENCY_KEY']; // As sent.
+        $g2mlApiIdempotencyRefusal = null; // Set when the call must not run.
+        $g2mlApiIdempotencyHeaders = null; // Extra headers for a refusal.
+
+        if (!g2ml_apiIdempotencyNameValid($g2mlApiIdempotencyName)) // Not usable.
+        {
+            $g2mlApiIdempotencyRefusal = [400, 'The Idempotency-Key header must be 1 to 255 visible ASCII characters, with no spaces.', 'idempotency_key_invalid']; // Status, words, name.
+        }
+        else
+        {
+            $g2mlApiIdempotency = g2ml_apiIdempotencyOpen($g2mlApiKeyUID, $g2mlApiIdempotencyName, g2ml_apiIdempotencyRequestHash($g2mlApiSanitisedRoute, $g2mlApiDecodedBody, $g2mlApiRawBody)); // Claim it.
+
+            if ($g2mlApiIdempotency['state'] === 'replay') // This call was answered before.
+            {
+                g2mlApiV1FinishRequest( // The same status and data, with this call's own "meta".
+                    g2ml_apiEnvelope($g2mlApiIdempotency['data'], [
+                        'requestId' => G2ML_API_REQUEST_ID, // This call's id.
+                        'rateLimit' => [
+                            'limit'     => $g2mlApiRateLimit['limit'], // As it is now.
+                            'remaining' => $g2mlApiRateLimit['remaining'], // As it is now.
+                            'resetAt'   => $g2mlApiRateLimit['resetAt'], // As it is now.
+                        ],
+                    ]),
+                    $g2mlApiIdempotency['status'], // As first answered.
+                    $g2mlApiKeyUID,
+                    $g2mlApiEndpointForLog,
+                    $g2mlApiMethod,
+                    $g2mlApiRequestStart,
+                    null, // The body was logged the first time.
+                    ['Idempotency-Replayed' => 'true'] // Say that nothing new was made.
+                );
+            }
+
+            if ($g2mlApiIdempotency['state'] === 'reused') // The name belongs to another request.
+            {
+                $g2mlApiIdempotencyRefusal = [409, 'This Idempotency-Key was already used for a different request. Use a new value.', 'idempotency_key_reused']; // Status, words, name.
+            }
+            elseif ($g2mlApiIdempotency['state'] === 'in_progress') // The first call has not finished.
+            {
+                $g2mlApiIdempotencyRefusal = [409, 'The first call with this Idempotency-Key is still running. Try again shortly.', 'idempotency_in_progress']; // Status, words, name.
+                $g2mlApiIdempotencyHeaders = ['Retry-After' => (string) G2ML_API_IDEMPOTENCY_RETRY_SECONDS]; // When to ask again.
+            }
+            elseif ($g2mlApiIdempotency['state'] === 'unfinished') // It stopped part-way or failed unexpectedly.
+            {
+                $g2mlApiIdempotencyRefusal = [409, 'The first call with this Idempotency-Key did not finish, so it may or may not have made a link. List your links before sending it again with a new value.', 'idempotency_unfinished']; // Status, words, name.
+            }
+            elseif ($g2mlApiIdempotency['state'] === 'removed') // It succeeded, but its reply was erased.
+            {
+                $g2mlApiIdempotencyRefusal = [409, 'This call succeeded before, but its stored reply has been removed. Nothing new was made.', 'idempotency_reply_removed']; // Status, words, name.
+            }
+            elseif ($g2mlApiIdempotency['state'] !== 'claimed') // The database could not say.
+            {
+                $g2mlApiIdempotencyUnreadable = g2ml_apiUnreadableError(); // The one "try again" answer.
+                $g2mlApiIdempotencyRefusal    = [503, $g2mlApiIdempotencyUnreadable->getMessage(), $g2mlApiIdempotencyUnreadable->getErrorCode()]; // Never ignore the header.
+                $g2mlApiIdempotencyHeaders    = ['Retry-After' => (string) G2ML_API_UNAVAILABLE_RETRY_SECONDS]; // When to ask again.
+            }
+        }
+
+        if ($g2mlApiIdempotencyRefusal !== null) // The call does not run.
+        {
+            g2mlApiV1FinishRequest( // Log, reply and stop.
+                g2ml_apiErrorBody($g2mlApiIdempotencyRefusal[0], $g2mlApiIdempotencyRefusal[1], null, $g2mlApiIdempotencyRefusal[2]), // The refusal.
+                $g2mlApiIdempotencyRefusal[0], // Its status.
+                $g2mlApiKeyUID,
+                $g2mlApiEndpointForLog,
+                $g2mlApiMethod,
+                $g2mlApiRequestStart,
+                $g2mlApiDecodedBody,
+                $g2mlApiIdempotencyHeaders
+            );
+        }
+    }
+}
+
+// ============================================================================
 // 🎯 Step 10: Invoke the handler
 // ============================================================================
 $g2mlApiContext = [ // What every handler is given.
@@ -819,6 +909,11 @@ try
     {
         $g2mlApiExtraMeta = $g2mlApiResponseData['_meta'];
         unset($g2mlApiResponseData['_meta']);
+    }
+
+    if ($g2mlApiIdempotency !== null) // A named call: keep the reply before sending it (#440).
+    {
+        g2ml_apiIdempotencyStore($g2mlApiIdempotency, (string) $g2mlApiKeyRow['orgHandle'], $g2mlApiResponseData, $g2mlApiSuccessStatus); // For a repeat.
     }
 
     // Wrap the answer in the standard reply, with the request id and the rate-limit figures.
@@ -847,6 +942,18 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
     // this status and message deliberately, so it is safe to send verbatim
     // (unlike the generic 500 path below, which never leaks its cause).
     $g2mlApiErrorHeaders = null; // No extra headers for most errors.
+
+    if ($g2mlApiIdempotency !== null) // A named call that was refused (#440).
+    {
+        if ($g2mlApiHandlerException->getHttpStatusCode() === 500) // An unexpected fault: a link may exist.
+        {
+            g2ml_apiIdempotencyUnfinished($g2mlApiIdempotency, 500); // The name stays taken.
+        }
+        else
+        {
+            g2ml_apiIdempotencyRelease($g2mlApiIdempotency, $g2mlApiHandlerException->getHttpStatusCode()); // Nothing was made.
+        }
+    }
 
     if ($g2mlApiHandlerException->getHttpStatusCode() === 503) // "Try again": say when (#434).
     {
@@ -879,6 +986,11 @@ catch (Throwable $g2mlApiHandlerError)
 {
     // Never leak the underlying cause to the client — log it server-side only.
     g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ' (request ' . G2ML_API_REQUEST_ID . '): ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage())); // With the id a caller can quote.
+
+    if ($g2mlApiIdempotency !== null) // A named call that failed unexpectedly (#440).
+    {
+        g2ml_apiIdempotencyUnfinished($g2mlApiIdempotency, 500); // A link may have been made.
+    }
 
     // Never show the cause to the caller: answer a generic 500.
     g2mlApiV1FinishRequest(

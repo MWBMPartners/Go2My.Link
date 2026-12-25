@@ -108,6 +108,7 @@ Schema files are located in `web/_sql/schema/`.
 | Table | Purpose |
 | --- | --- |
 | `tblAPIKeys` | 🔑 API key storage and metadata. Whether a key may be made or used also depends on the organisation's plan having API access (#328; see `docs/API.md`). Seed `083_api_plan_access_translations.sql` holds the words for it |
+| `tblAPIIdempotency` | 🔁 Safe retries of API creates (#440): see the section below. Rows are kept; stored replies are emptied |
 | `tblAPIRequestLog` | 📋 API request audit trail. `requestId` is the id the reply carried (#437). The index on key, status and time keeps the rate limiter from reading refused calls (#449). Existing databases: migration `065_api_request_log.sql` |
 
 #### 📄 LinksPage
@@ -592,6 +593,16 @@ row per erasure (who asked and when, nothing that was erased); the daily limit
 link's history. Code that reads links leaves erased ones out with `g2ml_linkNotErasedSQL()`, and
 `tests/unit/link_erased_readers_test.php` fails when a new file forgets. Existing databases:
 migration `064_link_erasure.sql`, then the procedure, then the code.
+
+## 🔁 Safe Retries of API Creates (#440)
+
+`tblAPIIdempotency` holds one row for each API create call that sent an `Idempotency-Key` header: the key,
+a fingerprint of the header's value and of the request, what happened, and (for a success only) the reply's
+data, so that a repeat is answered the same way. `activeKeyHash` is set while the name is taken; the unique
+key over (`apiKeyUID`, `activeKeyHash`) stops two calls claiming one name. **No row is ever deleted.** After
+24 hours, or after a refusal, `activeKeyHash` becomes `NULL` and `replyData` is emptied. `replyData` is also
+emptied when its link is erased or its owner's account is erased. The work is in
+`web/_functions/api_idempotency.php`. Existing databases: migration `067_api_idempotency.sql`.
 
 ## 🗓️ Daily Click Counts (#256)
 

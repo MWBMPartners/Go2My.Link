@@ -55,7 +55,7 @@ require_once dirname(__DIR__) . '/openapi_helpers.php'; // Reading and checking 
  * @param  string|null $body    The raw request body.
  * @return array{status: int, headers: string, text: string}
  */
-function g2mlOpenapi_send(string $key, string $method, string $route, string $query = '', ?string $body = null): array
+function g2mlOpenapi_send(string $key, string $method, string $route, string $query = '', ?string $body = null, string $extraHeaders = ''): array
 {
     $site    = g2mlDebugTest_site(); // The running copy.
     $headers = "Host: localhost\r\nContent-Type: application/json\r\n"; // The local name, so plain HTTP is allowed.
@@ -64,6 +64,8 @@ function g2mlOpenapi_send(string $key, string $method, string $route, string $qu
     {
         $headers .= 'X-API-Key: ' . $key . "\r\n"; // As a header.
     }
+
+    $headers .= $extraHeaders; // Any others, each ending in a new line.
 
     $http = ['method' => $method, 'header' => $headers, 'ignore_errors' => true, 'timeout' => 30]; // Keep error replies.
 
@@ -87,7 +89,7 @@ function g2mlOpenapi_send(string $key, string $method, string $route, string $qu
  * @param  string                     $operation  "METHOD path" as the description has it.
  * @param  int                        $status     The status expected.
  * @param  string                     $key        The API key.
- * @param  array<string, mixed>       $options    'code', 'query' (array), 'body' (array or raw text).
+ * @param  array<string, mixed>       $options    'code', 'query' (array), 'body' (array or raw text), 'headers' (text).
  * @return object                                 The decoded reply.
  */
 function g2mlOpenapi_call(string $operation, int $status, string $key, array $options = []): object
@@ -118,7 +120,14 @@ function g2mlOpenapi_call(string $operation, int $status, string $key, array $op
         }
     }
 
-    $reply = g2mlOpenapi_send($key, $method, $route, $query, $body); // The real answer.
+    $extra = ''; // No extra headers.
+
+    if (isset($options['headers'])) // Some were asked for.
+    {
+        $extra = (string) $options['headers']; // As given.
+    }
+
+    $reply = g2mlOpenapi_send($key, $method, $route, $query, $body, $extra); // The real answer.
     $label = $operation . ' ' . $query . ' -> ' . $reply['status']; // For messages.
 
     assert_same($status, $reply['status'], $label . ' ' . $reply['text']); // The status expected.
@@ -148,6 +157,14 @@ function g2mlOpenapi_call(string $operation, int $status, string $key, array $op
     {
         assert_contains('Retry-After:', $reply['headers'], $label); // The header is there.
         assert_true(isset($response['headers']['Retry-After']), $label . ': Retry-After is not described'); // And described.
+    }
+
+    foreach (['Retry-After', 'Idempotency-Replayed'] as $header) // Headers that must be described when sent (#440).
+    {
+        if (str_contains($reply['headers'], $header . ':') && !($status === 503 && $decoded->error->error_code === 'api_disabled')) // It was sent.
+        {
+            assert_true(isset($response['headers'][$header]), $label . ': ' . $header . ' is not described'); // So it is described.
+        }
     }
 
     if (isset($options['query']) && $status < 300) // Values the server accepted.
@@ -312,6 +329,12 @@ test('#429: creating, reading, changing, listing and removing links reply as des
     g2mlOpenapi_call('POST urls', 422, $f['all'], ['body' => ['destination_url' => 'https://example.com/', 'title' => str_repeat('t', 256)]]); // One character too long.
     g2mlOpenapi_call('POST urls', 400, $f['all'], ['body' => '{not json']); // Unreadable body.
 
+    $named = ['body' => ['destination_url' => 'https://example.com/named'], 'headers' => "Idempotency-Key: contract-440\r\n"]; // A create with a name (#440).
+    g2mlOpenapi_call('POST urls', 201, $f['all'], $named); // Made.
+    g2mlOpenapi_call('POST urls', 201, $f['all'], $named); // Replayed.
+    g2mlOpenapi_call('POST urls', 409, $f['all'], ['body' => ['destination_url' => 'https://example.com/other'], 'headers' => $named['headers']]); // The name again, for something else.
+    g2mlOpenapi_call('POST urls', 400, $f['all'], ['body' => $named['body'], 'headers' => "Idempotency-Key: two words\r\n"]); // Not a usable name.
+
     // The CueRCode example, with the integration off and then on.
     $qr                     = $examples['cuercodeQrLink']['value']; // As written.
     $qr['qr_external_uuid'] = sprintf('%s-0000-4000-8000-%012d', substr(md5($f['mark']), 0, 8), 1); // Unused.
@@ -376,6 +399,11 @@ test('#429: a bulk create replies as described', function () use ($db): void // 
 
     g2mlOpenapi_call('POST urls/bulk', 422, $f['all'], ['body' => ['items' => []]]); // An empty list is refused.
     g2mlOpenapi_call('POST urls/bulk', 400, $f['all'], ['body' => '{']); // Unreadable body.
+
+    $named = ['body' => ['items' => [['destination_url' => 'https://example.com/named-bulk']]], 'headers' => "Idempotency-Key: contract-440-bulk\r\n"]; // A bulk create with a name (#440).
+    g2mlOpenapi_call('POST urls/bulk', 201, $f['all'], $named); // Made.
+    g2mlOpenapi_call('POST urls/bulk', 201, $f['all'], $named); // Replayed.
+    g2mlOpenapi_call('POST urls/bulk', 409, $f['all'], ['body' => ['items' => [['destination_url' => 'https://example.com/other']]], 'headers' => $named['headers']]); // The name again, for something else.
 });
 
 test('#429: the two analytics routes reply as described', function () use ($db): void // The test runner's case.

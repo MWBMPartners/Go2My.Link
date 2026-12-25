@@ -872,6 +872,11 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // Upgrade backups past their seven days go whatever the switch says (D-126).
     $backupsReport = g2ml_retentionPurgeUpgradeBackups(); // This copy's own folder.
 
+    // Stored API replies over a day old are emptied whatever the switch says
+    // (#440): the data inventory states how long they are kept. No row goes.
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Not every caller has loaded it.
+    $repliesReport = g2ml_apiIdempotencyEmptyExpired($batchSize, $deadline); // Addresses in old replies.
+
     // The master switch for the sweeps that are not always run.
     $enforcementEnabled = getSetting('retention.enforcement_enabled', false);
 
@@ -884,17 +889,18 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         // Only the sweeps that always run.
         $report = [
             'enabled' => false,
-            'partial' => ($formsReport['partial'] || $erasureReport['partial'] || !empty($handOversReport['partial']) || $strayReport['partial']),
+            'partial' => ($formsReport['partial'] || $erasureReport['partial'] || !empty($handOversReport['partial']) || $strayReport['partial'] || $repliesReport['partial']),
             'forms'   => $formsReport,
             'erasure' => $erasureReport,
             'testHandOvers' => $handOversReport, // The test sites' hand-overs (#357).
             'expiredRoles'  => $rolesReport, // Stored roles written back (#382).
             'strayExports'  => $strayReport, // Stray export files (#366).
             'upgradeBackups' => $backupsReport, // Old upgrade backups (#383 W6).
+            'idempotency'    => $repliesReport, // Old stored API replies emptied (#440).
         ];
 
         // A failed delete is counted here too (#342).
-        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport, $backupsReport, $erasureReport['linkHistory']]); // A failed one is counted.
+        return g2ml_retentionAddFailureCount($report, [$formsReport, $handOversReport, $strayReport, $rolesReport, $backupsReport, $repliesReport, $erasureReport['linkHistory']]); // A failed one is counted.
     }
 
     // 0 means never, which is the default: nothing is removed by age (D-065).
@@ -954,7 +960,7 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
     // Assume the run finished in time.
     $partial = false;
 
-    $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport, $handOversReport]; // Any of these may have run out of time.
+    $partialCandidates = [$messagesReport, $anonymiseReport, $purgeReport, $exportReport, $formsReport, $erasureReport, $errorRecordsReport, $invitationsReport, $consentReport, $handOversReport, $repliesReport]; // Any of these may have run out of time.
 
     // Note that the run stopped early when any sweep did.
     foreach ($partialCandidates as $subReport)
@@ -987,11 +993,13 @@ function g2ml_cronRunRetentionJob(int $timeBudgetSeconds, int $batchSize, bool $
         'expiredRoles'    => $rolesReport, // How many were written back.
         // Upgrade backups past their seven days (#383 W6).
         'upgradeBackups'  => $backupsReport, // How many were removed.
+        // Stored API replies over a day old (#440).
+        'idempotency'     => $repliesReport, // How many were emptied.
     ];
 
     // Count every sweep that could not do its work, so that the run's record
     // and the address's answer say so (#342).
-    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport, $backupsReport, $erasureReport['linkHistory']]); // A failed delete or write is counted.
+    return g2ml_retentionAddFailureCount($report, [$formsReport, $anonymiseReport, $purgeReport, $exportReport, $errorRecordsReport, $invitationsReport, $consentReport, $messagesReport, $handOversReport, $rolesReport, $backupsReport, $repliesReport, $erasureReport['linkHistory']]); // A failed delete or write is counted.
 }
 
 /**
@@ -2375,6 +2383,8 @@ function g2ml_cronMaybeRunProbabilisticRetention(?string $environment = null, ?s
         g2ml_retentionErasureFollowUps($offDeadline);
         g2ml_retentionSweepStrayExportFiles($offDeadline); // Half-written or unrecorded export files (#366).
         g2ml_retentionPurgeUpgradeBackups(); // Upgrade backups past seven days (D-126).
+        require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Not every caller has loaded it.
+        g2ml_apiIdempotencyEmptyExpired($offBatchSize, $offDeadline); // Stored API replies over a day old (#440).
 
         // Nothing more is run in this request.
         return;

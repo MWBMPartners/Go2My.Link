@@ -821,6 +821,35 @@
             "note": "Creates tblLinkErasures, the record of short links erased through the API (#447). An existing database gets it from migration 064."
         },
         {
+            "file": "schema/067_api_idempotency.sql",
+            "kind": "schema",
+            "when": "fresh",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "table",
+                    "table": "tblAPIIdempotency"
+                }
+            ],
+            "probeBecause": "The table check names what this file adds; when it is there, the file has run.",
+            "touches": [
+                "tblAPIIdempotency"
+            ],
+            "after": [
+                "schema/031_api.sql"
+            ],
+            "note": "Creates tblAPIIdempotency, for safe retries of API creates (#440). An existing database gets it from migration 067."
+        },
+        {
             "file": "procedures/sp_generateShortCode.sql",
             "kind": "procedure",
             "when": "both",
@@ -5357,6 +5386,43 @@
             ],
             "after": [],
             "note": "Adds tblAPIRequestLog.requestId and its index (#437) and the rate limiter's index on key, status and time (#449), each only when missing. Before or after the code. Run it at a quiet time: every API call writes to the table. Its undo file (migrations_undo/065_api_request_log.sql) is not a step."
+        },
+        {
+            "file": "migrations/067_api_idempotency.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "before-code",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "table",
+                    "table": "tblAPIIdempotency"
+                },
+                {
+                    "check": "index",
+                    "table": "tblAPIIdempotency",
+                    "index": "UQ_apiidem_key_name"
+                },
+                {
+                    "check": "index",
+                    "table": "tblAPIIdempotency",
+                    "index": "IDX_apiidem_expiry"
+                }
+            ],
+            "probeBecause": "The table check and the two index checks name what this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblAPIIdempotency"
+            ],
+            "after": [],
+            "note": "Creates tblAPIIdempotency, for safe retries of API creates (#440). Run it before the code: until then a create that sends an Idempotency-Key header is refused with 503."
         },
         {
             "file": "dry_run.sql",

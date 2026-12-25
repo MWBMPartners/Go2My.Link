@@ -464,6 +464,10 @@ function g2ml_linkEraseInTransaction(mysqli $db, string $code, string $orgHandle
 
     g2ml_linkErasureRemoveRelated($db, $urlUID); // What hung off it.
 
+    // A stored reply from the call that made it holds its address too (#440).
+    require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Not every caller has loaded it.
+    g2ml_apiIdempotencyEmptyForLink($db, $orgHandle, (string) $link['shortCode']); // Emptied in the same transaction.
+
     // The record, written in the same transaction, so nothing is erased unrecorded.
     g2ml_erasureRun( // Run it, throwing on error.
         $db, // The same transaction.

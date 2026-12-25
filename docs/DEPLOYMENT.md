@@ -1127,7 +1127,7 @@ setup wizard imports into the database you name (any name), listed here for
 reference. No migration is part of a new installation.
 
 1. 🚨 The database's collation is checked first — see below
-2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
+2. 📋 All **25** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
 4. 🌱 All **101** seed files from `web/_sql/seeds/`, in order — the
@@ -1212,8 +1212,8 @@ reference. No migration is part of a new installation.
    `for f in web/_sql/seeds/*.sql` loop picks up all 101 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 101 seeds,
-> 45 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 101 seeds,
+> 46 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -2069,6 +2069,13 @@ before and the log holds no request ids. **Until it has run, expect noise in the
 API call first tries to store the request id, which fails and is logged (`Unknown column 'requestId'`), and
 the row is then written without it. The lines stop once the migration has run. Then apply seed `143_link_creates_limit.sql`.
 
+#### 🔁 Migration `067` — safe retries of API creates (#440)
+
+Run `web/_sql/migrations/067_api_idempotency.sql` **before** uploading the code. It adds one new table,
+`tblAPIIdempotency`, and changes nothing already there. Until it has run, the API works as before except that a
+create call which sends an `Idempotency-Key` header is refused with "try again" (`503`): the header is never
+silently ignored. There is no seed to apply.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2623,6 +2630,7 @@ including the right to create a stored procedure.
 | `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
 | `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
 | `065` | Removes the request id column and the two indexes only when no request id is stored (they age out with the log) |
+| `067` | Removes `tblAPIIdempotency` only when it is empty: its rows are kept records |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |

@@ -46,7 +46,7 @@ Complete **all** items before beginning the migration:
 
 ### 📁 Application Files
 
-- [ ] All 24 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`, `064`) are current and tested
+- [ ] All 25 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`, `064`, `067`) are current and tested
 - [ ] All 101 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
@@ -136,6 +136,7 @@ Step A21:  web/_sql/schema/055_test_copy_values.sql
 Step A22:  web/_sql/schema/057_test_copy_access.sql
 Step A23:  web/_sql/schema/060_upgrade_ledger.sql
 Step A24:  web/_sql/schema/064_link_erasures.sql
+Step A25:  web/_sql/schema/067_api_idempotency.sql
 ```
 
 ⚠️ **A7 (`015_account_types.sql`) is not optional** — its absence was

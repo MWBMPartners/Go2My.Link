@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔁 API: a create can be repeated safely (#440)
+
+- `POST /urls` and `POST /urls/bulk` take an optional `Idempotency-Key` header. Sending the same call again with
+  the same value within 24 hours gives the same answer, marked `Idempotency-Replayed: true`, and makes nothing
+  new. A different call with a used value is refused (`409`), and so is a repeat while the first is still running
+  or when it stopped part-way.
+- The stored reply is emptied after 24 hours, when its link is erased, and when the account is erased. Rows are
+  kept. Needs migration `067_api_idempotency.sql`; without it, a call that sends the header gets `503`.
+
 ### 🛑 The only global administrator is not erased (#461, D-173), and password changes are limited (#462)
 
 - A global administrator who is the only one that can be relied on may still ask to be erased. The request is

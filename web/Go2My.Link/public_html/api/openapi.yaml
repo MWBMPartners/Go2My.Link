@@ -253,6 +253,32 @@ info:
     now `429` rather than `401`, it stops feeding the very count that
     tripped the guard.
 
+    ### Safe retries (`Idempotency-Key`)
+
+    If the reply to a create is lost, you cannot tell whether the link was
+    made. Send `POST /urls` and `POST /urls/bulk` with an `Idempotency-Key`
+    header, a value of your own that you never reuse for another request (a
+    UUID is a good one). Sending the same request again with the same value
+    then gives the same status and `data`, with the header
+    `Idempotency-Replayed: true`, and makes nothing new. A repeated call
+    still counts towards the request limits, but not towards the limit on
+    links made in an hour.
+
+    - A value belongs to one API key and is kept for **24 hours**.
+    - "The same request" means the same route and the same JSON body; spacing
+      and the order of an object's fields do not matter.
+    - Only successful replies are kept. After a refusal, or a `503`, the value
+      is free: send the corrected or same request with it.
+    - After a `500`, or if the first call stopped part-way, the value answers
+      `409` `idempotency_unfinished`: check with `GET /urls` what was made,
+      then use a new value.
+    - A bulk reply is replayed whole, its failed rows included. Send failed
+      rows again in a new request with a new value.
+    - The stored reply is removed when its link is erased; the value then
+      answers `409` `idempotency_reply_removed`.
+    - If the service cannot keep track of the value just then, the call is
+      refused with `503` rather than run without it.
+
     ### Response envelope
 
     Every reply from the API, on every endpoint, has one of exactly two shapes:
@@ -321,6 +347,11 @@ info:
     | `tags_not_saved` | 503 | Not every tag was saved; other changes were. Send the same request again. |
     | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
     | `create_limit_busy` | 503 | Another call with this key is still making links. Nothing was made. Try again. |
+    | `idempotency_key_invalid` | 400 | The `Idempotency-Key` header is not 1 to 255 visible ASCII characters. |
+    | `idempotency_key_reused` | 409 | That `Idempotency-Key` was used for a different request. |
+    | `idempotency_in_progress` | 409 | The first call with that `Idempotency-Key` is still running. Wait, then send it again. |
+    | `idempotency_unfinished` | 409 | The first call with that `Idempotency-Key` did not finish. A link may or may not have been made. |
+    | `idempotency_reply_removed` | 409 | The call succeeded before, but its stored reply was removed. Nothing new was made. |
     | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
     | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
     | `alias_taken` | 409 | The custom code is in use. |
@@ -627,6 +658,7 @@ paths:
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
@@ -651,6 +683,9 @@ paths:
       responses:
         "201":
           description: The short URL (or CueRCode QR-link) was created.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
           content:
             application/json:
               schema:
@@ -683,7 +718,15 @@ paths:
             verified default short domain, by your organisation on that
             domain. OR — CueRCode create only —
             `qr_external_uuid` is already linked to a different short URL
-            (`field: "qr_external_uuid"`).
+            (`field: "qr_external_uuid"`). OR, with an `Idempotency-Key`
+            header: the value was used for a different request, its first call
+            is still running or did not finish, or its stored reply was removed
+            (see "Safe retries").
+          headers:
+            Retry-After:
+              description: Sent with `idempotency_in_progress`. Seconds to wait before sending the request again.
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -885,6 +928,7 @@ paths:
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
+        - $ref: "#/components/parameters/IdempotencyKeyParam"
       requestBody:
         required: true
         content:
@@ -905,6 +949,9 @@ paths:
           description: |
             The batch was processed (individual rows may still have
             failed — see `data.results[].success`).
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
           content:
             application/json:
               schema:
@@ -918,6 +965,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
         "422":
           description: |
             `items` is missing, not a list-shaped array, empty, or exceeds
@@ -1204,6 +1253,19 @@ components:
         type: string
         enum: [json, xml]
         default: json
+    IdempotencyKeyParam:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Your own name for this request, 1 to 255 visible ASCII characters with
+        no spaces (anything else is `400`). Sending the same request again with
+        the same value within 24 hours gives the same answer and makes nothing
+        new. See "Safe retries".
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
     AnalyticsFromParam:
       name: from
       in: query
@@ -1268,12 +1330,38 @@ components:
         type: integer
         minimum: 0
         default: 10
+  headers:
+    IdempotencyReplayed:
+      description: Sent, as `true`, when this reply repeats an earlier one made with the same `Idempotency-Key`. Nothing new was made.
+      schema:
+        type: string
+        enum: ["true"]
   responses:
+    IdempotencyConflict:
+      description: |
+        Only with an `Idempotency-Key` header: the value was used for a
+        different request (`idempotency_key_reused`), its first call is still
+        running (`idempotency_in_progress`) or did not finish
+        (`idempotency_unfinished`), or its stored reply was removed
+        (`idempotency_reply_removed`). See "Safe retries".
+      headers:
+        Retry-After:
+          description: Sent with `idempotency_in_progress`. Seconds to wait before sending the request again.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+        application/xml:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
     BadRequest:
       description: |
         The body is not JSON, or is a single value (a string, number, `true`,
         `false` or `null`) rather than an object or a list. An empty body is
-        not refused here.
+        not refused here. A create with an unusable `Idempotency-Key` header
+        answers `400` too (`idempotency_key_invalid`).
       content:
         application/json:
           schema:

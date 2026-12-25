@@ -1,7 +1,7 @@
 # Go2My.Link — API Documentation
 
 > An overview of the public API, written for a person deciding whether and how to use it.
-> **Last checked against the code:** 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
+> **Last checked against the code:** 2026-12-25 (#440); 2026-12-23 (#436, #429); the plan rule was added and checked on 2026-11-28 (#328).
 
 ## 📋 Overview
 
@@ -340,6 +340,25 @@ its own, and the reply's `results` array says what happened to each one, so a si
 does not lose the rest. The link allowance is applied per row. A title over 255 characters
 fails that row with `validation_failed`.
 
+**Safe retries** (#440). If a reply to a create is lost, you cannot tell whether the link was made.
+Send `POST /urls` or `POST /urls/bulk` with an `Idempotency-Key` header, a value you never use for
+another request (a UUID is a good one; 1 to 255 visible ASCII characters, no spaces). The same
+request with the same value then gets the same status and `data`, with
+`Idempotency-Replayed: true`, and nothing new is made. A value belongs to one API key and is kept
+for 24 hours.
+
+| Refusal | `error_code` | What to do |
+| --- | --- | --- |
+| `400` | `idempotency_key_invalid` | Fix the value |
+| `409` | `idempotency_key_reused` | That value was used for a different request: use a new one |
+| `409` | `idempotency_in_progress` | The first call is still running: wait for `Retry-After`, send it again |
+| `409` | `idempotency_unfinished` | The first call stopped part-way or ended in `500`: check `GET /urls`, then use a new value |
+| `409` | `idempotency_reply_removed` | It succeeded before, and the stored reply has since been removed (the link was erased) |
+| `503` | `service_unavailable` | The value could not be tracked, so nothing was run: try again |
+
+Only successful replies are kept: after a refusal or a `503` the same value may be used again. A
+bulk reply is replayed whole, failed rows included, so send failed rows again with a new value.
+
 **The link allowance** counts switched-on links: your organisation's together, or, for a key
 belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
 `POST /urls` replies `403`, and each bulk row that does not fit fails with the same message. If
@@ -441,7 +460,7 @@ The per-link route takes `from`, `to`, `bucket` (`day`, `week` or `month`), `lim
 | 🔒 401 | No key, or the key is invalid, expired, withdrawn, suspended, its owner or organisation is inactive, its owner is no longer an administrator of the organisation, or it is paused until its owner confirms their email address, sets a new password or accepts the Terms |
 | 🚫 403 | The plan does not include API access or the country breakdown, or the key lacks the permission this route needs, or the limit on switched-on links is reached, or a QR link was asked for while the CueRCode integration is switched off, or the request was sent over plain HTTP (`https_required`) |
 | 🔍 404 | No such route, or no such link *for you* |
-| ⚔️ 409 | Something clashes — usually a custom ending already in use |
+| ⚔️ 409 | Something clashes — usually a custom ending already in use, or an `Idempotency-Key` value that cannot be used (see "Safe retries") |
 | 📦 413 | On `POST` and `PUT`: the request body is over 1 MB (`body_too_large`). It is not read further or logged |
 | 📋 422 | A value you sent is not acceptable. `error.field` names it |
 | ⏱️ 429 | Too many requests, or the key has made too many links this hour. Check `Retry-After` |

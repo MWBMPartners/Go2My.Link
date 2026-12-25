@@ -410,6 +410,7 @@ require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'user_time.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_response.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_auth.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_ratelimit.php';
+require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Safe retries of creates (#440).
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'dnt.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'adult_content.php';
 require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'geolocation.php';

@@ -191,7 +191,7 @@ function g2mlOasUnit_scopeRows(string $text): array
 /**
  * The routes of the front controller, as "METHOD path" => scope and status.
  *
- * @return array<string, array{scope: string|null, status: int}>
+ * @return array<string, array{scope: string|null, status: int, idempotent: bool}>
  */
 function g2mlOasUnit_routes(): array
 {
@@ -215,7 +215,7 @@ function g2mlOasUnit_routes(): array
             $status = (int) $match[1]; // That status.
         }
 
-        $routes[$entry[1]] = ['scope' => $scope, 'status' => $status]; // Keep it.
+        $routes[$entry[1]] = ['scope' => $scope, 'status' => $status, 'idempotent' => preg_match("/'idempotent'\\s*=>\\s*true/", $entry[2]) === 1]; // Keep it.
     }
 
     return $routes; // Every route.
@@ -356,6 +356,11 @@ test('#429: each operation lists the status codes its code can give, and no othe
             $expected[] = 413; // It may be over 1 MB (#439).
         }
 
+        if ($route['idempotent']) // It takes an Idempotency-Key (#440).
+        {
+            $expected[] = 409; // The value can be refused.
+        }
+
         preg_match_all('/new G2mlApiHandlerException\(\s*([^,]+),/', $code, $thrown); // What the handler refuses with.
 
         foreach ($thrown[1] as $status) // Each refusal.
@@ -395,6 +400,24 @@ test('#429: each request body lists exactly the fields the code reads', function
 
         assert_same($read, $described, $schema . ' fields'); // Both directions.
     }
+});
+
+test('#440: the operations that take an Idempotency-Key, and only those, describe the header and the replay', function (): void // The test runner's case.
+{
+    $operations = g2mlOas_operations(); // The description.
+
+    foreach (g2mlOasUnit_routes() as $name => $route) // Each route.
+    {
+        assert_same($route['idempotent'], isset($operations[$name]['parameters']['Idempotency-Key']), $name . ' Idempotency-Key parameter'); // Described where taken.
+        assert_same($route['idempotent'], isset($operations[$name]['responses'][(string) $route['status']]['headers']['Idempotency-Replayed']), $name . ' replay header'); // And the reply header.
+
+        if ($route['idempotent']) // One of them.
+        {
+            assert_same('header', $operations[$name]['parameters']['Idempotency-Key']['in'], $name); // A header.
+        }
+    }
+
+    assert_true(g2mlOasUnit_routes()['POST urls']['idempotent'] && g2mlOasUnit_routes()['POST urls/bulk']['idempotent'], 'the two creates'); // Both creates.
 });
 
 test('#429: the default "limit" values match the code', function (): void // The test runner's case.
