@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS `tblAPIKeys` (
         COMMENT 'When this key expires (NULL = never)',
 
     `isActive`              TINYINT(1) UNSIGNED NOT NULL DEFAULT 1,
+
+    `revokedAt`             DATETIME            DEFAULT NULL
+        COMMENT 'When the key was withdrawn (UTC); NULL while it has not been, or before #438',
+
+    `revokedByUserUID`      BIGINT UNSIGNED     DEFAULT NULL
+        COMMENT 'tblUsers.userUID of who withdrew the key (#438); NULL if not known',
+
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updatedAt`             DATETIME            DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -65,12 +72,19 @@ CREATE TABLE IF NOT EXISTS `tblAPIKeys` (
     INDEX `IDX_api_key_user` (`userUID`),
     INDEX `IDX_api_key_org` (`orgHandle`),
     INDEX `IDX_api_key_active` (`isActive`),
+    INDEX `IDX_api_key_revoked_by` (`revokedByUserUID`),
 
     CONSTRAINT `FK_apikey_user`
         FOREIGN KEY (`userUID`)
         REFERENCES `tblUsers` (`userUID`)
         ON UPDATE CASCADE
         ON DELETE CASCADE,
+
+    CONSTRAINT `FK_apikey_revoked_by`
+        FOREIGN KEY (`revokedByUserUID`)
+        REFERENCES `tblUsers` (`userUID`)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL,
 
     CONSTRAINT `FK_apikey_org`
         FOREIGN KEY (`orgHandle`)

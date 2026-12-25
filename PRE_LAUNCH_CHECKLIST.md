@@ -123,6 +123,7 @@
 | A94 🟠 | **Emergency access (#456, D-172).** (1) Apply seed `web/_sql/seeds/141_emergency_access_words.sql`, then upload the code. (2) On the real host, try "Restore an administrator" on your own account once, both by e-mail and shown on screen, reading the code file through the file manager. (3) Apply seed `142_global_admin_page_words.sql`, then add a second global administrator on `/staff/global-administrators` (#457). (4) Read the new page, e-mails and dashboard warnings (part of A3). | ⏳ owner action |
 | A95 🟠 | **API request handling (#437, #439, #449, #451, D-174).** On every existing database: run `web/_sql/migrations/065_api_request_log.sql` at a quiet time and apply seed `143_link_creates_limit.sql` (`docs/DEPLOYMENT.md`, "Migration `065`"). | ⏳ owner action |
 | A96 🟠 | **On the real host, check plain HTTP to the API is refused, not redirected (#439).** `curl -i http://go2my.link/api/v1/ping` (send no key) must answer `403` with `https_required`, not `301`; `curl -i http://go2my.link/` must still redirect. The tests read the rule in `.htaccess`; no web server has run it. | ⏳ owner action |
+| A97 🟠 | **E-mails about API keys (#438).** On every existing database: run `web/_sql/migrations/066_api_key_withdrawal.sql` and apply seed `144_api_key_notice_words.sql` (`docs/DEPLOYMENT.md`, "Migration `066`"), then upload the code. On the real host, make and withdraw a test key and check both e-mails arrive. | ⏳ owner action |
 
 ---
 

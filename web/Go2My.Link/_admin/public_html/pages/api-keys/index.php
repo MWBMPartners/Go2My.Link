@@ -68,6 +68,8 @@
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347).
 require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'log_redaction.php'; // Loaded here too.
+// g2ml_apiKeyTell(): records and e-mails a key made or withdrawn (#438).
+require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'api_key_notices.php'; // The page loads it itself.
 
 // Use the translated page title and description when translation is available, otherwise plain ones.
 if (function_exists('__')) {
@@ -376,6 +378,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                                 g2ml_serverLog('[Go2My.Link] WARNING: could not remember a new API key result for a repeated form (#291).');
                             }
                         }
+
+                        // Record it and tell the administrators (#438). Only here: a repeated form, above, makes nothing.
+                        if (isset($created['apiKeyUID']))
+                        {
+                            g2ml_apiKeyTell('created', (int) $created['apiKeyUID'], $orgHandle, (int) $currentUser['userUID']); // Never stops the page.
+                        }
                     }
                     else
                     {
@@ -403,13 +411,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST')
                 }
                 else
                 {
-                    $revoked = g2ml_apiRevokeKey($apiKeyUID, $orgHandle);
+                    $revoked = g2ml_apiRevokeKey($apiKeyUID, $orgHandle, (int) $currentUser['userUID']);
 
                     // On success say so and ask for a redirect; otherwise say the key could not be found.
                     if ($revoked)
                     {
                         $actionSuccess = 'API key revoked.';
                         $GLOBALS['_g2ml_after_save'] = ['revoked' => true];
+
+                        // Record it and tell the administrators (#438). A second withdrawal gets no further than the line above.
+                        g2ml_apiKeyTell('revoked', $apiKeyUID, $orgHandle, (int) $currentUser['userUID']); // Never stops the page.
                     }
                     else
                     {

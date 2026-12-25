@@ -1130,7 +1130,7 @@ reference. No migration is part of a new installation.
 2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **101** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **102** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    seventy-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1207,13 +1207,14 @@ reference. No migration is part of a new installation.
    `138_help_lookup_wording.sql`,
    `139_session_cookie_wording.sql`,
    `140_link_erasure.sql`, `141_emergency_access_words.sql`,
-   `142_global_admin_page_words.sql` and `143_link_creates_limit.sql` (see the table below for
+   `142_global_admin_page_words.sql`,
+   `143_link_creates_limit.sql` and `144_api_key_notice_words.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 101 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 102 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 101 seeds,
-> 45 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-25: 24 schema files, 2 stored procedures, 102 seeds,
+> 46 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1417,9 +1418,10 @@ key names instead of words:
 | `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
 | `142_global_admin_page_words.sql` | #457: the words for the staff page that adds and removes global administrators, its menu entry and e-mail; the dashboard's one-administrator warning now points at the page. Apply after `141`. No table change | The words show as translation keys |
 | `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
+| `144_api_key_notice_words.sql` | #438: the words of the e-mails sent when an API key is made or withdrawn. Plain `INSERT IGNORE`. Apply before uploading the code | The e-mails use the same English built into the code |
 
-All eighty are safe to run more than once and safe on a database that already has them.
-Sixty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+All eighty-one are safe to run more than once and safe on a database that already has them.
+Sixty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2069,6 +2071,13 @@ before and the log holds no request ids. **Until it has run, expect noise in the
 API call first tries to store the request id, which fails and is logged (`Unknown column 'requestId'`), and
 the row is then written without it. The lines stop once the migration has run. Then apply seed `143_link_creates_limit.sql`.
 
+#### 🔑 Migration `066` — when an API key was withdrawn, and by whom (#438)
+
+Run `web/_sql/migrations/066_api_key_withdrawal.sql`, then apply seed `144_api_key_notice_words.sql`, then
+upload the code. It adds two columns to `tblAPIKeys`, which is small. The code also works without it: keys are
+made, withdrawn and e-mailed about as described, but no date or name of who withdrew a key is kept. Keys
+withdrawn before it have no date. It is safe to run more than once.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2623,6 +2632,7 @@ including the right to create a stored procedure.
 | `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
 | `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
 | `065` | Removes the request id column and the two indexes only when no request id is stored (they age out with the log) |
+| `066` | Removes the two withdrawal columns, their index and link only when no key has a date or name of who withdrew it |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |

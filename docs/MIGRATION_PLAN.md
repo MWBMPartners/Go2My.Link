@@ -47,7 +47,7 @@ Complete **all** items before beginning the migration:
 ### 📁 Application Files
 
 - [ ] All 24 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`, `064`) are current and tested
-- [ ] All 101 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+- [ ] All 102 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
 - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
 - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
 - [ ] After installing: the setup wizard wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
@@ -262,9 +262,10 @@ Step C98:  web/_sql/seeds/140_link_erasure.sql
 Step C99:  web/_sql/seeds/141_emergency_access_words.sql
 Step C100: web/_sql/seeds/142_global_admin_page_words.sql
 Step C101: web/_sql/seeds/143_link_creates_limit.sql
+Step C102: web/_sql/seeds/144_api_key_notice_words.sql
 ```
 
-⚠️ **All 101 must be loaded, in filename order.** The numbers have gaps (there
+⚠️ **All 102 must be loaded, in filename order.** The numbers have gaps (there
 is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125` or `133`); that is expected. Many
 features read settings these seeds define, and the later ones hold the words
 the pages show, so most pages without their seed show key names instead of

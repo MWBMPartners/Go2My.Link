@@ -32,7 +32,9 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
    erasure). The Codex review is not done (D-136).
 4. Built and reviewed: API batch 1 (#437, #439, #449, #451, D-174, migration 065, seed 143). The Codex review is
    not done (D-136).
-5. Next: #438, #440 to #442, #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464.
+5. Built, not yet reviewed: API batch 2 (#438, e-mails and records for API keys, migration 066, seed 144) on
+   `local/api-batch2`. Upload order: migration 066, seed 144, then the code.
+6. Next: #440 to #442, #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464.
 
 ## Waiting on the owner
 
@@ -42,7 +44,8 @@ Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.
 
-**Next free numbers:** decision D-175, migration 066, seed 144.
+**Next free numbers:** decision D-175, migration 069, seed 145 (066 and seed 144 are #438; 067 and 068 are
+being built for #440 and #441).
 
 ## Not tested anywhere
 
