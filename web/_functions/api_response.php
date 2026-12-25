@@ -448,6 +448,7 @@ function g2ml_apiDefaultErrorCode(int $httpCode): string
         403 => 'forbidden',           // Not allowed.
         404 => 'not_found',           // Nothing there.
         409 => 'conflict',            // Already in use.
+        413 => 'body_too_large',      // The request body is over 1 MB.
         422 => 'validation_failed',   // A field is missing or wrong.
         429 => 'rate_limited',        // Too many requests.
         500 => 'internal_error',      // A fault on our side.

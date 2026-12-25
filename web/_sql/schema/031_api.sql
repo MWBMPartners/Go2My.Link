@@ -112,6 +112,9 @@ CREATE TABLE IF NOT EXISTS `tblAPIRequestLog` (
 
     `createdAt`             DATETIME            NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
+    `requestId`             VARCHAR(16)         DEFAULT NULL
+        COMMENT 'The meta.requestId and X-Request-Id of the reply (#437): random, made by us',
+
     PRIMARY KEY (`requestUID`),
     INDEX `IDX_apireq_key` (`apiKeyUID`),
     INDEX `IDX_apireq_endpoint` (`endpoint`),
@@ -120,6 +123,10 @@ CREATE TABLE IF NOT EXISTS `tblAPIRequestLog` (
         COMMENT 'Composite index for the DB-backed rate limiter (#38) — one range scan per apiKeyUID+window instead of a full-table filter',
     INDEX `IDX_apireq_ip_created` (`ipAddress`, `createdAt`)
         COMMENT 'Composite index for the pre-auth IP failed-auth backoff (#39) — one range scan per ipAddress+window instead of a full-table filter',
+    INDEX `IDX_apireq_key_code_created` (`apiKeyUID`, `responseCode`, `createdAt`)
+        COMMENT 'Lets the rate limiter skip refused calls without reading them (#449)',
+    INDEX `IDX_apireq_request_id` (`requestId`)
+        COMMENT 'Find the call a person quotes the request id of (#437)',
 
     CONSTRAINT `FK_apireq_key`
         FOREIGN KEY (`apiKeyUID`)

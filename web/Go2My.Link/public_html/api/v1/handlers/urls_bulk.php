@@ -69,7 +69,8 @@ if (!defined('G2ML_API_BULK_MAX_ITEMS'))
  * @return array            {results: array<int, array{input_index:int, success:bool, short_code?:string, short_url?:string, error?:string, error_code?:string}>}
  *
  * @throws G2mlApiHandlerException  422 when 'items' is missing/malformed,
- *                                   empty, or over the per-request cap. A
+ *                                   empty, or over the per-request cap; 429 or
+ *                                   503 from the hourly limit on links. A
  *                                   per-row validation/create failure is
  *                                   NEVER thrown — it is captured in that
  *                                   row's own result entry so sibling rows
@@ -105,6 +106,9 @@ function g2ml_apiHandleUrlsBulkCreate(array $keyRow, array $context): array
     {
         throw new G2mlApiHandlerException(422, 'items must contain no more than ' . G2ML_API_BULK_MAX_ITEMS . ' entries.', 'items');
     }
+
+    // The hourly limit on links one key makes, before any row is tried (D-174).
+    _g2ml_apiUrlsRequireCreateRoom($keyRow, count($items)); // Every link asked for counts.
 
     // The key's own organisation, owning user and key id, all taken from the verified key row.
     $orgHandle = (string) $keyRow['orgHandle'];
@@ -291,6 +295,11 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
 
     // The same stable names as a single create (#360).
     $errorCode = g2ml_apiCreateErrorCode($created);
+
+    if (isset($created['databaseFault']) && $created['databaseFault'] === true) // The database could not save it (#451).
+    {
+        $errorCode = 'service_unavailable'; // This row can be sent again.
+    }
 
     if (isset($created['limitReached']) && $created['limitReached'] === true) // The switched-on link limit.
     {

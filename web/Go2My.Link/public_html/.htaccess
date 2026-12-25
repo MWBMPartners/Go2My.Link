@@ -37,6 +37,10 @@ RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 # Redirect all HTTP traffic to HTTPS (301 Permanent)
 # https://httpd.apache.org/docs/2.4/rewrite/avoid.html
 # =============================================================================
+# The public API is left out (#439): a redirect would have the program send its
+# key over plain HTTP and then quietly carry on, so nobody would ever notice.
+# PHP answers 403 "https_required" instead. This line belongs to the rule below.
+RewriteCond %{REQUEST_URI} !^/api/v1(/|$)
 RewriteCond %{HTTPS} off
 RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 

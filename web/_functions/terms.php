@@ -768,6 +768,11 @@ function g2ml_termsGateRespond(string $kind, string $returnPath): never
         {
             // As every API error.
             $body = ['status' => 'error', 'error' => ['code' => 403, 'message' => $message, 'field' => null, 'error_code' => 'terms_not_accepted']];
+
+            if (defined('G2ML_API_REQUEST_ID')) // The front controller gave this call an id (#437).
+            {
+                $body['meta'] = ['timestamp' => gmdate('Y-m-d\TH:i:s\Z'), 'requestId' => G2ML_API_REQUEST_ID]; // As every API error.
+            }
         }
         else
         {

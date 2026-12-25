@@ -32,13 +32,15 @@
  *   8. g2ml_apiPlanAccess()          -> 403 (plan has no API access, #328) /
  *                                       503 + Retry-After (plan not readable)
  *   9. Route + scope dispatch        -> 404 (unknown) / 403 (missing scope)
- *  10. Request body decode (POST/PUT)-> 400 (malformed JSON)
+ *  10. Request body decode (POST/PUT)-> 413 (over 1 MB) / 400 (malformed JSON)
  *  11. Handler invocation (try/catch)-> expected 4xx, or 503 when the database
  *                                       cannot be read or cannot save (#434),
  *                                       via G2mlApiHandlerException, else 500
  *                                       (never leaks the underlying cause)
  *
  * Steps 4 and 6 also answer 503 when the database cannot be read (#434).
+ * Every call has one request id (#437), sent as X-Request-Id, put in "meta" of
+ * every reply and kept in the request log.
  *
  * #38 shipped ONLY the framework and two exerciser endpoints (ping, account).
  * #39 adds the full urls CRUD/bulk surface, org read, the {code} route
@@ -87,6 +89,15 @@ define('G2ML_COMPONENT_NAME', 'Main Website');
 define('G2ML_COMPONENT_DOMAIN', 'go2my.link');
 // A 500 or 503 from here is an API error body, not a web page (#292).
 define('G2ML_ERROR_FORMAT', 'api-v1');
+
+// One id for this call (#437): in the X-Request-Id header, in the reply and in
+// the request log. Made here, before the application starts, so that even a
+// refusal made while starting carries it. An id sent by the caller is never used.
+define('G2ML_API_REQUEST_ID', bin2hex(random_bytes(8))); // Sixteen hexadecimal characters.
+header('X-Request-Id: ' . G2ML_API_REQUEST_ID); // Sent with every reply.
+
+// The largest request body read, in bytes: one megabyte (#439).
+define('G2ML_API_MAX_BODY_BYTES', 1048576); // A full bulk call is far smaller.
 
 // api/v1/index.php -> v1 -> api -> public_html -> Go2My.Link -> web
 define('G2ML_ROOT', dirname(__DIR__, 4));
@@ -179,8 +190,15 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
         $responseTimeMs,
         g2ml_getClientIP(),
         $userAgent,
-        $requestBody
+        $requestBody, // Redacted before it is stored.
+        G2ML_API_REQUEST_ID // The same id the header and the reply carry (#437).
     );
+
+    // An error reply carries "meta" as a success does, so it can be quoted (#437).
+    if (isset($envelope['status']) && $envelope['status'] === 'error') // A refusal or a fault.
+    {
+        $envelope['meta'] = ['timestamp' => gmdate('Y-m-d\TH:i:s\Z'), 'requestId' => G2ML_API_REQUEST_ID]; // When, and which call.
+    }
 
     // Send any extra headers (for example Retry-After) before the body.
     if ($extraHeaders !== null)
@@ -393,7 +411,8 @@ if ($g2mlApiPresentedKey === null)
         $g2mlApiEndpointForLog,
         $g2mlApiMethod,
         $g2mlApiRequestStart,
-        null
+        null, // No body is logged.
+        ['WWW-Authenticate' => 'Bearer realm="Go2My.Link API"'] // How to sign in (#439).
     );
 }
 
@@ -469,7 +488,8 @@ if ($g2mlApiKeyRow === null)
         $g2mlApiEndpointForLog,
         $g2mlApiMethod,
         $g2mlApiRequestStart,
-        null
+        null, // No body is logged.
+        ['WWW-Authenticate' => 'Bearer realm="Go2My.Link API", error="invalid_token"'] // A key was sent and refused (#439).
     );
 }
 
@@ -709,12 +729,40 @@ $g2mlApiDecodedBody = null;
 // Only POST and PUT carry a body.
 if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
 {
-    $g2mlApiRawBody = file_get_contents('php://input');
+    // The size the caller says the body has, or 0 when it says none.
+    $g2mlApiDeclaredSize = 0; // None stated yet.
+
+    if (isset($_SERVER['CONTENT_LENGTH']) && is_numeric($_SERVER['CONTENT_LENGTH'])) // A number was sent.
+    {
+        $g2mlApiDeclaredSize = (int) $_SERVER['CONTENT_LENGTH']; // As stated.
+    }
+
+    $g2mlApiRawBody = ''; // Nothing read yet.
+
+    // Read at most one byte more than allowed, so an undeclared size is caught too (#439).
+    if ($g2mlApiDeclaredSize <= G2ML_API_MAX_BODY_BYTES) // Not already too big.
+    {
+        $g2mlApiRawBody = file_get_contents('php://input', false, null, 0, G2ML_API_MAX_BODY_BYTES + 1); // One byte over shows it is too big.
+    }
 
     // A body that could not be read counts as empty.
     if ($g2mlApiRawBody === false)
     {
         $g2mlApiRawBody = '';
+    }
+
+    // Too big by either measure: refuse with 413. None of it is logged.
+    if ($g2mlApiDeclaredSize > G2ML_API_MAX_BODY_BYTES || strlen($g2mlApiRawBody) > G2ML_API_MAX_BODY_BYTES) // Stated or actual size.
+    {
+        g2mlApiV1FinishRequest( // Log, reply and stop.
+            g2ml_apiErrorBody(413, 'The request body is larger than 1 MB.', null, 'body_too_large'), // The refusal.
+            413, // Payload too large.
+            $g2mlApiKeyUID, // Whose call.
+            $g2mlApiEndpointForLog, // Which route.
+            $g2mlApiMethod, // Which method.
+            $g2mlApiRequestStart, // For the response time.
+            null // No body is logged.
+        );
     }
 
     // Remove leading and trailing blank characters from the body.
@@ -752,9 +800,8 @@ if ($g2mlApiMethod === 'POST' || $g2mlApiMethod === 'PUT')
 // ============================================================================
 // 🎯 Step 10: Invoke the handler
 // ============================================================================
-$g2mlApiRequestId = g2ml_generateToken(8);
-$g2mlApiContext   = [
-    'requestId'   => $g2mlApiRequestId,
+$g2mlApiContext = [ // What every handler is given.
+    'requestId'   => G2ML_API_REQUEST_ID, // This call's id.
     'routeParams' => $g2mlApiRouteParams,
     'body'        => $g2mlApiDecodedBody,
 ];
@@ -776,7 +823,7 @@ try
 
     // Wrap the answer in the standard reply, with the request id and the rate-limit figures.
     $g2mlApiEnvelope = g2ml_apiEnvelope($g2mlApiResponseData, $g2mlApiExtraMeta + [
-        'requestId' => $g2mlApiRequestId,
+        'requestId' => G2ML_API_REQUEST_ID, // The same id as the header.
         'rateLimit' => [
             'limit'     => $g2mlApiRateLimit['limit'],
             'remaining' => $g2mlApiRateLimit['remaining'],
@@ -831,7 +878,7 @@ catch (G2mlApiHandlerException $g2mlApiHandlerException)
 catch (Throwable $g2mlApiHandlerError)
 {
     // Never leak the underlying cause to the client — log it server-side only.
-    g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ': ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage()));
+    g2ml_serverLog('[Go2My.Link] API v1 handler exception on ' . $g2mlApiEndpointForLog . ' (request ' . G2ML_API_REQUEST_ID . '): ' . g2ml_redactLogText($g2mlApiHandlerError->getMessage())); // With the id a caller can quote.
 
     // Never show the cause to the caller: answer a generic 500.
     g2mlApiV1FinishRequest(

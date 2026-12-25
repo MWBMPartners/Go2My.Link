@@ -784,9 +784,9 @@ test('rateLimit: the per-minute burst limit trips independently of the daily lim
     // Check the rate limit.
     $rateLimit = g2ml_apiCheckRateLimit($verified);
 
-    // The burst limit must deny the request with a 60-second wait.
+    // The burst limit must deny the request, saying how long is left (#451): the older row is 10 seconds old.
     assert_false($rateLimit['allowed'], 'Reaching the per-minute burst limit must deny the request even with daily quota remaining');
-    assert_same(60, $rateLimit['retryAfter'], 'A burst-window exhaustion must report a 60s Retry-After');
+    assert_true($rateLimit['retryAfter'] >= 49 && $rateLimit['retryAfter'] <= 51, 'Expected about 50 seconds, got ' . $rateLimit['retryAfter']); // As expected.
 
     // Restore the global setting so it does not leak into sibling tests.
     g2ml_apikey_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '60' WHERE `settingID` = 'api.default_per_minute'");

@@ -189,3 +189,43 @@ test('#435: when the extra calls have aged out by the second read, the daily wai
     $wait = _g2ml_apiDailyRetryAfter(array('cnt' => 3, 'freesIn' => 100), 1, $from, 'i', array($keyRow['apiKeyUID']));
     assert_same(1, $wait);
 });
+
+// Test: the per-minute refusal says how long is really left
+test('#451: the per-minute refusal gives the seconds until a counted call is a minute old', function () use ($db): void // One case.
+{
+    $keyRow = g2mlLimit435_key($db, null); // A key with no daily limit of its own.
+    g2mlLimit435_log($db, $keyRow, 200, 50, 60); // The oldest counted call is 50 seconds old.
+
+    // Ask the limiter.
+    $answer = g2ml_apiCheckRateLimit($keyRow); // Ask the code.
+
+    assert_false($answer['allowed']); // As expected.
+    assert_same('minute', $answer['window']); // As expected.
+    assert_true($answer['retryAfter'] >= 9 && $answer['retryAfter'] <= 11, 'Expected about 10, got ' . $answer['retryAfter']); // As expected.
+    assert_true(abs((int) strtotime($answer['resetAt']) - time() - $answer['retryAfter']) <= 2, 'resetAt must agree with retryAfter'); // As expected.
+});
+
+// Test: with more calls in the minute than the limit, enough of them must age out
+test('#451: with more calls in the minute than the limit, the wait lasts until the count drops below it', function () use ($db): void // One case.
+{
+    $keyRow = g2mlLimit435_key($db, null); // A key with no daily limit of its own.
+    g2mlLimit435_log($db, $keyRow, 200, 55, 5); // Calls already counted.
+    g2mlLimit435_log($db, $keyRow, 200, 20, 60); // Five more than the limit: the 6th oldest is 20 seconds old.
+
+    $retryAfter = g2ml_apiCheckRateLimit($keyRow)['retryAfter']; // Ask the code.
+    assert_true($retryAfter >= 39 && $retryAfter <= 41, 'Expected about 40, got ' . $retryAfter); // As expected.
+});
+
+// Test: the index the two counts need (#449)
+test('#449: the request log has an index on key, status and time, in that order', function () use ($db): void // One case.
+{
+    $found   = mysqli_query($db, "SELECT `COLUMN_NAME` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'tblAPIRequestLog' AND `INDEX_NAME` = 'IDX_apireq_key_code_created' ORDER BY `SEQ_IN_INDEX`"); // Ask the database.
+    $columns = array(); // The test's values.
+
+    while ($row = mysqli_fetch_assoc($found)) // Each one.
+    {
+        $columns[] = $row['COLUMN_NAME']; // The test's values.
+    }
+
+    assert_same(array('apiKeyUID', 'responseCode', 'createdAt'), $columns); // As expected.
+});

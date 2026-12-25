@@ -24,12 +24,11 @@ info:
     refused because the service is in maintenance, and a call made while the
     database cannot be reached at all.
 
-    1. HTTPS. A plain HTTP request is answered by the web server with a `301`
-       redirect to the same address on HTTPS, before the API sees it. Call the
-       `https://` address: many programs that follow a `301` turn a `POST`
-       into a `GET`, and the key has by then travelled unencrypted. (Should a
-       plain request ever reach the service itself, it answers `403`
-       `https_required`; local development is exempt.)
+    1. HTTPS. A plain HTTP request is refused with `403` `https_required`
+       (local development is exempt). The API is **not** redirected to HTTPS,
+       as the website's pages are, so that the mistake is noticed at once. A
+       key sent this way travelled unencrypted: revoke it and make a new one.
+       Then call the `https://` address.
     2. Route sanitisation (an unrecognised or malformed route is treated as
        `404`, never as a different error).
     3. The public API on/off switch (`503` when the API has been switched
@@ -37,7 +36,9 @@ info:
     4. Pre-authentication IP failed-auth backoff (`429` — see "Rate limiting
        and backoff" below; `503` when the failures cannot be counted).
     5. Bearer / `X-API-Key` extraction (`401` when neither header carries a
-       key).
+       key). Every `401` for a missing key sends
+       `WWW-Authenticate: Bearer realm="Go2My.Link API"`; one for a key that
+       was sent and refused adds `, error="invalid_token"`.
     6. Key verification (`401` when the key is invalid, expired, revoked,
        suspended, its owning user/organisation is inactive, its owner is no
        longer an administrator of that organisation, or the key is paused
@@ -51,7 +52,8 @@ info:
     9. Route + scope dispatch (`404` for an unknown method/path combination,
        `403` when the authenticated key lacks the endpoint's required
        scope).
-    10. JSON body decoding for `POST`/`PUT` requests (`400` `invalid_json` when
+    10. Reading the body of `POST`/`PUT` requests: `413` `body_too_large` when
+       it is over 1 MB (1,048,576 bytes); then JSON decoding (`400` `invalid_json` when
        the body is not JSON, or is a single value such as a string, number,
        `true` or `null` rather than an object or list; an empty body counts as
        `{}` — the endpoint itself then rejects a missing *required* field with
@@ -76,9 +78,14 @@ info:
     the limit on switched-on links cannot be checked, the link is allowed
     and the fault is recorded. A new link the
     database cannot save is also `503`, with `error_code` `create_failed`
-    or `code_generation_failed`. Wait and send the call again; keep the key
-    and anything you have stored. In a bulk create, a row that was not made for
-    this reason carries `service_unavailable`.
+    or `code_generation_failed`. A change or removal that the database cannot
+    save is `503` `service_unavailable`, unless the database refuses a value,
+    which is `500`. When `PUT /urls/{code}` saves the other changes but not
+    every tag, it answers `503` `tags_not_saved`: send the same request again,
+    which is safe. Wait and send the call again; keep the key and anything you
+    have stored. In a bulk create, a row that was not made because the
+    database could not be read or could not save it carries
+    `service_unavailable`.
 
     ### Authentication
 
@@ -212,11 +219,20 @@ info:
     answered `503` count towards the per-minute limit but not the daily
     one, so a fault on our side does not use up your day.
 
-    Exceeding either window returns `429` with a `Retry-After` header: `60`
-    seconds for the burst window; for the daily window, the seconds until
-    enough earlier calls are 24 hours old (at most `86400`). When both are
-    exceeded the burst answer comes first. The body is a plain error —
-    **no** `meta` block is present on an error response.
+    Exceeding either window returns `429` with a `Retry-After` header. It is
+    the number of seconds until enough earlier calls have left the window:
+    1 to `60` for the per-minute limit, 1 to `86400` for the daily one. When
+    both are exceeded the per-minute answer comes first. The body is an
+    ordinary error, with `meta.timestamp` and `meta.requestId` but no
+    rate-limit figures.
+
+    **Links made per hour.** Separately from the request limits, one API key
+    may make at most `1000` short links in any hour (the service's
+    administrator can change the number or switch the limit off). It applies
+    to `POST /urls` and `POST /urls/bulk`; every link a bulk call makes
+    counts. A call that would go over is refused as a whole, so nothing is
+    made, with `429` `create_limit_hourly` and `Retry-After` giving the seconds
+    until there is room. Calls made at the same moment can go slightly over.
 
     On every **successful** response, `meta.rateLimit` reports
     `{limit, remaining, resetAt}`: `limit` is the daily limit that applies
@@ -242,12 +258,16 @@ info:
       "requestId", "rateLimit"}}` (the analytics routes add `"range"` to
       `meta`)
     - **Error:** `{"status": "error", "error": {"code", "message", "field",
-      "error_code"}}` (`field` is `null` unless the error is attributable to
+      "error_code"}, "meta": {"timestamp", "requestId"}}` (`field` is `null` unless the error is attributable to
       one specific request field. One refusal, `qr_uuid_already_linked`, can
       carry two more fields.)
 
-    An error reply has no `meta`, so it has no `requestId` and no rate-limit
-    figures. `meta.requestId` is 16 hexadecimal characters (`0`-`9`, `a`-`f`).
+    An error reply's `meta` has no rate-limit figures. `meta.requestId` is 16
+    hexadecimal characters (`0`-`9`, `a`-`f`). The same value is sent in the
+    `X-Request-Id` header of every reply and is kept in the service's request
+    log (30 days unless changed), so quote it when you report a problem. An
+    id you send yourself is ignored. A plain HTTP request that the web server
+    answers itself, and a request refused before the API starts, have none.
 
     ### Dates and times
 
@@ -266,7 +286,7 @@ info:
 
     | `error_code` | Status | Meaning |
     | --- | --- | --- |
-    | `https_required` | 403 | A plain HTTP request reached the service. Normally the web server answers `301` first. |
+    | `https_required` | 403 | A plain HTTP request. Use the `https://` address, and replace the key that was sent. |
     | `api_disabled` | 503 | The public API is switched off. |
     | `too_many_failed_attempts` | 429 | Too many failed sign-ins from this address. |
     | `key_missing` | 401 | No API key was sent. |
@@ -285,6 +305,7 @@ info:
     | `integration_disabled` | 403 | The CueRCode integration is switched off. |
     | `unknown_endpoint` | 404 | No such method and path. |
     | `invalid_json` | 400 | The body is not valid JSON. |
+    | `body_too_large` | 413 | The request body is over 1 MB. |
     | `validation_failed` | 422 | A field is missing or wrong (see `error.field`). |
     | `link_not_found` | 404 | No link with that code in your organisation. |
     | `link_blocked_by_staff` | 409 | The link cannot be erased while staff have it blocked. |
@@ -293,6 +314,8 @@ info:
     | `not_on_test_site` | 403 | Links cannot be erased from a test site. |
     | `erasing_disabled` | 403 | Erasing is switched off. |
     | `erase_limit_daily` | 429 | The daily limit on erasing was reached. |
+    | `create_limit_hourly` | 429 | The key has made as many links as it may in an hour. Nothing was made. |
+    | `tags_not_saved` | 503 | Not every tag was saved; other changes were. Send the same request again. |
     | `link_limit_reached` | 403 | The limit on switched-on links was reached. |
     | `link_limit_busy` | 503 | The link limit could not be checked just then. Try again. |
     | `qr_uuid_already_linked` | 409 | That QR code already has a short link. |
@@ -666,6 +689,8 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -786,6 +811,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -898,6 +925,8 @@ paths:
             application/xml:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -1005,6 +1034,8 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: |
             A request limit (as on every route), or the daily limit on erasing
@@ -1243,11 +1274,33 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
             status: error
+            meta:
+              timestamp: "2026-07-09T14:32:07Z"
+              requestId: "9f2c4a7b1e0d5c36"
             error:
               code: 400
               message: "Request body must be valid JSON."
               field: null
               error_code: invalid_json
+        application/xml:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    PayloadTooLarge:
+      description: The request body is over 1 MB (1,048,576 bytes). Nothing was done, and the body is not logged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            status: error
+            meta:
+              timestamp: "2026-07-09T14:32:07Z"
+              requestId: "9f2c4a7b1e0d5c36"
+            error:
+              code: 413
+              message: "The request body is larger than 1 MB."
+              field: null
+              error_code: body_too_large
         application/xml:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
@@ -1260,6 +1313,11 @@ components:
         reasons maps to the same generic message. A key that is paused until
         its owner confirms their email address, sets a new password or
         accepts the Terms has its own message.
+      headers:
+        WWW-Authenticate:
+          description: '`Bearer realm="Go2My.Link API"`, with `, error="invalid_token"` added when a key was sent and refused.'
+          schema:
+            type: string
       content:
         application/json:
           schema:
@@ -1268,6 +1326,9 @@ components:
             missingKey:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 401
                   message: "An API key is required (Authorization: Bearer <key> or X-API-Key)."
@@ -1276,6 +1337,9 @@ components:
             invalidKey:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 401
                   message: "Invalid or expired API key."
@@ -1284,6 +1348,9 @@ components:
             pausedKey:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 401
                   message: "This API key is paused until the account that owns it sets a new password."
@@ -1292,6 +1359,9 @@ components:
             unconfirmedOwnerKey:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 401
                   message: "This API key is paused until the account that owns it confirms its email address."
@@ -1300,6 +1370,9 @@ components:
             termsPendingOwnerKey:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 401
                   message: "This API key is paused until the account that owns it accepts the Terms. The owner can do this by signing in at go2my.link."
@@ -1323,6 +1396,9 @@ components:
             missingScope:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 403
                   message: "This API key does not have the required scope."
@@ -1331,6 +1407,9 @@ components:
             planWithoutAPIAccess:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 403
                   message: "The current plan does not include API access, so API keys cannot be created or used."
@@ -1353,6 +1432,9 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
             status: error
+            meta:
+              timestamp: "2026-07-09T14:32:07Z"
+              requestId: "9f2c4a7b1e0d5c36"
             error:
               code: 404
               message: "No such short URL in this account."
@@ -1375,6 +1457,9 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
             status: error
+            meta:
+              timestamp: "2026-07-09T14:32:07Z"
+              requestId: "9f2c4a7b1e0d5c36"
             error:
               code: 422
               message: "destination_url is required and must be a non-empty string."
@@ -1387,12 +1472,12 @@ components:
       description: |
         Either the per-IP pre-authentication failed-auth backoff, the daily
         limit that applies to the key (its own, or the allowance shared
-        across the organisation), or the key's per-minute limit was
-        exceeded. A `Retry-After` header (seconds) is always sent alongside
-        this response; the body carries no `meta` block.
+        across the organisation), the key's per-minute limit or, when
+        creating, its hourly limit on links was exceeded. A `Retry-After`
+        header (seconds) is always sent alongside this response.
       headers:
         Retry-After:
-          description: Seconds to wait before retrying (60 for a burst/backoff trip; for the daily limit, the time really left, 1 to 86400).
+          description: Seconds to wait before retrying (60 for the failed-sign-in backoff; otherwise the time really left, up to 60 for the per-minute limit, 3600 for links made per hour and 86400 for the daily limit).
           schema:
             type: integer
       content:
@@ -1403,6 +1488,9 @@ components:
             rateLimited:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 429
                   message: "Rate limit exceeded."
@@ -1411,6 +1499,9 @@ components:
             backoff:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 429
                   message: "Too many failed authentication attempts from this address. Try again shortly."
@@ -1444,6 +1535,9 @@ components:
             switchedOff:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 503
                   message: "The public API is temporarily unavailable."
@@ -1452,6 +1546,9 @@ components:
             planNotChecked:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 503
                   message: "We could not check whether the plan includes API access. Please try again shortly."
@@ -1460,6 +1557,9 @@ components:
             dataNotRead:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 503
                   message: "The data could not be read just now. Please try again shortly."
@@ -1468,6 +1568,9 @@ components:
             databaseUnreachable:
               value:
                 status: error
+                meta:
+                  timestamp: "2026-07-09T14:32:07Z"
+                  requestId: "9f2c4a7b1e0d5c36"
                 error:
                   code: 503
                   message: "The service is temporarily unavailable. Please try again shortly."
@@ -1486,6 +1589,9 @@ components:
             $ref: "#/components/schemas/ErrorEnvelope"
           example:
             status: error
+            meta:
+              timestamp: "2026-07-09T14:32:07Z"
+              requestId: "9f2c4a7b1e0d5c36"
             error:
               code: 500
               message: "An unexpected error occurred."
@@ -1511,9 +1617,8 @@ components:
         requestId:
           type: string
           description: |
-            16 hexadecimal characters, different on every request. It is not
-            stored by the service, so it cannot be looked up later. Success
-            replies only: an error reply carries none.
+            16 hexadecimal characters, different on every request, also sent
+            as the `X-Request-Id` header. Kept in the service's request log.
           pattern: "^[0-9a-f]{16}$"
           example: "9f2c4a7b1e0d5c36"
         rateLimit:
@@ -1576,12 +1681,32 @@ components:
           format: date-time
           description: UTC time 60 seconds after the limits were checked. It is not the time the daily allowance frees up.
           example: "2026-07-09T14:33:07Z"
+    ErrorMeta:
+      type: object
+      description: Present on every error reply. No rate-limit figures.
+      required:
+        - timestamp
+        - requestId
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC timestamp the response was generated.
+          example: "2026-07-09T14:32:07Z"
+        requestId:
+          type: string
+          description: The same value as the `X-Request-Id` header.
+          pattern: "^[0-9a-f]{16}$"
+          example: "9f2c4a7b1e0d5c36"
     ErrorEnvelope:
       type: object
       required:
         - status
         - error
+        - meta
       properties:
+        meta:
+          $ref: "#/components/schemas/ErrorMeta"
         status:
           type: string
           const: error

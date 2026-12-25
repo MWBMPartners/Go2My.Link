@@ -1097,9 +1097,10 @@ function _g2ml_resolveFeatureValuesUncached(string $orgHandle): array|false
  * Work out every registry feature value for an org — request-cached per org.
  *
  * The cache lives in $GLOBALS['g2ml_feature_values_cache'][$orgHandle], and
- * g2ml_clearOrgTierCache() clears it together with the tier cache. A system
- * error (false) is cached too, deliberately, so that a page checking many
- * features does not repeat the same failed queries and log lines for each one.
+ * g2ml_clearOrgTierCache() clears it together with the tier cache. An answer
+ * worked out while a read failed is not kept (#451), as in g2ml_getOrgTier(). A
+ * system error that no read caused is still kept, so that a page checking many
+ * features does not repeat the same log lines for each one.
  *
  * @param  string $orgHandle
  * @return array|false  See _g2ml_resolveFeatureValuesUncached().
@@ -1118,6 +1119,14 @@ function _g2ml_resolveFeatureValues(string $orgHandle): array|false
         return $GLOBALS['g2ml_feature_values_cache'][$orgHandle];
     }
 
+    $countsReads = function_exists('dbFailedReadCount'); // Not there in tests with no database layer.
+    $failedReads = 0; // Reads that had failed before this question.
+
+    if ($countsReads) // The database layer is loaded.
+    {
+        $failedReads = dbFailedReadCount(); // Before asking.
+    }
+
     if (g2ml_testCopyLimitsDiffer()) // A test copy with changed limits (D-086).
     {
         $read = function () use ($orgHandle): array|false // The ordinary resolution.
@@ -1130,6 +1139,13 @@ function _g2ml_resolveFeatureValues(string $orgHandle): array|false
     else // Live, unmarked, or nothing changed.
     {
         $featureValues = _g2ml_resolveFeatureValuesUncached($orgHandle); // Once.
+    }
+
+    // A read failed on the way, so this answer is a guess: give it, but do not
+    // keep it, so that the next question asks the database again (#451).
+    if ($countsReads && dbFailedReadCount() !== $failedReads) // Something could not be read.
+    {
+        return $featureValues; // Given, not kept.
     }
 
     // Keep the answer for the rest of this request.

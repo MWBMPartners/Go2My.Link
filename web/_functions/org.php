@@ -565,7 +565,8 @@ function createOrganisation(string $name, string $handle, array $options = []): 
  * Get organisation details with tier information.
  *
  * @param  string     $orgHandle
- * @return array|null  Org data array or null if not found
+ * @return array|null  Org data array; null if not found or if it could not be
+ *                     read (dbFailedReadCount() tells the two apart, #451)
  */
 function getOrganisation(string $orgHandle): ?array
 {
@@ -579,7 +580,12 @@ function getOrganisation(string $orgHandle): ?array
         [$orgHandle]
     );
 
-    if (is_array($org) && isset($org['tierName'])) // The organisation has a plan.
+    if (!is_array($org)) // Not found, or the read failed (#451).
+    {
+        return null; // Never false, which the return type refuses.
+    }
+
+    if (isset($org['tierName'])) // The organisation has a plan.
     {
         // A test copy's own plan values (#158). Only the plan's columns: the rest are the organisation's.
         $org = g2ml_testCopyOverlayRow('plan', (string) $org['tierID'], $org, ['tierName', 'maxLinks', 'maxCustomDomains', 'maxLinksPages']);

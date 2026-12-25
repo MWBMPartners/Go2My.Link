@@ -1007,7 +1007,7 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
         }
     }
 
-    assert_same(142, $stateless); // Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456).
+    assert_same(143, $stateless); // Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456); seed 143 (D-174).
 });
 
 // Check autocommit off, then commit, then more statements, is stateful and never cut.

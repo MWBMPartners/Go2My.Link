@@ -1125,7 +1125,7 @@ reference. No migration is part of a new installation.
 2. 📋 All **24** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **99** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **100** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    seventy-five later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1201,13 +1201,14 @@ reference. No migration is part of a new installation.
    `137_product_name_spelling.sql`,
    `138_help_lookup_wording.sql`,
    `139_session_cookie_wording.sql`,
-   `140_link_erasure.sql` and `141_emergency_access_words.sql` (see the table below for
+   `140_link_erasure.sql`, `141_emergency_access_words.sql` and
+   `143_link_creates_limit.sql` (see the table below for
    what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 99 without needing to
+   `for f in web/_sql/seeds/*.sql` loop picks up all 100 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 99 seeds,
-> 44 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+> 📝 Counts as at 2026-12-24: 24 schema files, 2 stored procedures, 100 seeds,
+> 45 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
 > `059`, `064`, `065`, `066`, `067`, `068`, `069`, `070`, `071`, `072`, `073`, `074`, `075`, `076`, `077`, `079`, `080`, `081` and `082` were added later still, outside the 001-023 run —
@@ -1409,9 +1410,10 @@ key names instead of words:
 | `139_session_cookie_wording.sql` | #369, D-159: the Cookie Policy's new sentence about when the session cookie is set. Plain `INSERT IGNORE`; apply it before the code is uploaded | The page shows the translation key instead of the words |
 | `140_link_erasure.sql` | #447: the setting `api.link_erasures_per_day` (500; a number you chose is kept), the label of the `urls:erase` permission, two help sentences and the staff page's words about an erased link. Apply it after migration `064` | The words show as translation keys; erasing still works, with a limit of 500 |
 | `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
+| `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept) | The limit is 1,000 anyway, and cannot be changed until the row exists |
 
-All seventy-eight are safe to run more than once and safe on a database that already has them.
-Sixty-two are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+All seventy-nine are safe to run more than once and safe on a database that already has them.
+Sixty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
 including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
@@ -2050,6 +2052,13 @@ The order matters:
 Putting back older code after a link has been erased is safe for visitors (the link stays "not found" while
 the new procedure is in place), but older API code would show the emptied row to its organisation.
 
+#### 🧾 Migration `065` — the API request log (#449, #437)
+
+Run `web/_sql/migrations/065_api_request_log.sql` before or after uploading the code, at a quiet time: every
+API call writes to this table, and how long the change takes on a large live log has not been measured. It adds
+an index for the rate limiter, and the column that keeps each reply's request id. Without it the API works as
+before and the log holds no request ids. Then apply seed `143_link_creates_limit.sql`.
+
 #### 🔔 Being told that upgrade steps are waiting (#383, W9)
 
 Database changes never run by themselves after an upload, not even ones that only add things (D-129).
@@ -2602,6 +2611,7 @@ including the right to create a stored procedure.
 | `062` | Removes the per-minute limit column only when no key has its own number |
 | `063` | Makes Enterprise unlimited again only when both places still hold 75,000; otherwise changes nothing |
 | `064` | Removes the erasure column, its rule and its table only when no link has been erased and the redirect lookup does not use the column |
+| `065` | Removes the request id column and the two indexes only when no request id is stored (they age out with the log) |
 | `058` | Removes the two sign-in columns only when no sign-in that is still on has "Keep me signed in" ticked |
 | `059` | Removes `tblDataDeletionRequests.orgChoiceOrgHandle`, `orgChoiceAskedAt`, `orgChoiceAnsweredAt` and `orgChoiceLeftOrgs`, and `tblOrganisations.lastJoinedAt`, only when none of them holds a value |
 | `060` | Removes `tblUpgradeLedger` and `tblUpgradeRuns`, only when both are empty |

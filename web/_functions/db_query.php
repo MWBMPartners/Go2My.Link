@@ -408,6 +408,9 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
     // Start the clock so the duration can be logged.
     $startTime = microtime(true);
 
+    // Reset the last-errno tracker for this write.
+    $GLOBALS['_g2ml_last_errno'] = 0; // No error yet.
+
     // Any database exception below is caught and reported as a failure.
     try
     {
@@ -416,6 +419,7 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
         // A statement that will not prepare is logged and reported as a failure.
         if ($stmt === false)
         {
+            $GLOBALS['_g2ml_last_errno'] = (int) $db->errno; // Kept for the caller (#451).
             g2ml_serverLog('[Go2My.Link] ERROR: dbUpdate prepare failed: ' . $db->error . ' | SQL: ' . $sql);
             _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
             return false;
@@ -442,6 +446,7 @@ function dbUpdate(string $sql, string $types = '', array $params = []): int|fals
     }
     catch (mysqli_sql_exception $e)
     {
+        $GLOBALS['_g2ml_last_errno'] = (int) $e->getCode(); // Kept for the caller (#451).
         g2ml_serverLog('[Go2My.Link] ERROR: dbUpdate exception: ' . $e->getMessage() . ' | SQL: ' . $sql);
         _g2ml_logQuery($sql, $params, (microtime(true) - $startTime) * 1000, false);
         return false;
