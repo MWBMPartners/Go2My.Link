@@ -1052,10 +1052,138 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 // ============================================================================
 
 /**
+ * The most invitations that may be sent (#466): setting name => the number used
+ * when the setting is missing or is not a whole number of 0 or more. 0 switches
+ * that one limit off. Seed 146.
+ */
+const G2ML_INVITATION_LIMIT_DEFAULTS = [
+    'org.invitations_per_hour'              => 20, // One organisation, any 60 minutes.
+    'org.invitations_per_day'               => 50, // One organisation, any 24 hours.
+    'org.invitations_per_person_per_hour'   => 20, // One person, any 60 minutes, whatever the organisation.
+    'org.invitations_per_person_per_day'    => 50, // One person, any 24 hours.
+];
+
+/**
+ * How long a request waits for another one that is inviting, in seconds.
+ */
+const G2ML_INVITATION_LOCK_WAIT_SECONDS = 5;
+
+/**
+ * The database lock's name, worked out from one bound value. It includes the
+ * database's name because lock names are shared by the whole server, and it is
+ * hashed to stay within 64 characters.
+ */
+const G2ML_INVITATION_LOCK_NAME_SQL = "CONCAT('g2ml_invite_', LEFT(SHA2(CONCAT(DATABASE(), '|', ?), 256), 40))";
+
+/**
+ * Hold the organisation and the person while their invitations are counted and
+ * one is written, so that several requests at once cannot all pass the count.
+ * The organisation is always taken first, then the person.
+ *
+ * @param  string $orgHandle
+ * @param  int    $userUID
+ * @return array<int, string>|null  The locks held, or null when one could not be had (nothing is left held).
+ */
+function g2ml_invitationLock(string $orgHandle, int $userUID): ?array
+{
+    $held = []; // Nothing yet.
+
+    foreach (['org|' . strtolower($orgHandle), 'user|' . $userUID] as $scope) // In this order.
+    {
+        $row = dbSelectOne('SELECT GET_LOCK(' . G2ML_INVITATION_LOCK_NAME_SQL . ', ?) AS `gotLock`', 'si', [$scope, G2ML_INVITATION_LOCK_WAIT_SECONDS]); // Wait our turn.
+
+        if (!is_array($row) || (int) $row['gotLock'] !== 1) // Busy, or the query failed.
+        {
+            g2ml_serverLog('[Go2My.Link] WARNING: invitations: no lock for organisation ' . $orgHandle . ', so none was sent.'); // For the operator.
+            g2ml_invitationUnlock($held); // Let go of any already taken.
+
+            return null; // Not held.
+        }
+
+        $held[] = $scope; // Ours.
+    }
+
+    return $held; // Both.
+}
+
+/**
+ * Let go of the locks g2ml_invitationLock() took.
+ *
+ * @param  array<int, string> $held
+ * @return void
+ */
+function g2ml_invitationUnlock(array $held): void
+{
+    foreach ($held as $scope) // Each.
+    {
+        dbSelectOne('SELECT RELEASE_LOCK(' . G2ML_INVITATION_LOCK_NAME_SQL . ') AS `released`', 's', [$scope]); // Let go.
+    }
+}
+
+/**
+ * Why one more invitation may not be sent, or null when it may (#466). Counts
+ * the rows in tblOrgInvitations made in the last hour and the last 24 hours, in
+ * EVERY state, so cancelling an invitation does not give its place back. Rows
+ * are only counted, never changed. When a count cannot be read nothing is sent,
+ * because an invitation is e-mail to an address somebody typed.
+ *
+ * Call it between g2ml_invitationLock() and the insert.
+ *
+ * @param  string $orgHandle
+ * @param  int    $userUID    Who is inviting.
+ * @return string|null        The words for the person.
+ */
+function g2ml_invitationLimitRefusal(string $orgHandle, int $userUID): ?string
+{
+    // Setting, column counted, its value, its type, hours back, words' key, fallback words.
+    $checks = [
+        ['org.invitations_per_hour', 'orgHandle', $orgHandle, 's', 1, 'org.invite_limit_hour', 'Your organisation has sent as many invitations as it may in one hour ({limit}, counting cancelled ones). Please try again later.'],
+        ['org.invitations_per_day', 'orgHandle', $orgHandle, 's', 24, 'org.invite_limit_day', 'Your organisation has sent as many invitations as it may in 24 hours ({limit}, counting cancelled ones). Please try again later.'],
+        ['org.invitations_per_person_per_hour', 'invitedByUserUID', $userUID, 'i', 1, 'org.invite_limit_person_hour', 'You have sent as many invitations as you may in one hour ({limit}, counting cancelled ones). Please try again later.'],
+        ['org.invitations_per_person_per_day', 'invitedByUserUID', $userUID, 'i', 24, 'org.invite_limit_person_day', 'You have sent as many invitations as you may in 24 hours ({limit}, counting cancelled ones). Please try again later.'],
+    ];
+
+    foreach ($checks as [$setting, $column, $value, $type, $hours, $key, $words]) // Each limit.
+    {
+        $limit = trim((string) getSetting($setting, (string) G2ML_INVITATION_LIMIT_DEFAULTS[$setting])); // The number asked for.
+
+        if (!ctype_digit($limit)) // Not a whole number of 0 or more.
+        {
+            $limit = (string) G2ML_INVITATION_LIMIT_DEFAULTS[$setting]; // The built-in one.
+        }
+
+        if ((int) $limit === 0) // Switched off.
+        {
+            continue; // Nothing to count.
+        }
+
+        // $column is one of the two names written above, never anything typed.
+        $row = dbSelectOne(
+            'SELECT COUNT(*) AS `total` FROM `tblOrgInvitations` WHERE `' . $column . '` = ? AND `createdAt` > DATE_SUB(NOW(), INTERVAL ? HOUR)',
+            $type . 'i',
+            [$value, $hours]
+        );
+
+        if (!is_array($row)) // Could not be counted.
+        {
+            return g2ml_words('org.invite_limit_unchecked', 'We could not check how many invitations have been sent, so none was sent. Please try again shortly.');
+        }
+
+        if ((int) $row['total'] >= (int) $limit) // Full.
+        {
+            return g2ml_words($key, $words, ['limit' => (string) (int) $limit]); // Say which.
+        }
+    }
+
+    return null; // Room for one more.
+}
+
+/**
  * Invite a user to join an organisation.
  *
  * Generates a tokenised invitation, stores the SHA-256 hash, and sends
- * an email with the accept link.
+ * an email with the accept link. How many may be sent in an hour and in a day
+ * is limited for the organisation and for the person (#466).
  *
  * @param  string $orgHandle
  * @param  string $email     Invitee email address
@@ -1142,6 +1270,30 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
     // Find who is signed in, to record as the inviter.
     $currentUser = getCurrentUser();
 
+    // Hold the organisation and the person while the count and the new row are made (#466).
+    $inviteLocks = g2ml_invitationLock($orgHandle, (int) $currentUser['userUID']);
+
+    if ($inviteLocks === null) // Somebody else is inviting.
+    {
+        return ['success' => false, 'error' => g2ml_words('org.invite_limit_unchecked', 'We could not check how many invitations have been sent, so none was sent. Please try again shortly.')];
+    }
+
+    // Too many in the last hour or day, cancelled ones included (#466).
+    $limitRefusal = g2ml_invitationLimitRefusal($orgHandle, (int) $currentUser['userUID']);
+
+    if ($limitRefusal !== null)
+    {
+        g2ml_invitationUnlock($inviteLocks); // Let go.
+
+        // Recorded, so that somebody pressing against the limit can be seen.
+        logActivity('invite_org_member', 'refused', 429, [
+            'userUID' => $currentUser['userUID'],
+            'logData' => ['orgHandle' => $orgHandle, 'reason' => 'limit'],
+        ]);
+
+        return ['success' => false, 'error' => $limitRefusal];
+    }
+
     // Expire any previous pending invitations for this email+org
     dbUpdate(
         "UPDATE tblOrgInvitations SET status = 'expired'
@@ -1157,6 +1309,9 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'): 
         'ssssss',
         [$orgHandle, $email, $role, $tokenHash, $currentUser['userUID'], $expiry]
     );
+
+    // The row is written (or was not): let the next request count.
+    g2ml_invitationUnlock($inviteLocks);
 
     // Tell the caller the invitation was not created, in words a person can read.
     if ($insertResult === false)

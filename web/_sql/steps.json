@@ -4062,6 +4062,39 @@
             "note": "The API help page said urls:write only creates links and changes where they go; since #441 it also sets dates and switches links off and on. Matches only the exact old sentence."
         },
         {
+            "file": "seeds/146_invitation_limits.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "setting",
+                    "key": "org.invitations_per_hour"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "org.invite_limit_unchecked"
+                }
+            ],
+            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblSettings",
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "How many organisation invitations may be sent (#466): 20 an hour and 50 a day, for an organisation and for a person. Only adds missing rows, so a number somebody chose is kept. The code uses the same numbers without it."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",
