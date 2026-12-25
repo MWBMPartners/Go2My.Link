@@ -157,3 +157,13 @@ test('apiScopesUsed: every scope the route table checks for is in g2ml_apiValidS
         'Route table requires a scope that is not on the whitelist: ' . implode(', ', $unlistedScopes)
     );
 });
+
+test('#441: the help page and the seeds say the same about what urls:write allows', function (): void // One case.
+{
+    $root  = dirname(__DIR__, 2) . '/web/'; // The shipping code.
+    $words = 'create new links and change existing ones: where they go, their title, tags and start and end dates, and switch them off and on again.'; // What it allows.
+
+    assert_contains("echo '" . $words . "';", (string) file_get_contents($root . 'Go2My.Link/public_html/pages/help/api/index.php')); // Built-in English.
+    assert_contains("'help.api.s4_urls_write_desc', '" . $words . "'", (string) file_get_contents($root . '_sql/seeds/022_help_translations.sql')); // A fresh install.
+    assert_contains("SET `translationValue` = '" . $words . "'", (string) file_get_contents($root . '_sql/seeds/145_api_write_scope_words.sql')); // An older one.
+});

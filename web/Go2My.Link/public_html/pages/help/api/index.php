@@ -200,7 +200,7 @@ if (function_exists('__')) {
                         <li class="mb-2">
                             <strong><?php if (function_exists('__')) { echo __('help.api.s4_urls_write_label'); } else { echo 'Create and edit short links'; } ?></strong>
                             <code>urls:write</code> —
-                            <?php if (function_exists('__')) { echo __('help.api.s4_urls_write_desc'); } else { echo 'create new links and change the destination of existing ones.'; } ?>
+                            <?php if (function_exists('__')) { echo __('help.api.s4_urls_write_desc'); } else { echo 'create new links and change existing ones: where they go, their title, tags and start and end dates, and switch them off and on again.'; } // What it allows, keys made before included. ?>
                         </li>
                         <li class="mb-2">
                             <strong><?php if (function_exists('__')) { echo __('help.api.s4_urls_delete_label'); } else { echo 'Turn off short links'; } ?></strong>

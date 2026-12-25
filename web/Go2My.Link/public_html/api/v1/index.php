@@ -33,7 +33,9 @@
  *                                       503 + Retry-After (plan not readable)
  *   9. Route + scope dispatch        -> 404 (unknown) / 403 (missing scope)
  *  10. Request body decode (POST/PUT)-> 413 (over 1 MB) / 400 (malformed JSON)
- *  11. Handler invocation (try/catch)-> expected 4xx, or 503 when the database
+ *  11. Idempotency-Key (the creates) -> the stored reply again / 400 / 409 /
+ *                                       503 (the name cannot be tracked, #440)
+ *  12. Handler invocation (try/catch)-> expected 4xx, or 503 when the database
  *                                       cannot be read or cannot save (#434),
  *                                       via G2mlApiHandlerException, else 500
  *                                       (never leaks the underlying cause)

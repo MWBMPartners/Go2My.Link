@@ -409,7 +409,7 @@ VALUES
 ('en-GB', 'help.api.s4_urls_read_label', 'View short links', 'Help — API', 1),
 ('en-GB', 'help.api.s4_urls_read_desc', 'read your existing links and their details.', 'Help — API', 1),
 ('en-GB', 'help.api.s4_urls_write_label', 'Create and edit short links', 'Help — API', 1),
-('en-GB', 'help.api.s4_urls_write_desc', 'create new links and change the destination of existing ones.', 'Help — API', 1),
+('en-GB', 'help.api.s4_urls_write_desc', 'create new links and change existing ones: where they go, their title, tags and start and end dates, and switch them off and on again.', 'Help — API', 1),
 ('en-GB', 'help.api.s4_urls_delete_label', 'Turn off short links', 'Help — API', 1),
 ('en-GB', 'help.api.s4_urls_delete_desc', 'stop a link working. This does not delete it — the link stays in your account, switched off.', 'Help — API', 1),
 ('en-GB', 'help.api.s4_analytics_read_label', 'View click statistics', 'Help — API', 1),

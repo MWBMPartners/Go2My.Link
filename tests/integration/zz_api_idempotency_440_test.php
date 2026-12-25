@@ -319,3 +319,121 @@ test('#440: erasing a link or the account empties the stored reply', function ()
     assert_same('0', g2mlReview_value($db, "SELECT COUNT(*) FROM `tblAPIIdempotency` WHERE `keyHash` = '" . hash('sha256', 'account-1') . "' AND `replyData` IS NOT NULL")); // Emptied.
     assert_same('1', g2mlReview_value($db, "SELECT COUNT(*) FROM `tblAPIIdempotency` WHERE `keyHash` = '" . hash('sha256', 'account-1') . "'")); // The row is kept.
 });
+
+/**
+ * Run a step while saving one link fails as a lost database connection does: the
+ * database answers with the given error number, only for destinations that hold
+ * the word "lost".
+ */
+function g2mlIdem_whileLost(mysqli $db, int $number, callable $callback): void // A helper for this test.
+{
+    g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_lost_440` BEFORE INSERT ON `tblShortURLs` FOR EACH ROW BEGIN IF NEW.`destinationURL` LIKE '%lost%' THEN SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = " . $number . '; END IF; END'); // The fault.
+
+    try // Always remove it again.
+    {
+        $callback(); // The step.
+    }
+    finally // Always.
+    {
+        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_lost_440`'); // Mend it.
+    }
+}
+
+test('#440: a connection lost while a link is saved leaves the outcome unknown, not free to repeat', function () use ($db): void // One case.
+{
+    $f    = g2mlPipe_key($db); // Owner and key.
+    $body = '{"destination_url":"https://example.com/lost"}'; // The call.
+
+    foreach ([2006, 2013, 2055, 4031] as $number) // Every "connection is gone" number.
+    {
+        $name  = 'lost-' . $number; // Its own name.
+        $reply = []; // Filled inside.
+
+        g2mlIdem_whileLost($db, $number, function () use (&$reply, $f, $name, $body): void // While saving fails.
+        {
+            $reply = g2mlIdem_post($f['key'], $name, $body); // The call.
+        });
+
+        assert_same(500, $reply['status'], $number . ' ' . json_encode($reply['body'])); // Not "try again".
+        assert_same('create_outcome_unknown', g2mlIdem_error($reply), (string) $number); // Why.
+
+        $again = g2mlIdem_post($f['key'], $name, $body); // The same call again.
+        assert_same(409, $again['status'], $number . ' ' . json_encode($again['body'])); // Never run twice.
+        assert_same('idempotency_unfinished', g2mlIdem_error($again), (string) $number); // Why.
+    }
+
+    assert_same(0, g2mlPipe_count($db, $f['uid'])); // The repeats made nothing.
+});
+
+test('#440: a bulk row whose connection was lost says so, and the whole call is not replayed as finished', function () use ($db): void // One case.
+{
+    $f     = g2mlPipe_key($db); // Owner and key.
+    $body  = '{"items":[{"destination_url":"https://example.com/lost-row"},{"destination_url":"https://example.com/fine-row"}]}'; // One of each.
+    $reply = []; // Filled inside.
+
+    g2mlIdem_whileLost($db, 2013, function () use (&$reply, $f, $body): void // While one row fails.
+    {
+        $reply = g2mlIdem_post($f['key'], 'lost-bulk', $body, 'urls/bulk'); // The call.
+    });
+
+    assert_same(201, $reply['status'], json_encode($reply['body'])); // Processed.
+    assert_same('create_outcome_unknown', $reply['body']['data']['results'][0]['error_code']); // Its own name.
+    assert_contains('may or may not', $reply['body']['data']['results'][0]['error']); // And its own words.
+    assert_true($reply['body']['data']['results'][1]['success']); // The other row was made.
+
+    $again = g2mlIdem_post($f['key'], 'lost-bulk', $body, 'urls/bulk'); // Again.
+    assert_same(409, $again['status'], json_encode($again['body'])); // Refused.
+    assert_same('idempotency_unfinished', g2mlIdem_error($again)); // Check first.
+    assert_same(1, g2mlPipe_count($db, $f['uid'])); // Nothing more was made.
+});
+
+test('#440: a finished call is replayed without the lock and without a duplicate-key error', function () use ($db): void // One case.
+{
+    $f    = g2mlPipe_key($db); // Owner and key.
+    $body = '{"destination_url":"https://example.com/finished"}'; // The call.
+
+    assert_same(201, g2mlIdem_post($f['key'], 'done-1', $body)['status']); // Made.
+
+    $lock = str_replace('?', "'" . $f['uid'] . '|' . hash('sha256', 'done-1') . "'", G2ML_API_IDEMPOTENCY_LOCK_NAME_SQL); // The name's lock.
+    assert_same('1', g2mlReview_value($db, 'SELECT GET_LOCK(' . $lock . ', 0)')); // As if another repeat held it.
+
+    try // Let go whatever happens.
+    {
+        $replay = g2mlIdem_post($f['key'], 'done-1', $body); // The repeat.
+        assert_same(201, $replay['status'], json_encode($replay['body'])); // Not "still running".
+        assert_same('true', g2mlPipe_header($replay['headers'], 'Idempotency-Replayed')); // Replayed.
+    }
+    finally // Always.
+    {
+        g2mlReview_value($db, 'SELECT RELEASE_LOCK(' . $lock . ')'); // Let go.
+    }
+
+    $GLOBALS['_g2ml_last_errno'] = 0; // No error before the repeat.
+    $gate                        = g2ml_apiIdempotencyOpen($f['uid'], 'done-1', g2ml_apiIdempotencyRequestHash('urls', ['destination_url' => 'https://example.com/finished'], $body)); // Repeat it here.
+    assert_same('replay', $gate['state']); // Answered from the row.
+    assert_same(0, dbLastErrno()); // No insert was tried and refused.
+});
+
+test('#440: the request fingerprint is blanked whenever the name is freed', function () use ($db): void // One case.
+{
+    $f    = g2mlPipe_key($db); // Owner and key.
+    $body = '{"destination_url":"https://example.com/blank"}'; // The call.
+    $held = 'SELECT COUNT(*) FROM `tblAPIIdempotency` WHERE `apiKeyUID` = ' . $f['uid'] . " AND `activeKeyHash` IS NULL AND `requestHash` <> ''"; // Freed rows still holding it.
+    $old  = 'UPDATE `tblAPIIdempotency` SET `expiresAt` = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE `apiKeyUID` = ' . $f['uid']; // Age the rows.
+
+    assert_same(422, g2mlIdem_post($f['key'], 'blank-1', '{"destination_url":""}')['status']); // A refusal frees it.
+    assert_same('0', g2mlReview_value($db, $held)); // Blanked.
+
+    g2mlIdem_post($f['key'], 'blank-2', $body); // Made.
+    g2ml_apiurls_test_exec($db, $old); // A day passes.
+    g2mlIdem_post($f['key'], 'blank-2', $body); // The name is taken again.
+    assert_same('0', g2mlReview_value($db, $held)); // The old row is blank.
+
+    g2ml_apiurls_test_exec($db, $old); // Another day.
+    g2ml_apiIdempotencyEmptyExpired(500, microtime(true) + 10); // The timed job.
+    assert_same('0', g2mlReview_value($db, $held)); // Blank.
+
+    g2mlIdem_post($f['key'], 'blank-3', $body); // Made.
+    g2ml_eraseAPIKeys($db, $f['user']); // Account erasure's part.
+    assert_same('0', g2mlReview_value($db, $held)); // Blank.
+});

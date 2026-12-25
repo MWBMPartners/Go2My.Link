@@ -17,7 +17,7 @@
  * calls the real update handler and prints the HTTP status the call would get.
  *
  * Usage:
- *   php switch_on_worker.php <code> <userUID> <apiKeyUID> [<orgHandle>]
+ *   php switch_on_worker.php <code> <userUID> <apiKeyUID> [<orgHandle> [<body as JSON>]]
  *
  * The database comes from the G2ML_TEST_DB_* environment variables.
  *
@@ -73,9 +73,16 @@ if (isset($argv[4])) // Named.
 
 $keyRow = ['userUID' => (int) $argv[2], 'orgHandle' => $org, 'apiKeyUID' => (int) $argv[3], 'permissions' => ['urls:write']]; // The key.
 
+$body = ['is_active' => true, 'title' => 'Switched on']; // What is asked, unless named.
+
+if (isset($argv[5])) // Named.
+{
+    $body = (array) json_decode($argv[5], true); // That body.
+}
+
 try // Make the call.
 {
-    g2ml_apiHandleUrlsUpdate($keyRow, ['body' => ['is_active' => true, 'title' => 'Switched on'], 'routeParams' => ['code' => $argv[1]]]); // Switch it on.
+    g2ml_apiHandleUrlsUpdate($keyRow, ['body' => $body, 'routeParams' => ['code' => $argv[1]]]); // Switch it on.
     echo 200; // Saved.
 }
 catch (G2mlApiHandlerException $refusal) // Refused.

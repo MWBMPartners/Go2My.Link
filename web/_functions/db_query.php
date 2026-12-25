@@ -309,7 +309,11 @@ function dbSelectOne(string $sql, string $types = '', array $params = []): array
  */
 function dbInsert(string $sql, string $types = '', array $params = []): int|bool
 {
-    $db = getDB();
+    // Reset the last-errno tracker for this write, before anything can fail, so
+    // that an earlier write's number is never read as this one's (#440).
+    $GLOBALS['_g2ml_last_errno'] = 0;
+
+    $db = getDB(); // Connect, or reconnect.
 
     // Without a connection nothing can be written; log it and report failure.
     if ($db === null)
@@ -320,9 +324,6 @@ function dbInsert(string $sql, string $types = '', array $params = []): int|bool
 
     // Start the clock so the duration can be logged.
     $startTime = microtime(true);
-
-    // Reset the last-errno tracker for this write.
-    $GLOBALS['_g2ml_last_errno'] = 0;
 
     // Any database exception below is caught and reported as a failure.
     try

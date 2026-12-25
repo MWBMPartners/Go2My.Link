@@ -145,7 +145,7 @@ one. Grant a key only what the program using it actually needs.
 | `account:read` | Read the key's own account summary |
 | `org:read` | Read the organisation summary |
 | `urls:read` | List links, and read one link |
-| `urls:write` | Create and change links |
+| `urls:write` | Create and change links, including switching them off and on again and setting their start and end dates. **Keys given this permission before those were added gain them too** |
 | `urls:delete` | Remove links |
 | `urls:erase` | Erase a link for good. `urls:delete` does not include it, and no key has it unless it was ticked |
 | `analytics:read` | Read click figures |
@@ -363,12 +363,18 @@ for 24 hours.
 | `400` | `idempotency_key_invalid` | Fix the value |
 | `409` | `idempotency_key_reused` | That value was used for a different request: use a new one |
 | `409` | `idempotency_in_progress` | The first call is still running: wait for `Retry-After`, send it again |
-| `409` | `idempotency_unfinished` | The first call stopped part-way or ended in `500`: check `GET /urls`, then use a new value |
+| `409` | `idempotency_unfinished` | The first call stopped part-way, ended in `500`, or had a bulk row whose outcome is unknown: check `GET /urls`, then use a new value |
 | `409` | `idempotency_reply_removed` | It succeeded before, and the stored reply has since been removed (the link was erased) |
 | `503` | `service_unavailable` | The value could not be tracked, so nothing was run: try again |
 
 Only successful replies are kept: after a refusal or a `503` the same value may be used again. A
 bulk reply is replayed whole, failed rows included, so send failed rows again with a new value.
+After 24 hours the value is forgotten, so sending it again makes a new link.
+
+**When nobody knows whether a link was made** (#440). If the database connection is lost while a
+link is being saved, `POST /urls` replies `500` `create_outcome_unknown`, and a bulk row carries
+that `error_code` with its own sentence. List your links before sending it again. With an
+`Idempotency-Key`, a repeat of the whole call answers `409` `idempotency_unfinished`.
 
 **The link allowance** counts switched-on links: your organisation's together, or, for a key
 belonging to somebody in no organisation, that person's own (50 on the Free plan). At the limit
@@ -380,7 +386,8 @@ other creates for the same person or organisation are in progress for more than 
 `start_date` and `end_date` (#441). `"start_date": null` or `"end_date": null` removes the date.
 `"is_active": false` switches the link off; `true` switches it on again, within the same link
 allowance (`403` `link_limit_reached`, or `503` `link_limit_busy`) and never while staff have it
-blocked (`409` `link_blocked_by_staff`). A refused call saves nothing.
+blocked (`409` `link_blocked_by_staff`). A refused call saves nothing, with one exception:
+`503` `tags_not_saved` means the other changes were saved and some tags were not.
 
 **Nothing is saved on a guess** (#434). If our own short domains, or your organisation's short
 domain, cannot be read, `POST /urls` and `PUT /urls/{code}` reply `503` without saving anything,

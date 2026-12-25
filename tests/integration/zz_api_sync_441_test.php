@@ -291,3 +291,69 @@ test('#441: switching on keeps to the link limit, and saves nothing when it is f
     assert_same(200, g2mlReview_handle($call)['status']); // With room and nobody else, it works.
     assert_same('1', g2mlReview_value($db, 'SELECT `isActive` FROM `tblShortURLs` WHERE `urlUID` = ' . $made['urlUID'])); // On.
 });
+
+test('#441: a block saved after the first read refuses a call that only switches on', function () use ($db): void // One case.
+{
+    $f     = g2mlPipe_key($db); // Owner and key.
+    $code  = g2mlSync_link($db, $f, 'late', ', `isActive` = 0'); // Off.
+    $other = g2ml_test_connect(getenv('G2ML_TEST_DB_SOCKET'), (string) getenv('G2ML_TEST_DB_HOST'), (int) getenv('G2ML_TEST_DB_PORT'), (string) getenv('G2ML_TEST_DB_NAME'), (string) getenv('G2ML_TEST_DB_USER'), (string) getenv('G2ML_TEST_DB_PASS')); // A second connection.
+    assert_true($other !== null); // Connected.
+
+    // The call reads the link first and our short domains second: holding the
+    // domains' table stops it between the two.
+    g2ml_apiurls_test_exec($other, 'LOCK TABLES `tblOrgShortDomains` WRITE'); // Hold it there.
+    $pipes   = []; // Filled below.
+    $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/fixtures/switch_on_worker.php', $code, (string) $f['user'], (string) $f['uid'], '[default]', '{"is_active":true}'], [1 => ['pipe', 'w']], $pipes); // Only switching on.
+    sleep(3); // Long enough to read the link and wait.
+    g2ml_apiurls_test_exec($db, "UPDATE `tblShortURLs` SET `staffPreviousIsActive` = `isActive`, `staffDisabledAt` = UTC_TIMESTAMP() WHERE `shortCode` = '" . $code . "'"); // Staff block it.
+    g2ml_apiurls_test_exec($other, 'UNLOCK TABLES'); // The call goes on.
+    $other->close(); // Finished.
+
+    $answer = trim((string) stream_get_contents($pipes[1])); // What it was told.
+    fclose($pipes[1]); // Finished reading.
+    proc_close($process); // Wait for it to end.
+
+    assert_same('409 link_blocked_by_staff', $answer); // Refused, not "saved".
+    assert_same('0', g2mlSync_column($db, $code, 'isActive')); // Still off.
+});
+
+test('#441: seed 145 updates the help words about urls:write, and keeps words the owner changed', function () use ($db): void // One case.
+{
+    $key   = "`localeCode` = 'en-GB' AND `translationKey` = 'help.api.s4_urls_write_desc'"; // The row.
+    $read  = 'SELECT `translationValue` FROM `tblTranslations` WHERE ' . $key; // Its words.
+    $new   = (string) g2mlReview_value($db, $read); // As a fresh install has them.
+    $seed  = dirname(__DIR__, 2) . '/web/_sql/seeds/145_api_write_scope_words.sql'; // The update for older databases.
+    $write = function (string $words) use ($db, $key): void // Put these words in the row.
+    {
+        g2ml_apiurls_test_exec($db, "UPDATE `tblTranslations` SET `translationValue` = '" . $db->real_escape_string($words) . "' WHERE " . $key); // Set them.
+    };
+
+    assert_contains('switch', $new); // Seed 022 has the true words.
+    assert_true(is_file($seed), 'seed 145 is missing'); // The update exists.
+
+    // The seed names the live database; run its statement on the test one.
+    $sql = (string) preg_replace('/^USE `[^`]+`;$/m', '', (string) file_get_contents($seed)); // Without the USE line.
+    $run = function () use ($db, $sql): void // Run the seed.
+    {
+        assert_true($db->multi_query($sql), $db->error); // Every statement.
+
+        while ($db->more_results() && $db->next_result()) // Read them all.
+        {
+        }
+    };
+
+    try // Leave the words as they were.
+    {
+        $write('create new links and change the destination of existing ones.'); // As an older database has them.
+        $run(); // Update.
+        assert_same($new, g2mlReview_value($db, $read)); // The same as a fresh install.
+
+        $write('our own words'); // The owner's edit.
+        $run(); // Again.
+        assert_same('our own words', g2mlReview_value($db, $read)); // Kept.
+    }
+    finally // Always.
+    {
+        $write($new); // As before.
+    }
+});

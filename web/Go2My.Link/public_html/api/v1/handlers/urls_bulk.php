@@ -333,6 +333,18 @@ function _g2ml_apiUrlsBulkCreateOne(int $inputIndex, mixed $item, string $orgHan
     $failedReads = dbFailedReadCount();
     $created     = createShortURL(trim($item['destination_url']), $createOptions);
 
+    // Nobody knows whether this row's link was saved (#440). Asked first: what
+    // follows says the row can be sent again.
+    if (isset($created['outcomeUnknown']) && $created['outcomeUnknown'] === true) // The connection was lost.
+    {
+        return [ // This row only.
+            'input_index' => $inputIndex, // Which row.
+            'success'     => false, // Not known to be made.
+            'error'       => G2ML_API_OUTCOME_UNKNOWN_MESSAGE, // Check first.
+            'error_code'  => 'create_outcome_unknown', // Stable name (#360).
+        ];
+    }
+
     // Nothing was made and a read failed on the way: this row can be sent again (#434).
     if ($created['success'] !== true && (($checked !== null && $checked->readFailed === true) || dbFailedReadCount() !== $failedReads)) // A read failed, during the early check or since.
     {

@@ -812,7 +812,9 @@ final class G2mlCheckedDestination // One address and what the check said about 
 //                 (#205) — 'invalid_url', 'own_domain', 'blocked_destination'
 //                 — and for 'code_generation_failed' when sp_generateShortCode
 //                 itself failed (#197); absent on every other failure and on
-//                 success.
+//                 success. outcomeUnknown is true when the database
+//                 connection was lost while the row was being saved, so the
+//                 link may or may not exist (#440).
 // ============================================================================
 /**
  * Create a short URL record and return its address.
@@ -1214,6 +1216,7 @@ function createShortURL(string $longURL, array $options = []): array
     $insertResult         = false;
     $generationFailed     = false;
     $databaseFault        = false; // True when the database itself failed, so trying again can work (#434).
+    $outcomeUnknown       = false; // True when the connection was lost, so the row may or may not be saved (#440).
     $customCodeTaken      = false;
     $qrUuidTaken          = false;
 
@@ -1495,6 +1498,13 @@ function createShortURL(string $longURL, array $options = []): array
             $databaseFault = true;
         }
 
+        // The connection was lost while saving: the answer never came, so the
+        // row may be there (#440).
+        if (in_array(dbLastErrno(), G2ML_DB_LOST_CONNECTION_ERRORS, true)) // A lost connection.
+        {
+            $outcomeUnknown = true; // The caller must not call it "nothing made".
+        }
+
         // Any other insert failure ends the attempts.
         g2ml_serverLog('[Go2My.Link] ERROR: Failed to insert short URL (non-duplicate) — code: ' . $shortCode . ', org: ' . $orgHandle);
         break;
@@ -1562,6 +1572,7 @@ function createShortURL(string $longURL, array $options = []): array
             'shortURL'  => null,
             'error'     => 'Failed to create the short URL. Please try again.',
             'databaseFault' => $databaseFault, // The API answers 503 when true (#434).
+            'outcomeUnknown' => $outcomeUnknown, // The API says "check first" when true (#440).
         ];
     }
 

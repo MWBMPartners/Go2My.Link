@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS `tblAPIIdempotency` (
         COMMENT 'keyHash while the name is taken; NULL after 24 hours or after a refusal, so it can be used again',
 
     `requestHash`       CHAR(64)            NOT NULL
-        COMMENT 'SHA-256 of the route and body, to tell a repeat from a different request',
+        COMMENT 'SHA-256 of the route and body, to tell a repeat from a different request; blank once the name is freed',
 
     `state`             VARCHAR(16)         NOT NULL
         COMMENT 'running, done, unfinished or released',

@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time (`updated_since`). Changing only a link's tags now counts as a change; a click does not.
 - `PUT /urls/{code}` can switch a link on or off (`is_active`) and set or remove its start and end dates. Switching
   on keeps to the limit on switched-on links and never undoes a staff block; a refused call saves nothing.
+- **Keys that already have `urls:write` gain these:** switching links off and on again, and setting dates. Before,
+  only a key with `urls:delete` could switch a link off. Check which of your keys hold `urls:write`.
+
+  | Permission | What it now allows |
+  | --- | --- |
+  | `urls:write` | Create links, change them, set their dates, switch them off and on again |
+  | `urls:delete` | Switch a link off (as before) |
+
+- A `PUT` that only switches a link on now answers `409` when staff blocked it while the call was running.
+- To apply: seed `145_api_write_scope_words.sql` (the API help page's words for `urls:write`; your own edit is
+  kept).
 - `POST /urls` and bulk rows accept `start_date` and `end_date`. Link replies carry `blocked_by_staff`, and list
   items carry the dates. Dates sent to the API may end in `Z` (the statistics routes too).
 - Migration `068_link_updated_index.sql` adds an index for the "what changed" list.
@@ -29,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same value within 24 hours gives the same answer, marked `Idempotency-Replayed: true`, and makes nothing
   new. A different call with a used value is refused (`409`), and so is a repeat while the first is still running
   or when it stopped part-way.
+- A database connection lost while a link is being saved is no longer treated as "nothing saved": the create
+  answers `500` `create_outcome_unknown` (a bulk row carries that name), and the value stays taken, so a repeat
+  cannot make a second link.
+- A finished call is replayed from its row, so two repeats at once are both answered, and a repeat writes no
+  duplicate-key line in the server log. The request's fingerprint is blanked when a value is freed.
 - The stored reply is emptied after 24 hours, when its link is erased, and when the account is erased. Rows are
   kept. Needs migration `067_api_idempotency.sql`; without it, a call that sends the header gets `503`.
 

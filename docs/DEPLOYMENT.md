@@ -1130,7 +1130,7 @@ reference. No migration is part of a new installation.
 2. 📋 All **25** schema files from `web/_sql/schema/`, in filename order
 3. 🔧 Both stored procedures from `web/_sql/procedures/`
    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
-4. 🌱 All **101** seed files from `web/_sql/seeds/`, in order — the
+4. 🌱 All **102** seed files from `web/_sql/seeds/`, in order — the
    numbering is not continuous: `001` through `023` run in sequence, then
    seventy-eight later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
    `057_form_rate_limit_settings.sql`,
@@ -1207,12 +1207,12 @@ reference. No migration is part of a new installation.
    `138_help_lookup_wording.sql`,
    `139_session_cookie_wording.sql`,
    `140_link_erasure.sql`, `141_emergency_access_words.sql`,
-   `142_global_admin_page_words.sql` and `143_link_creates_limit.sql` (see the table below for
-   what each one adds). Importing "in order" means by filename, so a plain
-   `for f in web/_sql/seeds/*.sql` loop picks up all 101 without needing to
+   `142_global_admin_page_words.sql`, `143_link_creates_limit.sql` and
+   `145_api_write_scope_words.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
+   `for f in web/_sql/seeds/*.sql` loop picks up all 102 without needing to
    know about the gaps in the numbers.
 
-> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 101 seeds,
+> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 102 seeds,
 > 47 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
 > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
 > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
@@ -1417,8 +1417,9 @@ key names instead of words:
 | `141_emergency_access_words.sql` | #456: the words for the staff page that gives an organisation a new administrator, its menu entry and e-mail, and the two dashboard warnings about global administrator accounts. Plain `INSERT IGNORE`. No table change | The words show as translation keys |
 | `142_global_admin_page_words.sql` | #457: the words for the staff page that adds and removes global administrators, its menu entry and e-mail; the dashboard's one-administrator warning now points at the page. Apply after `141`. No table change | The words show as translation keys |
 | `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
+| `145_api_write_scope_words.sql` | #441: the API help page's sentence for the `urls:write` permission, which now also switches links off and on and sets dates. The `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help page says less than the permission allows |
 
-All eighty are safe to run more than once and safe on a database that already has them.
+All eighty-one are safe to run more than once and safe on a database that already has them.
 Sixty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
 `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
 their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,

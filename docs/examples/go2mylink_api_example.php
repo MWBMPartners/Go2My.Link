@@ -142,6 +142,11 @@ function g2mlExampleCall(string $method, string $path, ?array $body = null, arra
         // Worth another try: no reply, too many calls, a passing fault, or the first call still running.
         $again = ($answer['status'] === 0 || $answer['status'] === 429 || $answer['status'] === 503 || $name === 'idempotency_in_progress');
 
+        if ($name === 'api_disabled') // The API is switched off: asking again at once cannot help.
+        {
+            $again = false; // Try much later instead.
+        }
+
         $wait = $answer['retryAfter']; // What the API asked for.
 
         if ($wait === 0) // It asked for nothing.

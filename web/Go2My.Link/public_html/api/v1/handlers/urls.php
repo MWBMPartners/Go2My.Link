@@ -77,6 +77,13 @@ require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTOR
 // g2ml_linkNotErasedSQL(): every route treats an erased link as not there (#447).
 require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_functions' . DIRECTORY_SEPARATOR . 'link_erasure.php'; // The erased-link condition.
 
+/**
+ * What a create says when the database connection was lost while the link was
+ * being saved (#440). Sent with the error name create_outcome_unknown, by both
+ * create routes.
+ */
+const G2ML_API_OUTCOME_UNKNOWN_MESSAGE = 'The database connection was lost while this link was being saved, so it may or may not have been made. List your links before sending it again.'; // Never "try again".
+
 // ============================================================================
 // 🔧 Internal helpers (shared by every handler in this file)
 // ============================================================================
@@ -696,7 +703,9 @@ function _g2ml_apiUrlsOpenCreateRoom(array $keyRow, int $wanted): array // Retur
  *                                   429 (the hourly limit on links, D-174),
  *                                   422 on validation failure, 503 when the
  *                                   database cannot be read or cannot save, or
- *                                   another call with this key is still running.
+ *                                   another call with this key is still running,
+ *                                   500 when the connection was lost while the
+ *                                   link was saved (it may or may not exist).
  */
 function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
 {
@@ -854,6 +863,13 @@ function g2ml_apiHandleUrlsCreate(array $keyRow, array $context): array
     // The create failed: turn its answer into the right error reply.
     if ($created['success'] !== true)
     {
+        // Nobody knows whether the link was saved (#440). Asked first: what
+        // follows says "nothing was made". 500 keeps the Idempotency-Key taken.
+        if (isset($created['outcomeUnknown']) && $created['outcomeUnknown'] === true) // The connection was lost.
+        {
+            throw new G2mlApiHandlerException(500, G2ML_API_OUTCOME_UNKNOWN_MESSAGE, null, 'create_outcome_unknown'); // Check first.
+        }
+
         // Nothing was made and a read failed on the way: "try again" (#434).
         if ($checked->readFailed === true || dbFailedReadCount() !== $failedReads) // A read failed, during the early check or since.
         {
@@ -1241,7 +1257,8 @@ function _g2ml_apiUrlsBlockedByStaff(): G2mlApiHandlerException // Built here, t
 }
 
 // ============================================================================
-// ✏️ PUT /api/v1/urls/{code} — update destination_url/title/tags (scope urls:write)
+// ✏️ PUT /api/v1/urls/{code} — change destination_url, title, tags, is_active,
+//    start_date and end_date (scope urls:write)
 // ============================================================================
 
 /**
@@ -1262,8 +1279,11 @@ function _g2ml_apiUrlsBlockedByStaff(): G2mlApiHandlerException // Built here, t
  * @return array
  *
  * @throws G2mlApiHandlerException  404 (not in this org), 422 (validation),
- *                                   503 (the database cannot be read or cannot
- *                                   save, or some tags were not saved, #451).
+ *                                   403 (the limit on switched-on links),
+ *                                   409 (staff have blocked the link), 503 (the
+ *                                   database cannot be read or cannot save, the
+ *                                   link limit could not be checked just then,
+ *                                   or some tags were not saved, #451).
  */
 function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 {
@@ -1454,6 +1474,8 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
 
     try // Let go of the place on every path.
     {
+        $updateResult = 0; // No row changed, unless the UPDATE below says so.
+
         // Run the UPDATE only when a field changed.
         if (count($setClauses) > 0)
         {
@@ -1487,21 +1509,24 @@ function g2ml_apiHandleUrlsUpdate(array $keyRow, array $context): array
             {
                 throw _g2ml_apiUrlsWriteFault('Failed to update the short URL.'); // 503, or 500 for a refused value.
             }
+        }
 
-            // Nothing changed while switching on: was it blocked meanwhile?
-            if ($updateResult === 0 && $switchOn === true)
+        // Nothing changed while switching on: was it blocked meanwhile? Asked
+        // even when there was nothing to write (the link was already on, or the
+        // block landed before the limit looked at it), so that the call is never
+        // answered "saved" for a link staff have just blocked (#441).
+        if ($updateResult === 0 && $switchOn === true)
+        {
+            $now = dbSelectOne('SELECT `staffDisabledAt` FROM `tblShortURLs` WHERE `urlUID` = ? LIMIT 1', 'i', [(int) $existing['urlUID']]); // Look again.
+
+            if ($now === false) // Could not look.
             {
-                $now = dbSelectOne('SELECT `staffDisabledAt` FROM `tblShortURLs` WHERE `urlUID` = ? LIMIT 1', 'i', [(int) $existing['urlUID']]); // Look again.
+                throw g2ml_apiUnreadableError(); // "Try again" (503).
+            }
 
-                if ($now === false) // Could not look.
-                {
-                    throw g2ml_apiUnreadableError(); // "Try again" (503).
-                }
-
-                if (is_array($now) && $now['staffDisabledAt'] !== null) // Blocked.
-                {
-                    throw _g2ml_apiUrlsBlockedByStaff(); // 409.
-                }
+            if (is_array($now) && $now['staffDisabledAt'] !== null) // Blocked.
+            {
+                throw _g2ml_apiUrlsBlockedByStaff(); // 409.
             }
         }
     }

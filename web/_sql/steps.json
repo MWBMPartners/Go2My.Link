@@ -3988,6 +3988,42 @@
             "note": "How many short links one API key may make in an hour (D-174): 1000. Only adds the row when it is missing, so a number somebody chose is kept. The code uses 1000 without it. Also two sentences for the organisation pages (#451)."
         },
         {
+            "file": "seeds/145_api_write_scope_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "The UPDATE matches only the exact old sentence, so after the first run nothing matches and a second run changes nothing.",
+            "sharedSafe": false,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "changes",
+            "allows": [
+                "update"
+            ],
+            "allowsBecause": "update: replaces one sentence of the API help page about the urls:write permission, and only where the text is exactly the old sentence.",
+            "probe": [
+                {
+                    "check": "rowValue",
+                    "table": "tblTranslations",
+                    "where": {
+                        "localeCode": "en-GB",
+                        "translationKey": "help.api.s4_urls_write_desc",
+                        "translationValue": "create new links and change existing ones: where they go, their title, tags and start and end dates, and switch them off and on again."
+                    }
+                }
+            ],
+            "probeBecause": "The sentence is written by seed 022 and this file, always with the new wording once updated, so a database still holding the old sentence has not had this file. A sentence changed by hand looks as if the file never ran; the file is safe to run again for that.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [
+                "seeds/022_help_translations.sql"
+            ],
+            "note": "The API help page said urls:write only creates links and changes where they go; since #441 it also sets dates and switches links off and on. Matches only the exact old sentence."
+        },
+        {
             "file": "migrations/009_cuercode_qr_integration.sql",
             "kind": "migration",
             "when": "upgrade",

@@ -25,10 +25,12 @@
  *   - The row is claimed by inserting it; a unique key over (API key, name)
  *     stops two calls claiming one name even without the lock.
  *   - Only successful replies are kept. A refusal or a 503 frees the name. An
- *     unexpected fault (500) does not, because the link may have been made.
+ *     unexpected fault (500) does not, because the link may have been made; nor
+ *     does a database connection lost while a link was being saved.
+ *   - A call that has ended is answered from its row without taking the lock.
  *   - Rows are never deleted. After 24 hours, or when the name is freed, the
- *     name is taken off the row (activeKeyHash becomes NULL) and the stored
- *     reply is emptied. The reply is also emptied when its link or its owner's
+ *     name is taken off the row (activeKeyHash becomes NULL), the request's
+ *     fingerprint is blanked and the stored reply is emptied. The reply is also emptied when its link or its owner's
  *     account is erased, because it holds web addresses.
  *   - Neither the header's value nor the request body is stored: only a
  *     fingerprint (SHA-256) of each.
@@ -157,26 +159,40 @@ function _g2ml_apiIdempotencySorted(mixed $value): mixed // The same value, sort
 #[\NoDiscard('the call may run only when state is claimed')]
 function g2ml_apiIdempotencyOpen(int $apiKeyUID, string $name, string $requestHash): array // The answer.
 {
-    $keyHash = hash('sha256', $name); // The name itself is never stored.
-    $gate    = ['state' => 'unreadable', 'uid' => 0, 'lock' => $apiKeyUID . '|' . $keyHash, 'status' => 0, 'data' => null]; // Refused until proved otherwise.
-    $lock    = dbSelectOne('SELECT GET_LOCK(' . G2ML_API_IDEMPOTENCY_LOCK_NAME_SQL . ', 0) AS `gotLock`', 's', [$gate['lock']]); // No waiting.
+    $keyHash  = hash('sha256', $name); // The name itself is never stored.
+    $lockName = $apiKeyUID . '|' . $keyHash; // What the lock is made from.
+    $gate     = ['state' => 'unreadable', 'uid' => 0, 'lock' => '', 'status' => 0, 'data' => null]; // Refused until proved otherwise.
+
+    // A call that has ended is answered from its row, without the lock: a repeat
+    // holding the lock would otherwise make the next one look "still running".
+    $row = _g2ml_apiIdempotencyRow($apiKeyUID, $keyHash); // What the name holds now.
+
+    if ($row === false) // It could not be read.
+    {
+        return $gate; // Refused.
+    }
+
+    if (is_array($row) && (int) $row['expired'] !== 1 && ($row['state'] !== 'running' || !hash_equals((string) $row['requestHash'], $requestHash))) // Nothing to wait for.
+    {
+        return _g2ml_apiIdempotencyAnswer($gate, $row, $requestHash); // Answered from the row.
+    }
+
+    $lock = dbSelectOne('SELECT GET_LOCK(' . G2ML_API_IDEMPOTENCY_LOCK_NAME_SQL . ', 0) AS `gotLock`', 's', [$lockName]); // No waiting.
 
     if (!is_array($lock) || $lock['gotLock'] === null) // The lock could not be asked for.
     {
-        $gate['lock'] = ''; // Nothing held.
-
         return $gate; // Refused.
     }
 
     if ((int) $lock['gotLock'] !== 1) // Another call holds it now.
     {
-        $gate['lock']  = ''; // Nothing held.
         $gate['state'] = 'in_progress'; // Still running.
 
         return $gate; // Come back shortly.
     }
 
-    $gate = _g2ml_apiIdempotencyClaim($gate, $apiKeyUID, $keyHash, $requestHash); // Insert or read the row.
+    $gate['lock'] = $lockName; // Held.
+    $gate         = _g2ml_apiIdempotencyClaim($gate, $apiKeyUID, $keyHash, $requestHash); // Read the row, or insert one.
 
     if ($gate['state'] !== 'claimed') // Nothing will run.
     {
@@ -188,95 +204,132 @@ function g2ml_apiIdempotencyOpen(int $apiKeyUID, string $name, string $requestHa
 }
 
 /**
- * The work of g2ml_apiIdempotencyOpen() while the name's lock is held.
+ * The row that holds a name for a key.
+ *
+ * @param  int    $apiKeyUID  The key.
+ * @param  string $keyHash    The fingerprint of the name.
+ * @return array<string, mixed>|null|false  The row, null when the name is free,
+ *                                          false when it cannot be read.
+ */
+function _g2ml_apiIdempotencyRow(int $apiKeyUID, string $keyHash): array|null|false // One row.
+{
+    return dbSelectOne( // The row that holds the name.
+        'SELECT `idempotencyUID`, `requestHash`, `state`, `statusCode`, `replyData`, `expiresAt` <= NOW() AS `expired` ' // What it says.
+        . 'FROM `tblAPIIdempotency` WHERE `apiKeyUID` = ? AND `activeKeyHash` = ? LIMIT 1', // This key and name.
+        'is', // Bind types.
+        [$apiKeyUID, $keyHash] // Values.
+    );
+}
+
+/**
+ * What to answer for a name that is already taken. Nothing is ever run.
+ *
+ * The row may say "running" only when the caller holds the name's lock, or when
+ * the request differs from the row's.
+ *
+ * @param  array{state: string, uid: int, lock: string, status: int, data: mixed} $gate  The answer so far.
+ * @param  array<string, mixed> $row          From _g2ml_apiIdempotencyRow(), not expired.
+ * @param  string               $requestHash  This call's fingerprint.
+ * @return array{state: string, uid: int, lock: string, status: int, data: mixed}
+ */
+function _g2ml_apiIdempotencyAnswer(array $gate, array $row, string $requestHash): array // From the row.
+{
+    if (!hash_equals((string) $row['requestHash'], $requestHash)) // A different request.
+    {
+        $gate['state'] = 'reused'; // Refused.
+
+        return $gate; // Nothing runs.
+    }
+
+    if ($row['state'] === 'done') // It finished.
+    {
+        $gate['state'] = 'removed'; // Unless the reply is still there.
+
+        if ($row['replyData'] !== null) // Still stored.
+        {
+            $data = json_decode((string) $row['replyData'], true); // As it was answered.
+
+            if (is_array($data)) // Readable.
+            {
+                $gate['state']  = 'replay'; // Answer it again.
+                $gate['status'] = (int) $row['statusCode']; // The same status.
+                $gate['data']   = $data; // The same data.
+            }
+        }
+
+        return $gate; // Nothing runs.
+    }
+
+    // It says "running" and we hold the lock, so that call has stopped; or
+    // it ended with an unknown outcome. Either way, nothing is run again.
+    if ($row['state'] === 'running') // Not marked yet.
+    {
+        dbUpdate("UPDATE `tblAPIIdempotency` SET `state` = 'unfinished' WHERE `idempotencyUID` = ? AND `state` = 'running'", 'i', [(int) $row['idempotencyUID']]); // Say so on the row.
+    }
+
+    $gate['state'] = 'unfinished'; // The caller must check for itself.
+
+    return $gate; // Nothing runs.
+}
+
+/**
+ * The work of g2ml_apiIdempotencyOpen() while the name's lock is held. The row
+ * is read before one is inserted, so that a repeat logs no duplicate-key error.
  *
  * @param  array{state: string, uid: int, lock: string, status: int, data: mixed} $gate  The answer so far.
  * @return array{state: string, uid: int, lock: string, status: int, data: mixed}
  */
-function _g2ml_apiIdempotencyClaim(array $gate, int $apiKeyUID, string $keyHash, string $requestHash): array // Insert or read.
+function _g2ml_apiIdempotencyClaim(array $gate, int $apiKeyUID, string $keyHash, string $requestHash): array // Read or insert.
 {
-    for ($attempt = 1; $attempt <= 2; $attempt++) // Twice, when an old row has to be set aside first.
+    for ($attempt = 1; $attempt <= 3; $attempt++) // Again after setting an old row aside, or losing a race.
     {
-        $inserted = dbInsert( // Claim the name.
-            'INSERT INTO `tblAPIIdempotency` (`apiKeyUID`, `keyHash`, `activeKeyHash`, `requestHash`, `state`, `createdAt`, `expiresAt`) ' // A new row.
-            . "VALUES (?, ?, ?, ?, 'running', NOW(), DATE_ADD(NOW(), INTERVAL 24 HOUR))", // Kept for a day.
-            'isss', // Bind types.
-            [$apiKeyUID, $keyHash, $keyHash, $requestHash] // Values.
-        );
+        $row = _g2ml_apiIdempotencyRow($apiKeyUID, $keyHash); // What the name holds.
 
-        if (is_int($inserted)) // Ours.
-        {
-            $gate['state'] = 'claimed'; // The call may run.
-            $gate['uid']   = $inserted; // Its row.
-
-            return $gate; // With the lock held.
-        }
-
-        if (dbLastErrno() !== 1062) // Not "already there": the table is missing or cannot be written.
+        if ($row === false) // It could not be read.
         {
             return $gate; // Unreadable.
         }
 
-        $row = dbSelectOne( // The row that holds the name.
-            'SELECT `idempotencyUID`, `requestHash`, `state`, `statusCode`, `replyData`, `expiresAt` <= NOW() AS `expired` ' // What it says.
-            . 'FROM `tblAPIIdempotency` WHERE `apiKeyUID` = ? AND `activeKeyHash` = ? LIMIT 1', // This key and name.
-            'is', // Bind types.
-            [$apiKeyUID, $keyHash] // Values.
-        );
-
-        if (!is_array($row)) // Gone between the two statements, or unreadable.
+        if ($row === null) // The name is free.
         {
-            return $gate; // Unreadable.
-        }
-
-        if ((int) $row['expired'] === 1) // Over a day old.
-        {
-            $freed = dbUpdate( // Take the name off it, and empty it.
-                'UPDATE `tblAPIIdempotency` SET `activeKeyHash` = NULL, `replyData` = NULL, `emptiedAt` = NOW() WHERE `idempotencyUID` = ?', // The row stays.
-                'i', // Bind type.
-                [(int) $row['idempotencyUID']] // This row.
+            $inserted = dbInsert( // Claim it.
+                'INSERT INTO `tblAPIIdempotency` (`apiKeyUID`, `keyHash`, `activeKeyHash`, `requestHash`, `state`, `createdAt`, `expiresAt`) ' // A new row.
+                . "VALUES (?, ?, ?, ?, 'running', NOW(), DATE_ADD(NOW(), INTERVAL 24 HOUR))", // Kept for a day.
+                'isss', // Bind types.
+                [$apiKeyUID, $keyHash, $keyHash, $requestHash] // Values.
             );
 
-            if ($freed === false) // Could not.
+            if (is_int($inserted)) // Ours.
+            {
+                $gate['state'] = 'claimed'; // The call may run.
+                $gate['uid']   = $inserted; // Its row.
+
+                return $gate; // With the lock held.
+            }
+
+            if (dbLastErrno() !== 1062) // Not "already there": the table cannot be written.
             {
                 return $gate; // Unreadable.
             }
 
-            continue; // Claim it afresh.
+            continue; // Somebody else's row: read it.
         }
 
-        if (!hash_equals((string) $row['requestHash'], $requestHash)) // A different request.
+        if ((int) $row['expired'] !== 1) // Still taken.
         {
-            $gate['state'] = 'reused'; // Refused.
-
-            return $gate; // Nothing runs.
+            return _g2ml_apiIdempotencyAnswer($gate, $row, $requestHash); // Nothing runs.
         }
 
-        if ($row['state'] === 'done') // It finished.
+        $freed = dbUpdate( // Over a day old: take the name off it, and empty it.
+            "UPDATE `tblAPIIdempotency` SET `activeKeyHash` = NULL, `requestHash` = '', `replyData` = NULL, `emptiedAt` = NOW() WHERE `idempotencyUID` = ?", // The row stays.
+            'i', // Bind type.
+            [(int) $row['idempotencyUID']] // This row.
+        );
+
+        if ($freed === false) // Could not.
         {
-            $gate['state'] = 'removed'; // Unless the reply is still there.
-
-            if ($row['replyData'] !== null) // Still stored.
-            {
-                $data = json_decode((string) $row['replyData'], true); // As it was answered.
-
-                if (is_array($data)) // Readable.
-                {
-                    $gate['state']  = 'replay'; // Answer it again.
-                    $gate['status'] = (int) $row['statusCode']; // The same status.
-                    $gate['data']   = $data; // The same data.
-                }
-            }
-
-            return $gate; // Nothing runs.
+            return $gate; // Unreadable.
         }
-
-        // It says "running" and we hold the lock, so that call has stopped; or
-        // it ended in an unexpected fault. Either way, nothing is run again.
-        dbUpdate("UPDATE `tblAPIIdempotency` SET `state` = 'unfinished' WHERE `idempotencyUID` = ? AND `state` = 'running'", 'i', [(int) $row['idempotencyUID']]); // Say so on the row.
-        $gate['state'] = 'unfinished'; // The caller must check for itself.
-
-        return $gate; // Nothing runs.
     }
 
     return $gate; // Unreadable.
@@ -286,7 +339,8 @@ function _g2ml_apiIdempotencyClaim(array $gate, int $apiKeyUID, string $keyHash,
  * Keep a successful reply, and let go of the name's lock.
  *
  * If it cannot be kept, the row stays "running" and a repeat is answered
- * "unfinished": the call is never run twice.
+ * "unfinished": the call is never run twice. The same happens, on purpose, when
+ * a bulk row's outcome is unknown (a lost database connection).
  *
  * @param  array{state: string, uid: int, lock: string, status: int, data: mixed} $gate  From g2ml_apiIdempotencyOpen().
  * @param  string $orgHandle  The key's organisation.
@@ -296,17 +350,43 @@ function _g2ml_apiIdempotencyClaim(array $gate, int $apiKeyUID, string $keyHash,
  */
 function g2ml_apiIdempotencyStore(array $gate, string $orgHandle, mixed $data, int $status): void // Keep it.
 {
+    if (is_array($data) && isset($data['results'])) // A bulk create.
+    {
+        foreach ($data['results'] as $result) // Each row.
+        {
+            if (isset($result['error_code']) && $result['error_code'] === 'create_outcome_unknown') // A link that may exist.
+            {
+                g2ml_apiIdempotencyUnfinished($gate, $status); // Never replayed as finished: check first.
+
+                return; // Done, and the lock let go.
+            }
+        }
+    }
+
     $written = json_encode($data); // As text.
 
     if ($written !== false) // It can be kept.
     {
-        dbUpdate( // Finished.
-            "UPDATE `tblAPIIdempotency` SET `state` = 'done', `statusCode` = ?, `replyData` = ?, `finishedAt` = NOW() " // The reply.
+        // The reply is saved first and marked "done" last: a repeat reads a
+        // "done" row without the lock, so it must not see one until the check
+        // for an erased link is over.
+        $saved = dbUpdate( // The reply.
+            'UPDATE `tblAPIIdempotency` SET `statusCode` = ?, `replyData` = ? ' // Kept.
             . 'WHERE `idempotencyUID` = ? AND `apiKeyUID` IS NOT NULL AND `emptiedAt` IS NULL', // Not one erased meanwhile.
             'isi', // Bind types.
             [$status, $written, $gate['uid']] // Values.
         );
-        _g2ml_apiIdempotencyEmptyIfErased($gate['uid'], $orgHandle, $data); // A link erased while the call ran.
+
+        if ($saved !== false) // It is there.
+        {
+            _g2ml_apiIdempotencyEmptyIfErased($gate['uid'], $orgHandle, $data); // A link erased while the call ran.
+            dbUpdate( // Finished.
+                "UPDATE `tblAPIIdempotency` SET `state` = 'done', `finishedAt` = NOW() " // Now it may be replayed.
+                . 'WHERE `idempotencyUID` = ? AND `apiKeyUID` IS NOT NULL AND `statusCode` IS NOT NULL', // Only when the reply was saved.
+                'i', // Bind type.
+                [$gate['uid']] // Value.
+            );
+        }
     }
 
     g2ml_apiIdempotencyClose($gate); // The next call may look.
@@ -373,7 +453,7 @@ function _g2ml_apiIdempotencyEmptyIfErased(int $uid, string $orgHandle, mixed $d
 function g2ml_apiIdempotencyRelease(array $gate, int $status): void // Nothing was made.
 {
     dbUpdate( // The name may be used again.
-        "UPDATE `tblAPIIdempotency` SET `state` = 'released', `activeKeyHash` = NULL, `statusCode` = ?, `finishedAt` = NOW() WHERE `idempotencyUID` = ?", // The row stays.
+        "UPDATE `tblAPIIdempotency` SET `state` = 'released', `activeKeyHash` = NULL, `requestHash` = '', `statusCode` = ?, `finishedAt` = NOW() WHERE `idempotencyUID` = ?", // The row stays.
         'ii', // Bind types.
         [$status, $gate['uid']] // Values.
     );
@@ -483,7 +563,7 @@ function g2ml_apiIdempotencyEmptyForOwner(mysqli $db, int $userUID): void // For
     g2ml_erasureRun( // Empty them.
         $db, // Inside the transaction.
         'UPDATE `tblAPIIdempotency` AS `i` INNER JOIN `tblAPIKeys` AS `k` ON `k`.`apiKeyUID` = `i`.`apiKeyUID` ' // Each reply's key.
-        . 'SET `i`.`replyData` = NULL, `i`.`activeKeyHash` = NULL, `i`.`emptiedAt` = NOW() WHERE `k`.`userUID` = ?', // Theirs.
+        . 'SET `i`.`replyData` = NULL, `i`.`activeKeyHash` = NULL, `i`.`requestHash` = \'\', `i`.`emptiedAt` = NOW() WHERE `k`.`userUID` = ?', // Theirs.
         'i', // Bind type.
         [$userUID] // The person.
     );
@@ -510,7 +590,7 @@ function g2ml_apiIdempotencyEmptyExpired(int $batchSize, float $deadline): array
     while (true) // A batch at a time.
     {
         $changed = dbUpdate( // The oldest first.
-            'UPDATE `tblAPIIdempotency` SET `activeKeyHash` = NULL, `replyData` = NULL, `emptiedAt` = NOW() ' // Empty it.
+            "UPDATE `tblAPIIdempotency` SET `activeKeyHash` = NULL, `requestHash` = '', `replyData` = NULL, `emptiedAt` = NOW() " // Empty it.
             . 'WHERE `activeKeyHash` IS NOT NULL AND `expiresAt` <= NOW() ORDER BY `idempotencyUID` LIMIT ' . max(1, $batchSize) // Over a day old.
         );
 

@@ -87,6 +87,24 @@ test('#442: the example makes one link however often it is run, changes it and f
         assert_same(1, $refused['code']); // Failed.
         assert_contains('key_invalid', $refused['err']); // Saying why.
 
+        // A switched-off API also answers 503, and asking again at once cannot help.
+        $counted = 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `responseCode` = 503'; // Refusals logged.
+        $before  = (int) g2mlReview_value($db, $counted); // So far.
+        g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '0' WHERE `settingID` = 'api.public_enabled' AND `settingScope` = 'System'"); // Switch it off.
+
+        try // Put it back.
+        {
+            $off = g2mlExample442_run(['record-4'], $settings); // Run it.
+        }
+        finally // Always.
+        {
+            g2ml_apiurls_test_exec($db, "UPDATE `tblSettings` SET `settingValue` = '1' WHERE `settingID` = 'api.public_enabled' AND `settingScope` = 'System'"); // Back on.
+        }
+
+        assert_same(1, $off['code']); // Failed.
+        assert_contains('api_disabled', $off['err']); // Saying why.
+        assert_same($before + 1, (int) g2mlReview_value($db, $counted)); // One call, not four.
+
         $unsafe = g2mlExample442_run(['record-3'], ['G2ML_API_BASE' => 'http://go2my.link/api/v1', 'G2ML_API_KEY' => $f['key']]); // Plain HTTP.
         assert_same(1, $unsafe['code']); // Nothing is sent.
         assert_contains('https://', $unsafe['err']); // Saying why.

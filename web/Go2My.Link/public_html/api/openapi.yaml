@@ -58,7 +58,10 @@ info:
        `true` or `null` rather than an object or list; an empty body counts as
        `{}` — the endpoint itself then rejects a missing *required* field with
        a field-specific `422`).
-    11. The endpoint runs. An expected, client-facing failure (`404`,
+    11. For the two creates, a call with an `Idempotency-Key` header may be
+        answered here (`400`, `409`, `503` or the stored reply again; see
+        "Safe retries").
+    12. The endpoint runs. An expected, client-facing failure (`404`,
         `409`, `422`, etc.) comes back with a specific message and
         (optionally) the name of the offending field. Any other failure is
         reported generically as `500` and never reveals its underlying
@@ -166,7 +169,7 @@ info:
     | `account:read` | `GET /account` |
     | `org:read` | `GET /org` |
     | `urls:read` | `GET /urls`, `GET /urls/{code}` |
-    | `urls:write` | `POST /urls`, `PUT /urls/{code}`, `POST /urls/bulk` |
+    | `urls:write` | `POST /urls`, `PUT /urls/{code}` (including `is_active`, to switch a link off or on again, and `start_date` and `end_date`), `POST /urls/bulk`. Keys given this scope before those fields existed gain them too. |
     | `urls:delete` | `DELETE /urls/{code}` |
     | `urls:erase` | `POST /erasures/{code}`: erasing a link for good. `urls:delete` does not include it. |
     | `analytics:read` | `GET /analytics`, `GET /analytics/{code}` |
@@ -271,9 +274,12 @@ info:
       is free: send the corrected or same request with it.
     - After a `500`, or if the first call stopped part-way, the value answers
       `409` `idempotency_unfinished`: check with `GET /urls` what was made,
-      then use a new value.
-    - A bulk reply is replayed whole, its failed rows included. Send failed
-      rows again in a new request with a new value.
+      then use a new value. A bulk call with a row answered
+      `create_outcome_unknown` ends the same way.
+    - A bulk reply is otherwise replayed whole, its failed rows included. Send
+      failed rows again in a new request with a new value, except a
+      `create_outcome_unknown` row, which you check first.
+    - After 24 hours the value is forgotten: sending it again makes a new link.
     - The stored reply is removed when its link is erased; the value then
       answers `409` `idempotency_reply_removed`.
     - If the service cannot keep track of the value just then, the call is
@@ -366,6 +372,7 @@ info:
     | `service_unavailable` | 503 | The service cannot answer just now. |
     | `maintenance` | 503 | The service is in maintenance. |
     | `internal_error` | 500 | A fault on our side. |
+    | `create_outcome_unknown` | 500 | The database connection was lost while the link was being saved. It may or may not exist: list your links before sending it again. In a bulk reply, a row carries it. |
 
     In the bulk create reply, each failed row carries the same `error_code`
     next to its `error` sentence.
@@ -682,6 +689,10 @@ paths:
         are counted together, and the links of a person in no organisation
         are counted for that person (50 on the Free plan as shipped). At the
         limit the request is refused with `403`.
+
+        If the database connection is lost while the link is being saved, the
+        reply is `500` `create_outcome_unknown`: the link may or may not exist,
+        so list your links before sending the call again.
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
@@ -861,7 +872,8 @@ paths:
         `link_limit_reached` when the limit on switched-on links is reached,
         and with `503` `link_limit_busy` when the limit could not be checked
         just then. **A refused call saves nothing**, whatever else it asked
-        for. Switching on a link whose end date has passed does not make it
+        for. The one exception is `503` `tags_not_saved`: the other changes
+        were saved and only some tags were not, so send the same request again. Switching on a link whose end date has passed does not make it
         work again: change `end_date` as well.
       x-required-scope: urls:write
       requestBody:
@@ -972,6 +984,10 @@ paths:
 
         The limit on switched-on links (see `POST /urls`) is applied to each
         row: a row that does not fit fails with the limit message.
+
+        A row whose link was being saved when the database connection was lost
+        carries `create_outcome_unknown`: list your links before sending it
+        again.
       x-required-scope: urls:write
       parameters:
         - $ref: "#/components/parameters/FormatParam"
@@ -2376,7 +2392,7 @@ components:
             means until `23:59:59` that day. `null` removes it. Must be after the start date.
           example: "2030-01-31"
         tags:
-          description: One tag (string) or several (array of strings). Applied additively; a tag-attach failure never fails the whole update.
+          description: One tag (string) or several (array of strings). Applied additively. If not every tag can be saved, the other changes are saved and the reply is `503` `tags_not_saved`; send the same request again.
           oneOf:
             - type: string
             - type: array

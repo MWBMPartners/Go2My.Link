@@ -374,10 +374,10 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
     }
 
     // The two numbers written in words below the table.
-    assert_same(80, count($rows[1])); // Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added.
+    assert_same(81, count($rows[1])); // 145 (#441, an UPDATE, so not a plain one). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added.
     assert_same(63, $plain); // 141 and 143 added.
     assert_same(array('057', '074', '080', '092', '093', '097', '103', '107', '116', '117', '140'), $updating); // 140 keeps a chosen limit.
-    assert_contains('All eighty are safe to run more than once', $guide); // The count in words.
+    assert_contains('All eighty-one are safe to run more than once', $guide); // The count in words.
     assert_contains('Sixty-three are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140`', $guide); // Which ones update.
 });
 

@@ -62,6 +62,18 @@ unset($g2mlGuardScriptPath);
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 
 /**
+ * The error numbers that mean "the connection is gone". A write that fails with
+ * one of them may or may not have been saved: the answer was lost, not
+ * necessarily the statement.
+ */
+const G2ML_DB_LOST_CONNECTION_ERRORS = [
+    2006, // The server has gone away.
+    2013, // The connection was lost while a query was running.
+    2055, // The connection to the server was lost (system error).
+    4031, // The server disconnected this client for being idle too long.
+];
+
+/**
  * Say whether a database connection still answers.
  *
  * Sends the cheapest possible statement ("DO 1"). Only a LOST connection
@@ -81,14 +93,6 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
  */
 function g2ml_dbConnectionIsAlive(mysqli $db): bool
 {
-    // The error numbers that mean "the connection is gone".
-    $lostConnectionCodes = [
-        2006, // The server has gone away.
-        2013, // The connection was lost while a query was running.
-        2055, // The connection to the server was lost (system error).
-        4031, // The server disconnected this client for being idle too long.
-    ];
-
     // Send the cheapest possible statement; a lost connection shows up as an exception.
     try
     {
@@ -96,7 +100,7 @@ function g2ml_dbConnectionIsAlive(mysqli $db): bool
     }
     catch (mysqli_sql_exception $exception)
     {
-        if (in_array($exception->getCode(), $lostConnectionCodes, true))
+        if (in_array($exception->getCode(), G2ML_DB_LOST_CONNECTION_ERRORS, true))
         {
             return false;
         }
