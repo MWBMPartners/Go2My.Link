@@ -483,3 +483,188 @@ test('#438: erasing an account sets the withdrawal date on a kept key and takes 
         }
     });
 });
+
+// ----------------------------------------------------------------------------
+// Review fixes: the hourly cap, names with line breaks, and '[default]'.
+// ----------------------------------------------------------------------------
+
+/**
+ * Make a key row directly, without the page.
+ *
+ * @param  int    $userUID  Owner.
+ * @param  string $org      Organisation handle.
+ * @param  string $name     Key name.
+ * @return int              The key's number.
+ */
+function g2ml_438_key(int $userUID, string $org, string $name = 'Capped 438'): int
+{
+    $prefix = substr(bin2hex(random_bytes(8)), 0, 8); // A start of its own.
+    $uid    = (int) dbInsert("INSERT INTO `tblAPIKeys` (`userUID`, `orgHandle`, `apiKey`, `apiKeyPrefix`, `keyName`, `permissions`) VALUES (?, ?, ?, ?, ?, '[\"urls:read\"]')", 'issss', [$userUID, $org, hash('sha256', random_bytes(16)), $prefix, $name]); // The row.
+    assert_true($uid > 0, 'key made'); // It exists.
+
+    return $uid; // For the test.
+}
+
+/**
+ * Hold the database's clock at half past an hour, so a test of the hourly cap
+ * cannot run across the turn of an hour.
+ *
+ * @param  int $hoursOn  Hours after the present one.
+ * @return void
+ */
+function g2ml_438_clock(int $hoursOn = 0): void
+{
+    $moment = (int) (floor(time() / 3600) * 3600) + 1800 + ($hoursOn * 3600); // Half past.
+    assert_true(mysqli_query(getDB(), 'SET `timestamp` = ' . $moment) === true); // Held there.
+}
+
+/**
+ * Tell people about one more key, send what is waiting, and say what was sent.
+ *
+ * @param  string $event  'created' or 'revoked'.
+ * @param  int    $owner  The key's owner, who also acts.
+ * @param  string $org    Organisation handle.
+ * @return array<int, array{to: string, all: string}>
+ */
+function g2ml_438_tellOne(string $event, int $owner, string $org): array
+{
+    $GLOBALS['g2ml_438_mail'] = []; // Only this one.
+    g2ml_apiKeyTell($event, g2ml_438_key($owner, $org), $org, $owner); // As the page does.
+    g2ml_sendPendingAdminNotices(); // Sent.
+
+    return $GLOBALS['g2ml_438_mail']; // What went.
+}
+
+// Test: the hourly cap on an organisation.
+test('#438: an organisation is e-mailed about at most 20 new keys and 20 withdrawals an hour, and every one is recorded', function (): void
+{
+    g2ml_438_world(function (array $world): void // The two organisations.
+    {
+        // Always let the clock go again.
+        try
+        {
+            g2ml_438_clock(); // Half past.
+
+            // Both events, counted apart.
+            foreach (['created' => 'api_key_created', 'revoked' => 'api_key_revoked'] as $event => $action) // Each.
+            {
+                // Twenty-two in one hour.
+                for ($number = 1; $number <= 22; $number++) // Each one.
+                {
+                    $mail = g2ml_438_tellOne($event, $world['admin']['uid'], G2ML_438_ORG); // One more.
+
+                    if ($number > 20) // Over the cap.
+                    {
+                        assert_same(0, count($mail), $event . ' ' . $number . ' was e-mailed'); // Nothing.
+                        continue; // Next.
+                    }
+
+                    assert_same(2, count($mail), $event . ' ' . $number . ' was not e-mailed'); // Both administrators.
+                    $last = str_contains($mail[0]['all'], 'for the rest of this hour'); // The closing words.
+                    assert_same($number === 20, $last, $event . ' ' . $number . ': closing words'); // Only on the last.
+
+                    if ($last) // It also says where to look.
+                    {
+                        assert_contains('check the API keys page', $mail[0]['all']); // Said.
+                    }
+                }
+
+                assert_same(22, count(g2ml_438_records($action))); // Every one recorded.
+            }
+
+            assert_same(1, count(g2ml_438_tellOne('created', $world['other']['uid'], G2ML_438_OTHER))); // Another organisation is not affected.
+
+            g2ml_438_clock(1); // The next hour.
+            assert_same(2, count(g2ml_438_tellOne('created', $world['admin']['uid'], G2ML_438_ORG))); // E-mailed again.
+        }
+        finally // Whatever happened.
+        {
+            mysqli_query(getDB(), 'SET `timestamp` = DEFAULT'); // The real clock.
+        }
+    });
+});
+
+// Test: the cap in the shared organisation is each owner's own.
+test('#438: in the shared [default] organisation the hourly cap is counted for each owner', function (): void
+{
+    g2ml_438_world(function (array $world): void // The two organisations.
+    {
+        $first  = g2ml_438_user('User', '[default]'); // One person.
+        $second = g2ml_438_user('User', '[default]'); // Another.
+
+        // Always let the clock go again.
+        try
+        {
+            g2ml_438_clock(); // Half past.
+
+            // The first person uses their twenty.
+            for ($number = 1; $number <= 20; $number++) // Each one.
+            {
+                assert_same(1, count(g2ml_438_tellOne('created', $first['uid'], '[default]'))); // Only them.
+            }
+
+            assert_same(0, count(g2ml_438_tellOne('created', $first['uid'], '[default]'))); // Capped.
+            assert_same(1, count(g2ml_438_tellOne('created', $second['uid'], '[default]'))); // The other is not.
+        }
+        finally // Whatever happened.
+        {
+            mysqli_query(getDB(), 'SET `timestamp` = DEFAULT'); // The real clock.
+        }
+    });
+});
+
+// Test: a count that cannot be taken never stops an e-mail or the change.
+test('#438: when the activity log cannot be read the e-mail is still sent and the key still withdrawn', function () use ($db): void
+{
+    g2ml_438_world(function (array $world) use ($db): void // The two organisations.
+    {
+        $made = g2ml_438_create($world['admin']['uid']); // A key.
+        $GLOBALS['g2ml_438_mail'] = []; // Only the withdrawal.
+        assert_true(mysqli_query($db, 'RENAME TABLE `tblActivityLog` TO `tblActivityLog438`') === true, mysqli_error($db)); // Out of reach.
+
+        // Always put it back.
+        try
+        {
+            g2ml_438_page($world['admin']['uid'], G2ML_438_ORG, ['action_type' => 'revoke_key', 'api_key_uid' => (string) $made['uid']]); // Withdraw.
+        }
+        finally // Whatever happened.
+        {
+            assert_true(mysqli_query($db, 'RENAME TABLE `tblActivityLog438` TO `tblActivityLog`') === true, mysqli_error($db)); // Back.
+        }
+
+        assert_same(0, (int) dbSelectOne('SELECT `isActive` FROM `tblAPIKeys` WHERE `apiKeyUID` = ?', 'i', [$made['uid']])['isActive']); // Withdrawn.
+        assert_same(2, count($GLOBALS['g2ml_438_mail'])); // Told.
+    });
+});
+
+// Test: a key name cannot add lines to the e-mail.
+test('#438: line breaks and control characters in a key name become one space in the e-mail', function (): void
+{
+    g2ml_438_world(function (array $world): void // The two organisations.
+    {
+        $name = "Evil\r\n\r\nSigned: us\t\x07now\u{2028}here\u{0085}end"; // Breaks, a tab, a bell and two Unicode line ends.
+        g2ml_apiKeyTell('created', g2ml_438_key($world['admin']['uid'], G2ML_438_ORG, $name), G2ML_438_ORG, $world['admin']['uid']); // As the page does.
+        g2ml_sendPendingAdminNotices(); // Sent.
+
+        assert_contains('Name: Evil Signed: us now here end', $GLOBALS['g2ml_438_mail'][0]['all']); // On one line.
+    });
+});
+
+// Test: the database decides what '[default]' is.
+test('#438: a handle the database treats as [default] gets the shared-organisation rule', function (): void
+{
+    g2ml_438_world(function (array $world): void // The two organisations.
+    {
+        $owner = g2ml_438_user('Admin', '[default]'); // The key's owner.
+        g2ml_438_user('Admin', '[default]'); // A stranger, who must hear nothing.
+
+        // Spellings the database counts as the same.
+        foreach (['[default] ', '[DEFAULT]', "[d\u{00e9}fault]"] as $spelling) // Each.
+        {
+            $mail = g2ml_438_tellOne('created', $owner['uid'], $spelling); // Told under that spelling.
+
+            assert_same([$owner['email']], array_column($mail, 'to'), 'spelling ' . json_encode($spelling)); // Only the owner.
+            assert_contains('on your account', $mail[0]['all']); // Worded for one person.
+        }
+    });
+});

@@ -3977,6 +3977,16 @@
                     "check": "wording",
                     "locale": "en-GB",
                     "key": "api_keys.mail_created_heading"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "api_keys.mail_last_created"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "api_keys.mail_last_revoked"
                 }
             ],
             "probeBecause": "The wording check names things this file adds; when every one is there, the file has run.",

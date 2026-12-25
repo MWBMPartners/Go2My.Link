@@ -17,7 +17,11 @@
  *
  *   - to every active administrator of the organisation;
  *   - for the shared '[default]' organisation, only to the key's owner,
- *     because strangers share it.
+ *     because strangers share it. The database says what counts as '[default]'.
+ *
+ * At most 20 keys made and 20 withdrawn are e-mailed about in one clock hour,
+ * for each organisation (for each owner in '[default]'). Only the e-mails are
+ * capped: every key is still made or withdrawn, and every record written.
  *
  *   - g2ml_apiKeyRecordNotice()  writes the record
  *   - g2ml_apiKeyEmailNotice()   keeps the e-mail for the front controller
@@ -50,6 +54,11 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
     exit; // Run nothing here.
 }
 unset($g2mlGuardScriptPath); // Keep the global scope clean.
+
+/**
+ * The most keys made (and, counted apart, withdrawn) e-mailed about in one hour.
+ */
+const G2ML_API_KEY_MAILS_PER_HOUR = 20;
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // The server log, addresses masked.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'admin_account_events.php'; // How e-mails are sent; also loads the role rules.
@@ -104,6 +113,100 @@ function _g2ml_apiKeyWords(string $key, string $english, array $values = []): st
 }
 
 /**
+ * Put text somebody typed on one line: each run of line breaks and control
+ * characters becomes one space, so it cannot add lines of its own to an e-mail.
+ *
+ * @param  string $text  What was typed.
+ * @return string
+ */
+function _g2ml_apiKeyOneLine(string $text): string
+{
+    $clean = preg_replace('/[\p{Cc}\p{Zl}\p{Zp}]+/u', ' ', $text); // Control characters and Unicode line ends.
+
+    if ($clean === null) // Not valid UTF-8, so take it byte by byte.
+    {
+        $clean = (string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $text); // The plain control characters.
+    }
+
+    return $clean; // One line.
+}
+
+/**
+ * Is this the shared '[default]' organisation? The database decides, because it
+ * ignores capitals, accents and trailing spaces in a handle and PHP does not
+ * (#453). When it cannot say, the answer is yes, so that strangers are never
+ * e-mailed.
+ *
+ * @param  string $orgHandle  The handle.
+ * @return bool
+ */
+function g2ml_apiKeyOrgIsShared(string $orgHandle): bool
+{
+    $row = dbSelectOne("SELECT (`orgHandle` = '[default]') AS `isShared` FROM `tblOrganisations` WHERE `orgHandle` = ?", 's', [$orgHandle]); // Compared as the column compares.
+
+    if (!is_array($row)) // Could not be read, or no such organisation.
+    {
+        return true; // Tell only the owner.
+    }
+
+    return (int) $row['isShared'] === 1; // The database's answer.
+}
+
+/**
+ * Which e-mail of its kind this would be in the present clock hour, counted
+ * from the security records, so this key's own record is included.
+ *
+ * @param  string $event     'created' or 'revoked'.
+ * @param  array  $facts     From g2ml_apiKeyNoticeFacts().
+ * @param  bool   $isShared  Counted for the owner instead of the organisation.
+ * @param  bool   $recorded  Whether this key's record was written.
+ * @return int|null          Null when the count cannot be taken.
+ */
+function g2ml_apiKeyNoticeNumber(string $event, array $facts, bool $isShared, bool $recorded): ?int
+{
+    $action = 'api_key_revoked'; // Withdrawals are counted apart...
+
+    if ($event === 'created') // ...from new keys.
+    {
+        $action = 'api_key_created'; // Their records.
+    }
+
+    $sinceHour = "`createdAt` >= DATE_FORMAT(NOW(), '%Y-%m-%d %H:00:00')"; // The present clock hour.
+    $join      = ''; // An organisation needs no other table.
+    $whose     = ''; // And no other condition.
+    $types     = 'sssi'; // Action, organisation, then action and key again.
+    $values    = [$action, $facts['orgHandle']]; // The first two.
+
+    if ($isShared) // Each owner has their own count.
+    {
+        $join     = ' INNER JOIN `tblAPIKeys` AS `k` ON `k`.`apiKeyUID` = `l`.`apiKeyUID`'; // To find the owner.
+        $whose    = ' AND `k`.`userUID` = ?'; // Only theirs.
+        $types    = 'ssisi'; // With the owner's number in the middle.
+        $values[] = $facts['ownerUID']; // Whose.
+    }
+
+    $values[] = $action; // For this key's own record.
+    $values[] = $facts['apiKeyUID']; // Which key.
+
+    // Records up to this key's own, so two made at once get different numbers.
+    $row = dbSelectOne('SELECT COUNT(*) AS `number` FROM `tblActivityLog` AS `l`' . $join . ' WHERE `l`.`logAction` = ? AND `l`.' . $sinceHour . ' AND `l`.`orgHandle` = ?' . $whose . ' AND `l`.`logUID` <= COALESCE((SELECT MAX(`logUID`) FROM `tblActivityLog` WHERE `logAction` = ? AND `apiKeyUID` = ? AND ' . $sinceHour . '), 18446744073709551615)', $types, $values);
+
+    if (!is_array($row)) // Could not be counted.
+    {
+        return null; // Say so.
+    }
+
+    $number = (int) $row['number']; // Records so far.
+
+    if (!$recorded) // This one is not among them.
+    {
+        $number++; // So add it.
+    }
+
+    return $number; // Its place in the hour.
+}
+
+/**
  * The details of a key that may be recorded and e-mailed. The fingerprint of
  * the key is never read.
  *
@@ -148,9 +251,9 @@ function g2ml_apiKeyNoticeFacts(int $apiKeyUID, string $orgHandle): array
  * @param  string $event     'created' or 'revoked'.
  * @param  array  $facts     From g2ml_apiKeyNoticeFacts().
  * @param  int    $actorUID  Who did it.
- * @return void
+ * @return bool             Whether it was written.
  */
-function g2ml_apiKeyRecordNotice(string $event, array $facts, int $actorUID): void
+function g2ml_apiKeyRecordNotice(string $event, array $facts, int $actorUID): bool
 {
     $context = [ // What the record holds.
         'orgHandle' => $facts['orgHandle'], // Whose key.
@@ -168,12 +271,10 @@ function g2ml_apiKeyRecordNotice(string $event, array $facts, int $actorUID): vo
     // The names are written out, so the list of security records can be checked.
     if ($event === 'created') // A new key.
     {
-        logActivity('api_key_created', 'success', 200, $context); // Recorded.
+        return logActivity('api_key_created', 'success', 200, $context); // Recorded.
     }
-    else // A withdrawn key.
-    {
-        logActivity('api_key_revoked', 'success', 200, $context); // Recorded.
-    }
+
+    return logActivity('api_key_revoked', 'success', 200, $context); // A withdrawn key.
 }
 
 /**
@@ -181,12 +282,13 @@ function g2ml_apiKeyRecordNotice(string $event, array $facts, int $actorUID): vo
  *
  * @param  string $orgHandle  The key's organisation.
  * @param  int    $ownerUID   The key's owner.
+ * @param  bool   $isShared   From g2ml_apiKeyOrgIsShared().
  * @return array<int, string>  E-mail addresses; empty when none can be read.
  */
-function g2ml_apiKeyNoticeAddresses(string $orgHandle, int $ownerUID): array
+function g2ml_apiKeyNoticeAddresses(string $orgHandle, int $ownerUID, bool $isShared): array
 {
     // The shared organisation holds strangers: only the owner is told.
-    if (strtolower($orgHandle) === '[default]') // The shared one.
+    if ($isShared) // The shared one.
     {
         $rows = dbSelect('SELECT `email` FROM `tblUsers` WHERE `userUID` = ? AND `isActive` = 1 AND `isSuspended` = 0', 'i', [$ownerUID]); // The owner.
     }
@@ -212,18 +314,35 @@ function g2ml_apiKeyNoticeAddresses(string $orgHandle, int $ownerUID): array
  * @param  string $event     'created' or 'revoked'.
  * @param  array  $facts     From g2ml_apiKeyNoticeFacts().
  * @param  int    $actorUID  Who did it.
+ * @param  bool   $recorded  Whether the record was written.
  * @return void
  */
-function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID): void
+function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID, bool $recorded): void
 {
-    $addresses = g2ml_apiKeyNoticeAddresses($facts['orgHandle'], $facts['ownerUID']); // Who to tell.
+    $isShared = g2ml_apiKeyOrgIsShared($facts['orgHandle']); // Strangers share it.
+    $number   = null; // Not known until counted.
+
+    try // A count that fails must not stop the e-mail.
+    {
+        $number = g2ml_apiKeyNoticeNumber($event, $facts, $isShared, $recorded); // Its place in the hour.
+    }
+    catch (\Throwable $problem) // Anything at all.
+    {
+        g2ml_serverLog('[Go2My.Link] ERROR: e-mails about API keys could not be counted: ' . get_class($problem)); // Written down, and sent anyway.
+    }
+
+    if ($number !== null && $number > G2ML_API_KEY_MAILS_PER_HOUR) // Enough for this hour.
+    {
+        return; // The record stands; no e-mail.
+    }
+
+    $addresses = g2ml_apiKeyNoticeAddresses($facts['orgHandle'], $facts['ownerUID'], $isShared); // Who to tell.
 
     if ($addresses === []) // Nobody.
     {
         return; // Nothing to send.
     }
 
-    $isShared = (strtolower($facts['orgHandle']) === '[default]'); // Strangers share it.
     $actor    = dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$actorUID]); // Who did it.
     $who      = _g2ml_apiKeyWords('api_keys.mail_someone', 'An administrator'); // When the name cannot be read.
 
@@ -265,7 +384,7 @@ function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID): voi
 
     if ($facts['keyStart'] !== '') // The details could be read.
     {
-        $lines[] = _g2ml_apiKeyWords('api_keys.mail_name', 'Name: {name}', ['name' => $facts['keyName']]); // Its name.
+        $lines[] = _g2ml_apiKeyWords('api_keys.mail_name', 'Name: {name}', ['name' => _g2ml_apiKeyOneLine($facts['keyName'])]); // Its name, on one line.
         $lines[] = _g2ml_apiKeyWords('api_keys.mail_start', 'It starts: {start}', ['start' => $facts['keyStart']]); // Its start.
         $lines[] = _g2ml_apiKeyWords('api_keys.mail_permissions', 'Permissions: {permissions}', ['permissions' => implode(', ', $facts['permissions'])]); // What it may do.
 
@@ -276,6 +395,18 @@ function g2ml_apiKeyEmailNotice(string $event, array $facts, int $actorUID): voi
         else // Stored in UTC, and several people read this, so say so.
         {
             $lines[] = _g2ml_apiKeyWords('api_keys.mail_expiry', 'Expiry: {when} (UTC)', ['when' => $facts['expiresAt']]);
+        }
+    }
+
+    if ($number === G2ML_API_KEY_MAILS_PER_HOUR) // The last one this hour says so.
+    {
+        if ($event === 'created') // New keys.
+        {
+            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_created', 'We will not e-mail about any more new API keys for the rest of this hour, so check the API keys page.');
+        }
+        else // Withdrawals.
+        {
+            $lines[] = _g2ml_apiKeyWords('api_keys.mail_last_revoked', 'We will not e-mail about any more withdrawn API keys for the rest of this hour, so check the API keys page.');
         }
     }
 
@@ -307,9 +438,11 @@ function g2ml_apiKeyTell(string $event, int $apiKeyUID, string $orgHandle, int $
         return; // Nothing to say.
     }
 
+    $recorded = false; // Until the record is written.
+
     try // The record.
     {
-        g2ml_apiKeyRecordNotice($event, $facts, $actorUID); // Written.
+        $recorded = g2ml_apiKeyRecordNotice($event, $facts, $actorUID); // Written.
     }
     catch (\Throwable $problem) // Anything at all.
     {
@@ -318,7 +451,7 @@ function g2ml_apiKeyTell(string $event, int $apiKeyUID, string $orgHandle, int $
 
     try // The e-mail, separately, so a failed record does not stop it.
     {
-        g2ml_apiKeyEmailNotice($event, $facts, $actorUID); // Kept to send.
+        g2ml_apiKeyEmailNotice($event, $facts, $actorUID, $recorded); // Kept to send.
     }
     catch (\Throwable $problem) // Anything at all.
     {

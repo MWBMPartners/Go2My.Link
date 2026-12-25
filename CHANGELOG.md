@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Making or withdrawing a key on the dashboard is written to the activity log (kept whatever the logging and
   Do Not Track settings say) and e-mailed to the organisation's active administrators; for the shared
   `[default]` organisation, only to the key's owner. Neither holds the key. A failed e-mail changes nothing.
+  At most 20 new keys and 20 withdrawals are e-mailed about in one clock hour for each organisation (each
+  owner in `[default]`); the last one says so, and every one is still recorded. Line breaks and control
+  characters in a key's name become a space in the e-mail.
 - A withdrawn key now keeps when it was withdrawn and by whom. Withdrawing it again changes nothing. The date
   is in the owner's copy of their data. Erasing an account dates a kept key and takes its name out of these
   records.

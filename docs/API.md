@@ -55,7 +55,8 @@ whole key is stored, so a stolen copy of the database does not hand anybody a wo
 
 Keys are created and withdrawn in the dashboard, under **API Keys**. Each time, the organisation's
 active administrators are e-mailed (in the shared `[default]` organisation, only the key's owner); the
-e-mail never holds the key.
+e-mail never holds the key. At most 20 new keys and 20 withdrawals are e-mailed about in one clock hour
+(for each organisation, or each owner in `[default]`); every one is still recorded.
 
 > ⚠️ **A key is shown once, when it is created, and cannot be retrieved afterwards.** If it is
 > lost, withdraw it and make a new one.

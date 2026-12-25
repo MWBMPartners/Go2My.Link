@@ -36,4 +36,6 @@ VALUES
 ('en-GB', 'api_keys.mail_permissions', 'Permissions: {permissions}', 'API keys e-mail', 1),
 ('en-GB', 'api_keys.mail_no_expiry', 'It has no expiry date.', 'API keys e-mail', 1),
 ('en-GB', 'api_keys.mail_expiry', 'Expiry: {when} (UTC)', 'API keys e-mail', 1),
+('en-GB', 'api_keys.mail_last_created', 'We will not e-mail about any more new API keys for the rest of this hour, so check the API keys page.', 'API keys e-mail', 1),
+('en-GB', 'api_keys.mail_last_revoked', 'We will not e-mail about any more withdrawn API keys for the rest of this hour, so check the API keys page.', 'API keys e-mail', 1),
 ('en-GB', 'api_keys.mail_worry', 'If you did not expect this, sign in, check the API keys page and change your password.', 'API keys e-mail', 1);
