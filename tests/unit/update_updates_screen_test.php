@@ -982,6 +982,69 @@ test('#384 U8: wrong passwords older than the lock time are forgotten, so slips 
     _g2mlUaRemove($copy); // Tidy up.
 });
 
+test('#384 U8: writing the counts drops rows that no longer matter, and keeps locks and recent slips', function (): void
+{
+    $copy = _g2mlUaCopy(); // A copy.
+    $now  = 1797300000; // A time.
+    $file = $copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE; // The count file.
+    $old  = $now - G2ML_UPDATE_ADMIN_REAUTH_LOCK - 1; // More than 15 minutes ago.
+
+    file_put_contents($file, json_encode(array(
+        '11' => array('fails' => 2, 'until' => 0, 'last' => $old),        // An old slip.
+        '12' => array('fails' => 5, 'until' => $now - 1, 'last' => $old), // A lock that has ended.
+        '13' => array('fails' => 5, 'until' => $now + 60, 'last' => $old), // Still locked.
+        '14' => array('fails' => 1, 'until' => 0, 'last' => $now - 60),   // A recent slip.
+    ))); // Kept so far.
+
+    g2ml_updateAdminReauth($copy, 5, 'nope', _g2mlUaHash(), $now); // Another account writes.
+
+    $kept = json_decode((string) file_get_contents($file), true); // What is left.
+    ksort($kept); // In order.
+    assert_same(array(5, 13, 14), array_keys($kept), 'only rows that still matter are kept'); // Pruned.
+
+    _g2mlUaRemove($copy); // Tidy up.
+});
+
+test('#384 U8: a large count file does not unlock anybody, and an impossibly large one refuses everybody', function (): void
+{
+    $copy = _g2mlUaCopy(); // A copy.
+    $hash = _g2mlUaHash(); // The account's hash.
+    $now  = 1797300000; // A time.
+    $file = $copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE; // The count file.
+    $rows = array('5' => array('fails' => 5, 'until' => $now + 60, 'last' => $now)); // Locked.
+
+    for ($other = 1000; $other < 3000; $other = $other + 1) // Many recent slips, well over 64 KB.
+    {
+        $rows[$other] = array('fails' => 1, 'until' => 0, 'last' => $now); // One each.
+    }
+
+    file_put_contents($file, json_encode($rows)); // Kept.
+    assert_true(filesize($file) > 65536, 'the file is large'); // The case under test.
+    assert_same('locked', g2ml_updateAdminReauth($copy, 5, 'right-password', $hash, $now)['reason'], 'still locked'); // Read.
+
+    file_put_contents($file, str_repeat(' ', G2ML_UPDATE_ADMIN_REAUTH_FILE_MAX_BYTES + 1)); // Too large to read.
+    assert_same('unavailable', g2ml_updateAdminReauth($copy, 5, 'right-password', $hash, $now)['reason'], 'refused when the count cannot be read'); // Not forgotten.
+
+    _g2mlUaRemove($copy); // Tidy up.
+});
+
+test('#384 U8: a count that cannot be written leaves one line in the server log', function (): void
+{
+    $copy = _g2mlUaCopy(); // A copy.
+    $log  = $copy . '/server.log'; // Where the server log goes for this test.
+    mkdir($copy . '/_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE); // The count file is a folder, so it cannot be written.
+    $previous = ini_set('error_log', $log); // Caught.
+
+    g2ml_updateAdminReauth($copy, 5, 'nope', _g2mlUaHash(), 1797300000); // A wrong password.
+
+    ini_set('error_log', (string) $previous); // Put back.
+    $lines = array_values(array_filter(explode("\n", (string) @file_get_contents($log)))); // What was logged.
+    assert_same(1, count($lines), 'one line'); // Just one.
+    assert_contains('wrong passwords', $lines[0]); // It says what.
+
+    _g2mlUaRemove($copy); // Tidy up.
+});
+
 test('#384 U8: the e-mails say which copy they are about, and the install e-mail is queued after the page when asked', function (): void
 {
     foreach (array('prepared', 'installed', 'rolled-back', 'failed') as $kind) // Each kind.

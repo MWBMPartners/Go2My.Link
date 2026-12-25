@@ -545,7 +545,13 @@ described as being in the United Kingdom, with hosting in the United States (Dre
 - **Wording:** Delete-account pages and Section 7 (box 15). Privacy dashboard: "You can ask for your
   account to be erased, and choose whether your short links are switched off or keep working. This
   cannot be undone after the grace period."
-- **Owner decision:** D-008, D-064.
+- **The hold on the last global administrator (#461, D-173; added 2026-12-25, not part of the reading
+  dated above):** a global administrator's request is accepted but not carried out while no other global
+  administrator can be relied on (able to sign in, with no end date on the role, and not waiting to be
+  erased). The page and the confirmation e-mail say so and say what to do. It has **no end by itself**, so
+  it can run past the time limit for answering an erasure request (in the UK and EU, normally one month).
+  **To confirm:** is the hold lawful, is the wording enough, and must it end after a set time?
+- **Owner decision:** D-008, D-064, D-173.
 - **Risk if wrong:** Erasure requests not carried out.
 - **For the developer:** `web/_functions/data_rights.php`, `cron.php`, `timed_jobs.php`; checklist
   row A46.

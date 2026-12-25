@@ -11,9 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A global administrator who is the only one that can be relied on may still ask to be erased. The request is
   accepted and they are told to appoint another first; it is carried out once they have. They can still cancel.
-  The timed job counts it as held, not failed.
+  The timed job counts it as held, not failed. A request cancelled while the job waits for its turn is not
+  carried out, and the report-only mode no longer lists a request whose account cannot be checked.
 - The change-password form now counts wrong current passwords with the other pages that ask for the password
-  again: after five, it refuses for 15 minutes.
+  again: after five, it refuses for 15 minutes. So does the delete-account page (#463), and a request refused
+  there after a right password is now recorded. The count file drops rows that no longer matter, is not taken
+  as empty when it is too large to read, and a server-log line says when it cannot be used. The site must be
+  able to write in `_auth_keys/` for passwords to be accepted on these pages.
 - On the global administrators page: a role with an end date can be made permanent, a refused addition keeps the
   search, removing yourself shows a confirmation, the e-mail goes to the person changed first and says who made the
   change, and the page warns that old API keys work again. The dashboard warning counts by the same rule as

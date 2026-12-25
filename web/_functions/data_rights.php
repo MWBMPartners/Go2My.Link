@@ -1429,7 +1429,7 @@ function g2ml_requestDataDeletion(int $userUID, ?string $reason = null, string $
 
         if ($held) // The only global administrator.
         {
-            $heldText = g2ml_words('delete.held_email', 'You are the only global administrator who can sign in, so your account will not be erased yet. Appoint another global administrator first, on the page "Staff: global administrators". After that your account is erased.'); // Why, and what to do.
+            $heldText = g2ml_words('delete.held_email', 'No other global administrator can be relied on (able to sign in, with no end date on the role, and not waiting to be erased), so your account will not be erased yet. Add another one first, on the page "Staff: global administrators". After that your account is erased.'); // Why, and what to do.
         }
 
         // Send confirmation email
@@ -6438,15 +6438,6 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
         return false;
     }
 
-    // Start with no stored organisation answer.
-    $orgChoice = null;
-
-    // Use the stored organisation answer when there is one.
-    if ($request['orgChoice'] !== null)
-    {
-        $orgChoice = (string) $request['orgChoice'];
-    }
-
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The lock and the rule.
 
     $success = false; // Until the erasure has worked.
@@ -6459,6 +6450,26 @@ function g2ml_processDataDeletion(int $requestUID, int $processedByUserUID, ?str
 
         try // However it ends.
         {
+            // Read again: it may have been cancelled, or its answer changed, while this waited for the lock.
+            $stmt = $db->prepare($sql);
+            $stmt->bind_param('i', $requestUID);
+            $stmt->execute();
+            $request = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if ($request === null || $request['status'] !== 'pending' || $request['requestType'] !== 'deletion') // No longer wanted.
+            {
+                return false; // The lock is given back below.
+            }
+
+            // The organisation answer as it is now.
+            $orgChoice = null;
+
+            if ($request['orgChoice'] !== null) // One is stored.
+            {
+                $orgChoice = (string) $request['orgChoice'];
+            }
+
             $adminState = g2ml_globalAdminErasureState((int) $request['userUID']); // May this account go?
 
             if ($adminState !== null) // When it cannot be read, nothing is erased.

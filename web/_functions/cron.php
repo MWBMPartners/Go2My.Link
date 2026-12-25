@@ -564,6 +564,8 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
         $wouldProcess = [];
         // The requests that would wait: the only global administrator (#461, D-173).
         $wouldHold = [];
+        // The requests whose role cannot be read, so a live run would leave them too.
+        $unchecked = [];
         require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // The rule.
 
         // Log each due request without changing anything.
@@ -573,7 +575,13 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             // Looking only, so no lock: nothing depends on the answer.
             $adminState = g2ml_globalAdminErasureState((int) $dueRequest['userUID']);
 
-            if ($adminState !== null && $adminState['held']) // It would not be erased.
+            if ($adminState === null) // Not known, and a live run erases nothing it cannot check.
+            {
+                $unchecked[] = $requestUID; // Listed apart.
+                continue; // Nothing would happen to it.
+            }
+
+            if ($adminState['held']) // It would not be erased.
             {
                 $wouldHold[] = $requestUID; // Listed apart.
                 continue; // Nothing is due to happen to it.
@@ -600,6 +608,7 @@ function g2ml_cronRunDeletionJob(int $timeBudgetSeconds): array
             'due'          => count($dueRequests),
             'wouldProcess' => $wouldProcess,
             'held'         => $wouldHold, // Waiting for another global administrator.
+            'unchecked'    => $unchecked, // The role could not be read.
         ];
     }
 

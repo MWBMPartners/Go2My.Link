@@ -85,6 +85,13 @@ Database sign-in details and the two encryption keys live only in each copy's
 `_auth_keys/auth_creds.php`, written by the setup wizard. Keep a backup: if the main encryption key
 is lost, what it encrypted cannot be read.
 
+### A folder the site must be able to write in
+
+PHP must be able to create and write files in each copy's `_auth_keys/`. Wrong passwords are counted
+there, and when the count cannot be kept the password is not accepted: nobody can then change their
+password, ask to have their account erased, or use the staff pages that ask for the password again
+(#462, #463). The server's log gets a line saying so.
+
 ## ⚠️ Not proved
 
 Nothing here has been run on the real host, and `.htaccess` rules, HTTPS, e-mail delivery, a real

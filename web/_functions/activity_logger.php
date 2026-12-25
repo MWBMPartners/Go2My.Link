@@ -135,7 +135,7 @@ function g2ml_activitySecurityRecords(): array
         'consent_recorded'          => null, // Proof of a consent choice.
         'data_export_downloaded'    => null, // A copy of a person's data left the service.
         'data_deletion_requested'   => null, // Erasure was asked for.
-        'data_deletion_failed'      => null, // Wrong password on the erasure form.
+        'data_deletion_failed'      => null, // Wrong password on the erasure form, or refused after a right one.
         'data_deletion_cancelled'   => null, // Erasure was called off.
         'data_deletion_executed'    => null, // Erasure ran, or failed.
         'cron_deletion_job_run'     => null, // The erasure job ran, or refused to.
@@ -284,6 +284,11 @@ function g2ml_activityCappedLogKey(string $action, ?string $status): ?string
     if ($action === 'change_password' && $status === 'wrong_current') // A wrong current password.
     {
         return 'log_wrong_current'; // Its cap.
+    }
+
+    if ($action === 'data_deletion_failed') // The erasure form's refusals (#463).
+    {
+        return 'log_wrong_current'; // The same cap: they are guesses at the same password.
     }
 
     return null; // Not capped here.

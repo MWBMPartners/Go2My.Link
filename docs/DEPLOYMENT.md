@@ -124,6 +124,11 @@ The code finds its shared folders by climbing up from the file that is running,
 so a copy only ever reads its own program files, credentials, uploads and
 install lock. Each copy needs its own `_auth_keys/` and `.auth/` folders.
 
+**`_auth_keys/` must be writable by PHP.** Changing a password, asking to have an account erased and the
+staff pages that ask for the password again all count wrong passwords in `_auth_keys/.update_reauth` (#462,
+#463). When it cannot be written (or read), the password is not accepted and the server's log says so. If
+the log says it cannot be read because it has grown past 2 MB, delete that file: it holds only counts.
+
 ## 🗄️ Session Storage
 
 Since #337 (owner decision [D-093](decisions/D-093-forms-and-sign-in-last-24-hours.md)) a form
@@ -2236,7 +2241,8 @@ The dashboard page **Staff: updates** (`/staff/updates`, global administrators o
   kept. Database steps never run here: after an install the answer links to the setup wizard (D-129).
 - **Every action needs** the page's own token (a different one for each button) **and the signed-in
   administrator's password typed again.** Five wrong passwords for **one account**, each within 15 minutes of the last, lock that account out of the screen
-  for 15 minutes, even for the right password afterwards (other administrators are not locked); older wrong passwords are forgotten, two requests cannot count at once (a lock file), and the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password).
+  for 15 minutes, even for the right password afterwards (other administrators are not locked); older wrong passwords are forgotten, two requests cannot count at once (a lock file), and the counts are in `_auth_keys/.update_reauth` (numbers and times, never a password; a row is dropped, the next
+  time the file is written, once its lock has ended and its last wrong password is 15 minutes old).
   If that file cannot be written, no action is allowed.
 - **The install button is off until it is switched on (D-124).** It works only when all three are true: the setting
   `updates.install_button` is on (it starts off; on the live copy it is the live setting, and a test copy keeps its own value unless it follows live's, #158), **this

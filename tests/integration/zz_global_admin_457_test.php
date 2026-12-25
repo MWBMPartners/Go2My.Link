@@ -1108,7 +1108,8 @@ test('#461 on the page, a held request is explained and can still be cancelled',
             $fields = g2ml_457_form($page['body'], 'name="confirm_password"', ['confirm_password' => G2ML_457_PASSWORD, 'link_choice' => 'off']); // Ask to be erased.
             assert_same(303, $ask($path, $fields)['status']); // Accepted.
             $page = $ask($path); // Shown again.
-            assert_contains('only global administrator', $page['body']); // Why it waits.
+            assert_contains('no other global administrator can be relied on', $page['body']); // Why it waits.
+            assert_contains('with no end date on the role', $page['body']); // The same words as the dashboard.
             assert_contains('/staff/global-administrators', $page['body']); // Where to go.
 
             $request = (int) dbSelectOne('SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE `userUID` = ?', 'i', [$sole])['requestUID']; // The request.
@@ -1159,3 +1160,255 @@ test('#462 changing a password: wrong current passwords are counted with the oth
         }
     });
 });
+
+// ============================================================================
+// Review points on #461 and #463
+// ============================================================================
+
+/**
+ * Whether the global-administrator lock is free, asked from the test's own
+ * connection (the site's connection could take its own lock twice).
+ *
+ * @param  mysqli $db
+ * @return bool
+ */
+function g2ml_461_lock_free(mysqli $db): bool
+{
+    return (int) $db->query('SELECT IS_FREE_LOCK(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . ') AS `free`')->fetch_assoc()['free'] === 1; // 1 is free.
+}
+
+/**
+ * Switch the timed erasure job on for one test, with only the given requests
+ * waiting, and put everything back.
+ *
+ * @param  array<int, int> $requests  The requests of this test.
+ * @param  int             $batch     How many one run takes.
+ * @param  bool            $dryRun    Looking only.
+ * @param  callable        $work      The test.
+ * @return void
+ */
+function g2ml_461_job(array $requests, int $batch, bool $dryRun, callable $work): void
+{
+    getSetting('gdpr.deletion_job_enabled', false); // Load the settings,
+    $settings = $GLOBALS['_g2ml_settings_cache']; // keep them,
+    $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_enabled'] = true; // switch the job on,
+    $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_dry_run'] = $dryRun; // as asked,
+    $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_actor_uid'] = g2ml_457_user('User'); // name an account,
+    $GLOBALS['_g2ml_settings_cache']['System']['gdpr.deletion_job_batch'] = $batch; // and size the batch.
+
+    $marks  = implode(',', array_map('intval', $requests)); // This test's requests.
+    $others = (array) dbSelect("SELECT `requestUID` FROM `tblDataDeletionRequests` WHERE `status` = 'pending' AND `requestType` = 'deletion' AND `requestUID` NOT IN (" . $marks . ')'); // Other files'.
+
+    foreach ($others as $row) // Each.
+    {
+        dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'processing' WHERE `requestUID` = ?", 'i', [(int) $row['requestUID']]); // Set aside.
+    }
+
+    // Always put back.
+    try
+    {
+        $work(); // The test.
+    }
+    finally // Whatever happened.
+    {
+        $GLOBALS['_g2ml_settings_cache'] = $settings; // As before.
+
+        foreach ($others as $row) // Each.
+        {
+            dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'pending' WHERE `requestUID` = ?", 'i', [(int) $row['requestUID']]); // Put back.
+        }
+    }
+}
+
+test('#461 review: a request cancelled while the erasure waits for the lock is not carried out', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        $person  = g2ml_457_user('User'); // Asks, then cancels.
+        $actor   = g2ml_457_user('User'); // Recorded as carrying it out.
+        $request = g2ml_461_request($person); // Waiting.
+        $lock    = 'SELECT %s(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . '%s) AS `got`'; // Taking and giving back.
+        assert_same(1, (int) $db->query(sprintf($lock, 'GET_LOCK', ', 5'))->fetch_assoc()['got']); // Held by the test.
+        $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/erasure_race_worker.php', (string) $request, (string) $actor]; // The erasure, no shell.
+        $pipes   = []; // Its output.
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes); // Started.
+
+        // Always give the lock back.
+        try
+        {
+            $waiting = 0; // Is it at the lock?
+
+            for ($try = 0; $try < 80 && $waiting === 0; $try++) // Up to eight seconds.
+            {
+                usleep(100000); // A tenth of a second.
+                $waiting = (int) $db->query("SELECT COUNT(*) AS `total` FROM `information_schema`.`PROCESSLIST` WHERE `INFO` LIKE 'SELECT GET_LOCK(%' AND `ID` <> CONNECTION_ID()")->fetch_assoc()['total']; // The worker's statement.
+            }
+
+            assert_same(1, $waiting, 'the erasure is waiting for the lock'); // It has read the request.
+            dbUpdate("UPDATE `tblDataDeletionRequests` SET `status` = 'rejected' WHERE `requestUID` = ?", 'i', [$request]); // Cancelled.
+        }
+        finally // Whatever happened.
+        {
+            $db->query(sprintf($lock, 'RELEASE_LOCK', '')); // The worker goes on.
+            $output = trim((string) stream_get_contents($pipes[1])); // Its answer.
+            proc_close($process); // Ended.
+        }
+
+        assert_same('failed', $output); // Not erased.
+        assert_same('rejected', g2ml_461_row($request)['status']); // Still cancelled.
+        assert_false(str_starts_with((string) dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$person])['username'], '[erased-')); // Untouched.
+    });
+});
+
+test('#461 review: nothing is erased when the role cannot be read, and a dry run does not say it would be', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $person  = g2ml_457_user('User'); // Waiting to be erased.
+        $actor   = g2ml_457_user('User'); // Recorded as carrying it out.
+        $request = g2ml_461_request($person); // Due.
+
+        g2ml_461_job([$request], 100, true, function () use ($person, $actor, $request): void
+        {
+            assert_true(dbRawQuery('RENAME TABLE `tblUserAccountTypes` TO `g2ml_461_away`') !== false); // The role cannot be read.
+
+            // Always put the table back.
+            try
+            {
+                assert_same(null, g2ml_globalAdminErasureState($person)); // Not known.
+                $outcome = null; // What happened.
+                assert_false(g2ml_processDataDeletion($request, $actor, $outcome)); // Not erased.
+                assert_same('failed', $outcome); // Tried again next run.
+                $report = g2ml_cronRunDeletionJob(30); // Looking only.
+                assert_same([], $report['wouldProcess']); // A live run would not erase it,
+                assert_same([$request], $report['unchecked']); // and it says so.
+            }
+            finally // Whatever happened.
+            {
+                dbRawQuery('RENAME TABLE `g2ml_461_away` TO `tblUserAccountTypes`'); // Back.
+            }
+
+            assert_same('pending', g2ml_461_row($request)['status']); // Still waiting.
+        });
+    });
+});
+
+test('#461 review: the lock is given back after a fault during an erasure', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        $leaving = g2ml_457_user('GlobalAdmin'); // Erased, with the lock kept.
+        $staying = g2ml_457_user('GlobalAdmin'); // So nothing is held.
+        $request = g2ml_461_request($leaving); // Waiting.
+        assert_true(dbRawQuery("CREATE TRIGGER `g2ml_461_fault` BEFORE UPDATE ON `tblDataDeletionRequests` FOR EACH ROW BEGIN IF NEW.`status` = 'completed' THEN SIGNAL SQLSTATE '45000'; END IF; END") !== false); // Marking it done fails.
+
+        // Always drop it.
+        try
+        {
+            $outcome = null; // What happened.
+
+            try // The fault may come back as an exception or as a refusal.
+            {
+                g2ml_processDataDeletion($request, $staying, $outcome); // The erasure.
+            }
+            catch (\mysqli_sql_exception $fault) // Expected.
+            {
+                $outcome = 'fault'; // Noted.
+            }
+
+            assert_same('fault', $outcome); // The fault happened.
+            assert_true(g2ml_461_lock_free($db), 'the lock is free again'); // Given back.
+        }
+        finally // Whatever happened.
+        {
+            dbRawQuery('DROP TRIGGER `g2ml_461_fault`'); // Removed.
+        }
+    });
+});
+
+test('#461 review: a refused request gives the lock back at once', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        dbInsert("INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`) VALUES ('org457test', 'Invented 457')"); // The organisation.
+        $owner = g2ml_457_user('User', ['orgHandle' => 'org457test']); // Its only member.
+
+        $asked = g2ml_457_as($owner, function () use ($owner): array { return g2ml_requestDataDeletion($owner, null, 'off', 'bogus'); }); // Refused answer.
+        assert_false($asked['success']); // Refused.
+        assert_true(g2ml_461_lock_free($db), 'the lock is free again'); // Not left held.
+    });
+});
+
+test('#461 review: a held request does not block the others when a run takes one', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $sole   = g2ml_457_user('GlobalAdmin'); // The only one.
+        $person = g2ml_457_user('User'); // Waits behind them.
+        $first  = g2ml_461_request($sole); // Held, and older.
+        $second = g2ml_461_request($person); // Due too.
+        dbUpdate('UPDATE `tblDataDeletionRequests` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `requestUID` = ?', 'i', [$first]); // Certainly first.
+
+        g2ml_461_job([$first, $second], 1, false, function () use ($first, $second): void
+        {
+            $report = g2ml_cronRunDeletionJob(30); // First run.
+            assert_same(1, $report['held']); // The held one.
+            $report = g2ml_cronRunDeletionJob(30); // Second run.
+            assert_same(1, $report['processed']); // The other one.
+            assert_same('completed', g2ml_461_row($second)['status']); // Erased.
+            assert_same('pending', g2ml_461_row($first)['status']); // Still waiting.
+        });
+    });
+});
+
+test('#463 the delete-account page counts wrong passwords, even with a link choice that is refused', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        g2ml_457_live_site(function (callable $browser): void
+        {
+            $person = g2ml_457_user('User'); // Signed in by somebody guessing.
+            $ask    = $browser($person); // Their browser.
+            $path   = '/index.php?route=privacy/delete'; // The page.
+            $page   = $ask($path); // Shown.
+            $send   = function (string $password) use ($ask, $path, &$page): array // One guess, with a choice that is refused.
+            {
+                $fields = g2ml_457_form($page['body'], 'name="confirm_password"', ['confirm_password' => $password, 'link_choice' => 'bogus']); // Filled in.
+                $page   = $ask($path, $fields); // Sent.
+
+                return $page; // The answer.
+            };
+
+            $send(G2ML_457_PASSWORD); // Right, but the choice is refused.
+            $count = function (string $status) use ($person): int // Records of one kind.
+            {
+                return (int) dbSelectOne("SELECT COUNT(*) AS `total` FROM `tblActivityLog` WHERE `userUID` = ? AND `logAction` = 'data_deletion_failed' AND `logStatus` = ?", 'is', [$person, $status])['total']; // Counted.
+            };
+            assert_same(1, $count('refused_after_password')); // A right guess leaves a trace.
+
+            for ($try = 0; $try < 5; $try++) // Five wrong ones.
+            {
+                assert_not_contains_461('too many wrong passwords', $send('wrong')['body']); // Answered as wrong.
+            }
+
+            assert_contains('too many wrong passwords', $send(G2ML_457_PASSWORD)['body']); // Even the right one is refused.
+            assert_same(1, $count('refused_after_password')); // It was not looked at.
+            assert_same(6, $count('wrong_password')); // Each try recorded.
+            assert_same(0, (int) dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblDataDeletionRequests` WHERE `userUID` = ?', 'i', [$person])['total']); // Nothing asked.
+            dbDelete('DELETE FROM `tblActivityLog` WHERE `userUID` = ?', 'i', [$person]); // Tidy.
+            dbDelete('DELETE FROM `tblFormAttempts`'); // The record caps.
+        });
+    });
+});
+
+/**
+ * Fail when a page holds a sentence it should not.
+ *
+ * @param  string $needle
+ * @param  string $haystack
+ * @return void
+ */
+function assert_not_contains_461(string $needle, string $haystack): void
+{
+    assert_false(str_contains($haystack, $needle), 'the page should not say: ' . $needle); // Absent.
+}

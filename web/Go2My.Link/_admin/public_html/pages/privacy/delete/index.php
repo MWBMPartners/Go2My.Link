@@ -346,8 +346,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
     }
     else
     {
-        // The password typed to confirm; blank when none was sent.
-        if (isset($_POST['confirm_password']))
+        // The password typed to confirm; blank when none was sent, or it is not text.
+        if (isset($_POST['confirm_password']) && is_string($_POST['confirm_password']))
         {
             $password = $_POST['confirm_password']; // As sent.
         }
@@ -395,23 +395,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                 } else {
                     $actionError = 'Unable to verify your identity. Please try again.';
                 }
-            }
-            elseif (!g2ml_verifyPassword($password, $userData['passwordHash']))
-            {
-                if (function_exists('__')) {
-                    $actionError = __('delete.error_wrong_password');
-                } else {
-                    $actionError = 'Incorrect password. Please try again.';
-                }
 
-                if (function_exists('logActivity'))
-                {
-                    logActivity('data_deletion_failed', 'wrong_password', 401, [
-                        'userUID' => $userUID,
-                    ]);
-                }
+                $passwordProved = false; // Nothing was checked.
             }
             else
+            {
+                // Wrong passwords are counted per account with the other pages that
+                // ask for it again (#463), before anything else in the form is looked
+                // at: after too many, even the right one is refused for a while.
+                require_once G2ML_FUNCTIONS . DIRECTORY_SEPARATOR . 'update_admin.php'; // g2ml_updateAdminReauth().
+                $proof          = g2ml_updateAdminReauth(dirname(G2ML_FUNCTIONS), (int) $userUID, $password, (string) $userData['passwordHash'], time());
+                $passwordProved = ($proof['ok'] === true);
+
+                if ($proof['reason'] === 'unavailable') // Wrong ones cannot be counted, so nothing is checked.
+                {
+                    $actionError = g2ml_words('errors.password_unavailable', 'Your password could not be checked just now. Please try again later.');
+                }
+                elseif (!$passwordProved) // Wrong, or too many wrong ones.
+                {
+                    if ($proof['reason'] === 'locked') // Say why even the right one is refused.
+                    {
+                        $actionError = g2ml_words('errors.password_locked', 'There have been too many wrong passwords. Wait a while, then try again.');
+                    }
+                    else
+                    {
+                        $actionError = g2ml_words('delete.error_wrong_password', 'Incorrect password. Please try again.');
+                    }
+
+                    // Recorded also while locked, so a run of guesses stays visible.
+                    if (function_exists('logActivity'))
+                    {
+                        logActivity('data_deletion_failed', 'wrong_password', 401, [
+                            'userUID' => $userUID,
+                        ]);
+                    }
+                }
+            }
+
+            if ($passwordProved)
             {
                 // Password verified — create the deletion request
                 if ($reason !== '') {
@@ -445,7 +466,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                     // The only global administrator: accepted, but held (#461, D-173).
                     if (isset($result['held']) && $result['held'] === true)
                     {
-                        $actionSuccess = g2ml_words('delete.held_message', 'Your request is recorded, but your account will not be erased while you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request here.'); // Instead of the usual words.
+                        $actionSuccess = g2ml_words('delete.held_message', 'Your request is recorded, but your account will not be erased yet, because no other global administrator can be relied on: able to sign in, with no end date on the role, and not waiting to be erased. Add another one first. After that your account is erased, but not before the waiting days have passed. You can cancel the request here.'); // Instead of the usual words.
                     }
 
                     // The organisation answer was not stored (#379): say so.
@@ -478,6 +499,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction !== 'cancel')
                         $deleteErrorText = $errorMsg; // No reason given, so the general message.
                     }
                     $actionError = g2ml_sanitiseOutput($deleteErrorText); // Made safe for the page.
+
+                    // The password was right but nothing was asked for: recorded, so a
+                    // guess sent with a form that is refused anyway still leaves a trace (#463).
+                    if (function_exists('logActivity'))
+                    {
+                        logActivity('data_deletion_failed', 'refused_after_password', 400, [
+                            'userUID' => $userUID,
+                        ]);
+                    }
                 }
             }
         }
@@ -607,7 +637,7 @@ if ($pendingDeletion !== null && function_exists('g2ml_orgChoicePendingSummary')
             </div>
             <div class="card-body">
                 <?php if ($pendingHeld) { // The only global administrator: it waits. ?>
-                <p class="mb-2"><?php echo g2ml_sanitiseOutput(g2ml_words('delete.held_pending', 'Your request is waiting, because you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request below.')); // Why it waits. ?></p>
+                <p class="mb-2"><?php echo g2ml_sanitiseOutput(g2ml_words('delete.held_pending', 'Your request is waiting, because no other global administrator can be relied on: able to sign in, with no end date on the role, and not waiting to be erased. Add another one first. After that your account is erased, but not before the waiting days have passed. You can cancel the request below.')); // Why it waits. ?></p>
                 <p class="mb-2"><a href="/staff/global-administrators"><?php echo g2ml_sanitiseOutput(g2ml_words('delete.held_link', 'Appoint another global administrator')); // Where to go. ?></a></p>
                 <?php } else { // The usual words. ?>
                 <p class="mb-2">

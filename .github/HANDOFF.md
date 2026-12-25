@@ -28,7 +28,8 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 2. Done and reviewed: #456 (restore a global administrator or give an organisation a new one, D-172, seed 141).
 3. Built, on local branch `local/457-second-admin` (worktree, not pushed): #457 (second global administrator,
    D-173, seed 142) with its review points, #461 (the only global administrator's erasure is held, D-173) and #462
-   (wrong current passwords are limited on the change-password form). The Codex review is not done (D-136).
+   (wrong current passwords are limited on the change-password form), and #463 (the same limit on the delete-account
+   page). The Codex review is not done (D-136).
 4. Then #437 to #442, #448, #446 (changed-code coverage 79.7% to
    80%), #449 (now migration 065), #451, #458, #459.
 

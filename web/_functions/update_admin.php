@@ -67,6 +67,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 }
 unset($g2mlGuardScriptPath); // Tidy up.
 
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php'; // g2ml_serverLog().
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_sources.php'; // U5: the daily check.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_stage.php'; // U6: preparing a release.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'update_switch.php'; // U7: the swap and the rollback.
@@ -100,6 +101,9 @@ const G2ML_UPDATE_ADMIN_REAUTH_MAX = 5;
 
 /** Seconds the screen refuses every action after too many wrong passwords. */
 const G2ML_UPDATE_ADMIN_REAUTH_LOCK = 900;
+
+/** The largest count file that is read, in bytes. Beyond it nobody's password is checked. */
+const G2ML_UPDATE_ADMIN_REAUTH_FILE_MAX_BYTES = 2097152;
 
 /** The longest text taken from a release into a log line, a page or an e-mail. */
 const G2ML_UPDATE_ADMIN_TEXT_MAX = 240;
@@ -451,20 +455,42 @@ function g2ml_updateAdminSetRoute(string $copyRoot, bool $on, ?callable $saveSet
  * The keys are account numbers. PHP turns a key such as "12" into the whole
  * number 12, so a key is a whole number (or text if it was not a number).
  *
+ * A file that is there but cannot be read (a link, too large, no permission) is
+ * not the same as no file: taking it for empty would unlock everybody.
+ *
  * @param  string $copyRoot
- * @return array<int|string, array{fails: int, until: int, last: int}>
+ * @return array<int|string, array{fails: int, until: int, last: int}>|null  Null when it cannot be read.
  */
-function g2ml_updateAdminReauthRead(string $copyRoot): array
+function g2ml_updateAdminReauthRead(string $copyRoot): ?array
 {
     $file = rtrim($copyRoot, '/' . DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . G2ML_UPDATE_ADMIN_REAUTH_FILE; // The file.
     $kept = array(); // What is kept.
 
-    if (is_link($file) || !is_file($file) || (int) @filesize($file) > 65536) // None, a link or too big.
+    clearstatcache(true, $file); // Its size now, not as remembered.
+
+    if (is_link($file)) // Planted: not ours to read.
+    {
+        return null; // Not known.
+    }
+
+    if (!is_file($file)) // Nothing counted yet.
     {
         return $kept; // Nothing.
     }
 
-    $decoded = json_decode((string) @file_get_contents($file), true); // Read.
+    if ((int) @filesize($file) > G2ML_UPDATE_ADMIN_REAUTH_FILE_MAX_BYTES) // Too large to read.
+    {
+        return null; // Not known.
+    }
+
+    $text = @file_get_contents($file); // Read.
+
+    if ($text === false) // Not allowed, or gone wrong.
+    {
+        return null; // Not known.
+    }
+
+    $decoded = json_decode($text, true); // As values.
 
     if (!is_array($decoded)) // Not JSON.
     {
@@ -490,19 +516,30 @@ function g2ml_updateAdminReauthRead(string $copyRoot): array
 }
 
 /**
- * Write the counts.
+ * Write the counts. A row whose lock has ended and whose last wrong password
+ * is G2ML_UPDATE_ADMIN_REAUTH_LOCK seconds old or more counts for nothing, so
+ * it is left out. That keeps the file small.
  *
  * @param  string $copyRoot
  * @param  array  $counts
+ * @param  int    $now
  * @return bool
  */
-function g2ml_updateAdminReauthWrite(string $copyRoot, array $counts): bool
+function g2ml_updateAdminReauthWrite(string $copyRoot, array $counts, int $now): bool
 {
     $file = rtrim($copyRoot, '/' . DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '_auth_keys' . DIRECTORY_SEPARATOR . G2ML_UPDATE_ADMIN_REAUTH_FILE; // The file.
 
     if (is_link($file) || is_dir($file)) // Never write through a link.
     {
         return false; // Refused.
+    }
+
+    foreach ($counts as $key => $row) // Each account.
+    {
+        if ($row['until'] <= $now && ($now - $row['last']) >= G2ML_UPDATE_ADMIN_REAUTH_LOCK) // No lock, and no recent slip.
+        {
+            unset($counts[$key]); // Left out.
+        }
     }
 
     $json = json_encode($counts, JSON_UNESCAPED_SLASHES); // As text.
@@ -520,6 +557,20 @@ function g2ml_updateAdminReauthWrite(string $copyRoot, array $counts): bool
     @chmod($file, 0600); // Private.
 
     return true; // Written.
+}
+
+/**
+ * Refuse because wrong passwords cannot be counted, and say so once in the
+ * server log: otherwise nobody would know why every password is refused.
+ *
+ * @param  string $what  What could not be done, in plain words.
+ * @return array{ok: bool, reason: string, wait: int}
+ */
+function g2ml_updateAdminReauthUnavailable(string $what): array
+{
+    g2ml_serverLog('[Go2My.Link] ERROR: the count of wrong passwords ' . $what . ' (_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE . '), so the password was not accepted.'); // One line.
+
+    return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Refused.
 }
 
 /**
@@ -541,20 +592,20 @@ function g2ml_updateAdminReauth(string $copyRoot, int $userUID, #[\SensitivePara
 
     if (is_link($lockFile) || is_dir($lockFile)) // Never open through a link.
     {
-        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Refused.
+        return g2ml_updateAdminReauthUnavailable('cannot be locked'); // Refused.
     }
 
     $handle = @fopen($lockFile, 'c'); // Open, or create it.
 
     if ($handle === false) // Could not be opened.
     {
-        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // When unsure, refuse.
+        return g2ml_updateAdminReauthUnavailable('cannot be locked'); // When unsure, refuse.
     }
 
     if (!flock($handle, LOCK_EX)) // Wait for any other request to finish counting.
     {
         fclose($handle); // Let go.
-        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Refused.
+        return g2ml_updateAdminReauthUnavailable('cannot be locked'); // Refused.
     }
 
     @chmod($lockFile, 0600); // Private.
@@ -582,6 +633,12 @@ function g2ml_updateAdminReauth(string $copyRoot, int $userUID, #[\SensitivePara
 function g2ml_updateAdminReauthCounted(string $copyRoot, int $userUID, #[\SensitiveParameter] string $typed, string $storedHash, int $now): array
 {
     $counts = g2ml_updateAdminReauthRead($copyRoot); // What is counted.
+
+    if ($counts === null) // Somebody may be locked, and it cannot be told who.
+    {
+        return g2ml_updateAdminReauthUnavailable('cannot be read'); // Refused.
+    }
+
     $key    = (string) $userUID; // This account.
     $row    = array('fails' => 0, 'until' => 0, 'last' => 0); // Nothing yet.
 
@@ -611,7 +668,10 @@ function g2ml_updateAdminReauthCounted(string $copyRoot, int $userUID, #[\Sensit
         {
             unset($counts[$key]); // Forgotten.
 
-            g2ml_updateAdminReauthWrite($copyRoot, $counts); // Kept.
+            if (!g2ml_updateAdminReauthWrite($copyRoot, $counts, $now)) // The password is right, so it still counts.
+            {
+                g2ml_serverLog('[Go2My.Link] ERROR: the count of wrong passwords cannot be written (_auth_keys/' . G2ML_UPDATE_ADMIN_REAUTH_FILE . '), so an earlier count was not cleared.'); // One line.
+            }
         }
 
         return array('ok' => true, 'reason' => '', 'wait' => 0); // Proved.
@@ -634,9 +694,9 @@ function g2ml_updateAdminReauthCounted(string $copyRoot, int $userUID, #[\Sensit
 
     $counts[$key] = array('fails' => $fails, 'until' => $locked, 'last' => $now); // Counted.
 
-    if (!g2ml_updateAdminReauthWrite($copyRoot, $counts)) // Not counted.
+    if (!g2ml_updateAdminReauthWrite($copyRoot, $counts, $now)) // Not counted.
     {
-        return array('ok' => false, 'reason' => 'unavailable', 'wait' => 0); // Never let a wrong password go uncounted.
+        return g2ml_updateAdminReauthUnavailable('cannot be written'); // Never let a wrong password go uncounted.
     }
 
     return array('ok' => false, 'reason' => 'wrong', 'wait' => 0); // Wrong.
