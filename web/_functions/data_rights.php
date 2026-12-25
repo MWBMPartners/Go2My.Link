@@ -77,6 +77,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'test_gate.php'; // Used by export 
 
 // What goes into the data download, section by section (#366).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'data_export.php'; // Used by export.
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_key_notices.php'; // Whether a withdrawn key's date is stored (#438).
 
 // The ending of an export file that is still being written.
 const G2ML_EXPORT_PART_ENDING = '.part'; // Renamed away once the file is whole.
@@ -3633,6 +3634,37 @@ function g2ml_eraseErrorLog(mysqli $db, int $userUID, array $searchTerms, string
 }
 
 /**
+ * Replace a key's name in the records of making and withdrawing it (#438). The
+ * name is what the person typed, and may hold their own name. The records stay.
+ *
+ * @param  mysqli $db
+ * @param  int    $apiKeyUID  The key.
+ * @return void
+ */
+function g2ml_eraseAPIKeyNameFromRecords(mysqli $db, int $apiKeyUID): void
+{
+    // Found through the action's index, then by the key's number in the record.
+    $records = g2ml_erasureSelect(
+        $db,
+        "SELECT `logUID` FROM `tblActivityLog`
+         WHERE `logAction` IN ('api_key_created', 'api_key_revoked') AND JSON_EXTRACT(`logData`, '$.apiKeyUID') = ?",
+        'i',
+        [$apiKeyUID]
+    );
+
+    // One at a time, by primary key, so nothing else is locked.
+    foreach ($records as $record)
+    {
+        g2ml_erasureRun(
+            $db,
+            "UPDATE `tblActivityLog` SET `logData` = JSON_SET(`logData`, '$.keyName', ?) WHERE `logUID` = ?",
+            'si',
+            [G2ML_ERASED_PLACEHOLDER, (int) $record['logUID']]
+        );
+    }
+}
+
+/**
  * Remove the person's API keys (#247).
  *
  *   - A key of their own (in '[default]', or in an organisation nobody else is
@@ -3669,10 +3701,16 @@ function g2ml_eraseAPIKeys(mysqli $db, int $userUID): void
     require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_idempotency.php'; // Not every caller has loaded it.
     g2ml_apiIdempotencyEmptyForOwner($db, $userUID); // Throws on failure, as the rest of the erasure does.
 
+    // Whether withdrawn keys can be dated (migration 066).
+    $canDate = g2ml_apiKeyWithdrawalColumnsExist($db);
+
     // Go through each of their keys.
     foreach ($keys as $key)
     {
         $apiKeyUID = (int) $key['apiKeyUID'];
+
+        // The records of making and withdrawing it keep everything but its name (#438).
+        g2ml_eraseAPIKeyNameFromRecords($db, $apiKeyUID);
 
         // A key of their own is cleared and then deleted.
         if ((int) $key['isOwn'] === 1)
@@ -3694,9 +3732,19 @@ function g2ml_eraseAPIKeys(mysqli $db, int $userUID): void
                 'i',
                 [$apiKeyUID]
             );
+            // A key still on is dated as withdrawn now (#438). One already off keeps its date. The date comes
+            // first: the server applies the changes from left to right.
+            $dated = '';
+
+            if ($canDate) // Migration 066 has run.
+            {
+                $dated = '`revokedAt` = IF(`isActive` = 1, NOW(), `revokedAt`), '; // Only for a key still on.
+            }
+
+            // Switched off and renamed.
             g2ml_erasureRun(
                 $db,
-                "UPDATE `tblAPIKeys` SET `isActive` = 0, `keyName` = ? WHERE `apiKeyUID` = ?",
+                "UPDATE `tblAPIKeys` SET " . $dated . "`isActive` = 0, `keyName` = ? WHERE `apiKeyUID` = ?",
                 'si',
                 [G2ML_ERASED_PLACEHOLDER, $apiKeyUID]
             );

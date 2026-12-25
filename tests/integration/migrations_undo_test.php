@@ -345,8 +345,10 @@ test('undo (#340) 042, 043, 045 to 068: undo and run again, newest first', funct
     g2ml_undo_round_trip('068'); // Its round trip.
     // The table for safe retries of API creates (#440). It is empty here.
     g2ml_undo_round_trip('067'); // Its round trip.
+    // The withdrawal columns of the API keys (#438).
+    g2ml_undo_round_trip('066'); // Only the keys table.
     // The request log's indexes and request id column (#449, #437).
-    g2ml_undo_round_trip('065'); // Its round trip first: it changes only the log.
+    g2ml_undo_round_trip('065'); // Its round trip: it changes only the log.
     // The full circle for 064 first, then left undone: its rule names columns older undos remove.
     g2ml_undo_round_trip('064');
     g2ml_undo_run('migrations_undo', '064');
@@ -688,6 +690,20 @@ test('undo (#449, #437) 065: refused while the log holds a request id', function
     g2ml_undo_refuses('065', "INSERT INTO `tblAPIRequestLog` (`endpoint`, `httpMethod`, `responseCode`, `ipAddress`, `requestId`) VALUES ('/api/v1/ping', 'GET', 200, '127.0.0.1', 'abcdabcdabcdabcd')", 'SELECT COUNT(`requestId`) FROM `tblAPIRequestLog`', "DELETE FROM `tblAPIRequestLog` WHERE `requestId` = 'abcdabcdabcdabcd'"); // The id is what would be lost.
     // With none, it goes ahead.
     assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '065'), 'Undone')); // As expected.
+});
+
+test('undo (#438) 066: refused while a key holds when or by whom it was withdrawn', function (): void // One case.
+{
+    // Put the migration back.
+    g2ml_undo_run('migrations', '066'); // The columns, index and link.
+    // An invented owner and a withdrawn key.
+    g2ml_undo_query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`) VALUES ('[default]', 'undo066', 'undo066@example.com', 'x', 'User')"); // The owner.
+    g2ml_undo_query("INSERT INTO `tblAPIKeys` (`userUID`, `orgHandle`, `apiKey`, `apiKeyPrefix`, `keyName`) SELECT `userUID`, '[default]', 'undo-066', 'undo066', 'Undo' FROM `tblUsers` WHERE `username` = 'undo066'"); // The key.
+    g2ml_undo_refuses('066', "UPDATE `tblAPIKeys` SET `revokedAt` = '2026-01-02 03:04:05' WHERE `apiKey` = 'undo-066'", 'SELECT COUNT(`revokedAt`) FROM `tblAPIKeys`', "UPDATE `tblAPIKeys` SET `revokedAt` = NULL WHERE `apiKey` = 'undo-066'"); // The date is what would be lost.
+    // With none, it goes ahead.
+    assert_true(str_starts_with(g2ml_undo_run('migrations_undo', '066'), 'Undone')); // As expected.
+    // Remove the invented rows.
+    g2ml_undo_query("DELETE FROM `tblUsers` WHERE `username` = 'undo066'"); // The key goes with its owner.
 });
 
 test('undo (#440) 067: refused while the table holds a row', function (): void // One case.

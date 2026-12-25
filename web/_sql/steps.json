@@ -3988,6 +3988,44 @@
             "note": "How many short links one API key may make in an hour (D-174): 1000. Only adds the row when it is missing, so a number somebody chose is kept. The code uses 1000 without it. Also two sentences for the organisation pages (#451)."
         },
         {
+            "file": "seeds/144_api_key_notice_words.sql",
+            "kind": "seed",
+            "when": "both",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": true,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "api_keys.mail_created_heading"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "api_keys.mail_last_created"
+                },
+                {
+                    "check": "wording",
+                    "locale": "en-GB",
+                    "key": "api_keys.mail_last_revoked"
+                }
+            ],
+            "probeBecause": "The wording check names things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblTranslations"
+            ],
+            "after": [],
+            "note": "Words for the e-mails sent when an API key is made or withdrawn (#438). INSERT IGNORE only: a word edited by hand is kept."
+        },
+        {
             "file": "seeds/145_api_write_scope_words.sql",
             "kind": "seed",
             "when": "both",
@@ -5422,6 +5460,49 @@
             ],
             "after": [],
             "note": "Adds tblAPIRequestLog.requestId and its index (#437) and the rate limiter's index on key, status and time (#449), each only when missing. Before or after the code. Run it at a quiet time: every API call writes to the table. Its undo file (migrations_undo/065_api_request_log.sql) is not a step."
+        },
+        {
+            "file": "migrations/066_api_key_withdrawal.sql",
+            "kind": "migration",
+            "when": "upgrade",
+            "rerunnable": true,
+            "rerunnableBecause": "",
+            "sharedSafe": true,
+            "automaticallyApplicable": false,
+            "phase": "any",
+            "rerunAfterCode": false,
+            "needsMaintenance": false,
+            "existingData": "untouched",
+            "allows": [],
+            "allowsBecause": "",
+            "probe": [
+                {
+                    "check": "column",
+                    "table": "tblAPIKeys",
+                    "column": "revokedAt"
+                },
+                {
+                    "check": "column",
+                    "table": "tblAPIKeys",
+                    "column": "revokedByUserUID"
+                },
+                {
+                    "check": "index",
+                    "table": "tblAPIKeys",
+                    "index": "IDX_api_key_revoked_by"
+                },
+                {
+                    "check": "constraint",
+                    "table": "tblAPIKeys",
+                    "name": "FK_apikey_revoked_by"
+                }
+            ],
+            "probeBecause": "The column, index and rule checks name things this file adds; when every one is there, the file has run.",
+            "touches": [
+                "tblAPIKeys"
+            ],
+            "after": [],
+            "note": "Adds tblAPIKeys.revokedAt and revokedByUserUID, with its index and link to tblUsers (#438), each only when missing. Before or after the code. Its undo file (migrations_undo/066_api_key_withdrawal.sql) is not a step."
         },
         {
             "file": "migrations/067_api_idempotency.sql",

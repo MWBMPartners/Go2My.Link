@@ -107,7 +107,7 @@ Schema files are located in `web/_sql/schema/`.
 
 | Table | Purpose |
 | --- | --- |
-| `tblAPIKeys` | 🔑 API key storage and metadata. Whether a key may be made or used also depends on the organisation's plan having API access (#328; see `docs/API.md`). Seed `083_api_plan_access_translations.sql` holds the words for it |
+| `tblAPIKeys` | 🔑 API key storage and metadata. Whether a key may be made or used also depends on the organisation's plan having API access (#328; see `docs/API.md`). Seed `083_api_plan_access_translations.sql` holds the words for it. `revokedAt` and `revokedByUserUID` say when a key was withdrawn and by whom (#438; existing databases: migration `066_api_key_withdrawal.sql`); the account link is emptied if that account goes, and the key stays |
 | `tblAPIIdempotency` | 🔁 Safe retries of API creates (#440): see the section below. Rows are kept; stored replies are emptied |
 | `tblAPIRequestLog` | 📋 API request audit trail. `requestId` is the id the reply carried (#437). The index on key, status and time keeps the rate limiter from reading refused calls (#449). Existing databases: migration `065_api_request_log.sql` |
 
@@ -167,7 +167,9 @@ Schema files are located in `web/_sql/schema/`.
 >   `tblAPIRequestLog` rows lose IP, browser string and request body; a key
 >   made in a team (an organisation with another active member) is kept,
 >   switched off and renamed `[erased]`, and its log rows lose only IP and
->   browser string. `tblConsentRecords` loses IP, browser string and
+>   browser string. A kept key that was still on is also dated as withdrawn,
+>   and each of their keys' names is replaced in the records of making and
+>   withdrawing it (#438). `tblConsentRecords` loses IP, browser string and
 >   `sessionID`. `tblOrgInvitations` rows sent to their address are deleted.
 >   `tblDataDeletionRequests.requestReason` is cleared and their export files
 >   are deleted from disk. `tblLinksPages` and `tblShortURLs` as above; every

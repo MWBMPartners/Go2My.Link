@@ -58,6 +58,7 @@ unset($g2mlGuardScriptPath);
 
 // The server-log writer, used when a column check fails (#379).
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'api_key_notices.php'; // Whether a withdrawn key's date is stored (#438).
 
 // How many short links, or links on pages, are read at a time.
 const G2ML_EXPORT_ROWS_PER_READ = 200; // Keeps memory use small.
@@ -343,10 +344,17 @@ function g2ml_exportRightsRequests(mysqli $db, int $userUID): array
  */
 function g2ml_exportAPIKeys(mysqli $db, int $userUID): array
 {
+    $withdrawn = ''; // Nothing more before migration 066.
+
+    if (g2ml_apiKeyWithdrawalColumnsExist($db)) // The date is stored (#438).
+    {
+        $withdrawn = ', `revokedAt`'; // Who withdrew it is another person, so only the date.
+    }
+
     return g2ml_exportRows( // Oldest first.
         $db,
         'SELECT `keyName`, `orgHandle`, `permissions`, `rateLimitOverride`, `isActive`, '
-        . '`createdAt`, `updatedAt`, `lastUsedAt`, `expiresAt` '
+        . '`createdAt`, `updatedAt`, `lastUsedAt`, `expiresAt`' . $withdrawn . ' '
         . 'FROM `tblAPIKeys` WHERE `userUID` = ? ORDER BY `apiKeyUID`',
         'i',
         [$userUID]

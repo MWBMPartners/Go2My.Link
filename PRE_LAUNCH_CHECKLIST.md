@@ -124,6 +124,7 @@
 | A95 🟠 | **API request handling (#437, #439, #449, #451, D-174).** On every existing database: run `web/_sql/migrations/065_api_request_log.sql` at a quiet time and apply seed `143_link_creates_limit.sql` (`docs/DEPLOYMENT.md`, "Migration `065`"). | ⏳ owner action |
 | A96 🟠 | **On the real host, check plain HTTP to the API is refused, not redirected (#439).** `curl -i http://go2my.link/api/v1/ping` (send no key) must answer `403` with `https_required`, not `301`; `curl -i http://go2my.link/` must still redirect. The tests read the rule in `.htaccess`; no web server has run it. | ⏳ owner action |
 | A97 🟠 | **Safe retries and staying in step for API users (#440, #441).** On every existing database, before uploading the code: run `web/_sql/migrations/067_api_idempotency.sql` (`docs/DEPLOYMENT.md`, "Migration `067`"), and at a quiet time `web/_sql/migrations/068_link_updated_index.sql`. Apply seed `web/_sql/seeds/145_api_write_scope_words.sql`, and check which existing keys hold `urls:write`: they can now switch links off and on and set dates. Then send one create with an `Idempotency-Key` header twice: one link, and the second reply carries `Idempotency-Replayed: true`. | ⏳ owner action |
+| A98 🟠 | **E-mails about API keys (#438).** On every existing database: run `web/_sql/migrations/066_api_key_withdrawal.sql` and apply seed `144_api_key_notice_words.sql` (`docs/DEPLOYMENT.md`, "Migration `066`"), then upload the code. On the real host, make and withdraw a test key and check both e-mails arrive. | ⏳ owner action |
 
 ---
 

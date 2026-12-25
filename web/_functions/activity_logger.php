@@ -150,6 +150,8 @@ function g2ml_activitySecurityRecords(): array
         'change_org_member_role'    => null, // A member's access was changed.
         'remove_org_member'         => null, // A member was removed.
         'link_erased'               => null, // A short link was erased at an app's request (#447).
+        'api_key_created'           => null, // An API key was made (#438).
+        'api_key_revoked'           => null, // An API key was withdrawn (#438).
     ];
 }
 

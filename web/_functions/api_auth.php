@@ -1229,24 +1229,40 @@ function g2ml_apiValidateScopesInput(array $requestedScopes): array
 // ============================================================================
 
 /**
- * Soft-revoke an API key (isActive = 0), scoped to the calling organisation.
+ * Withdraw an API key, if it belongs to the organisation and has not been
+ * withdrawn already, noting when and by whom (#438). A second withdrawal
+ * changes nothing, so the first date stands.
  *
- * The orgHandle is bound directly into the WHERE clause so a caller can never
- * revoke a key belonging to a different organisation, even by guessing UIDs
- * (BOLA/IDOR defence — see the OWASP self-review notes in the commit body).
+ * The orgHandle is part of the WHERE clause, so a caller can never withdraw
+ * another organisation's key, even by guessing its number.
  *
- * @param  int    $apiKeyUID  The key to revoke.
- * @param  string $orgHandle  The organisation the caller is acting as.
- * @return bool                True if a row was updated (the key existed and
- *                             belonged to that org), false otherwise.
+ * Withdrawing must always work: if the dated statement fails, for example
+ * before migration 066 has added its columns, the key is switched off without
+ * the date.
+ *
+ * @param  int      $apiKeyUID        The key.
+ * @param  string   $orgHandle        Its organisation.
+ * @param  int|null $revokedByUserUID Who withdrew it; null when not known.
+ * @return bool                       True when this call withdrew it.
  */
-function g2ml_apiRevokeKey(int $apiKeyUID, string $orgHandle): bool
+function g2ml_apiRevokeKey(int $apiKeyUID, string $orgHandle, ?int $revokedByUserUID = null): bool
 {
+    // Switched off, with when and who.
     $affectedRows = dbUpdate(
-        'UPDATE tblAPIKeys SET isActive = 0 WHERE apiKeyUID = ? AND orgHandle = ?',
-        'is',
-        [$apiKeyUID, $orgHandle]
+        'UPDATE `tblAPIKeys` SET `isActive` = 0, `revokedAt` = NOW(), `revokedByUserUID` = ? WHERE `apiKeyUID` = ? AND `orgHandle` = ? AND `isActive` = 1',
+        'iis',
+        [$revokedByUserUID, $apiKeyUID, $orgHandle]
     );
+
+    // The statement failed, so switch it off without the date.
+    if ($affectedRows === false) // Columns missing, or another fault.
+    {
+        $affectedRows = dbUpdate(
+            'UPDATE `tblAPIKeys` SET `isActive` = 0 WHERE `apiKeyUID` = ? AND `orgHandle` = ? AND `isActive` = 1',
+            'is',
+            [$apiKeyUID, $orgHandle]
+        );
+    }
 
     // The query failed, so report that no key was revoked.
     if ($affectedRows === false)
