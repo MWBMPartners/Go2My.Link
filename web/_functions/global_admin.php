@@ -84,7 +84,7 @@ function g2ml_globalAdminHolderSQL(string $users): string
 function g2ml_globalAdminList(): ?array
 {
     $rows = dbSelect( // Read only.
-        'SELECT `u`.`userUID`, `u`.`username`, `u`.`email`, IF(' . g2ml_globalAdminUsableSQL('u') . ', 1, 0) AS `usable` ' // With whether each one counts.
+        'SELECT `u`.`userUID`, `u`.`username`, `u`.`email`, IF(' . g2ml_globalAdminUsableSQL('u') . ', 1, 0) AS `usable`, IF(' . g2ml_globalAdminLiveGrantSQL('u', ' AND `g`.`expiresAt` IS NOT NULL') . ', 1, 0) AS `ends` ' // With whether each one counts, and is due to end.
         . "FROM `tblUsers` AS `u` WHERE `u`.`passwordHash` <> '' AND `u`.`username` NOT LIKE '[erased-%' AND " . g2ml_globalAdminHolderSQL('u') // Not erased.
         . ' ORDER BY `u`.`username` LIMIT 200', // By name; far more than there should ever be.
         '', // No values.
@@ -345,6 +345,17 @@ function g2ml_globalAdminUnderLock(string $what, int $actorUID, int $userUID): a
         return g2ml_globalAdminRefusal(g2ml_words('global_admins.error_record', 'Nothing changed, because this could not be written to the activity log.')); // Said.
     }
 
+    $by      = dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$actorUID]); // Who is doing it, for the e-mail.
+    $byName  = '#' . $actorUID; // The number, if the name cannot be read.
+
+    if (is_array($by)) // Read.
+    {
+        $byName = (string) $by['username']; // Their name.
+    }
+
+    // An addition to somebody who already has the role only takes its end date away.
+    $madePermanent = ($action === 'add' && $account['role'] === 'GlobalAdmin');
+
     $done = g2ml_globalAdminWrite($action, $actorUID, $userUID, (string) $account['orgHandle'], (string) $account['role']); // All or nothing.
     $end  = 'failed'; // The end of the story.
     $code = 500; // Until shown otherwise.
@@ -372,8 +383,8 @@ function g2ml_globalAdminUnderLock(string $what, int $actorUID, int $userUID): a
     return [ // What the page needs.
         'success' => true, // Done.
         'error'   => '', // No error.
-        'self'    => ($action === 'remove' && $actorUID === $userUID), // They have just removed themself.
-        'tell'    => g2ml_globalAdminMessage($action, (string) $account['username'], (string) $account['email']), // Sent after the page.
+        'self'    => ($actorUID === $userUID), // They changed their own account, so they have just been signed out.
+        'tell'    => g2ml_globalAdminMessage($action, (string) $account['username'], (string) $account['email'], $byName, $madePermanent), // Sent after the page.
     ];
 }
 
@@ -546,34 +557,41 @@ function g2ml_globalAdminWriteRemove(int $actorUID, int $userUID, string $orgHan
 }
 
 /**
- * The e-mail about a change: to every global administrator, and to the person
- * changed (who, after a removal, is no longer one of them).
+ * The e-mail about a change: to the person changed first (sending stops after a
+ * time limit, and after a removal they are no longer on the list), then to
+ * every global administrator. It says who made the change.
  *
- * @param  string $action    'add' or 'remove'.
- * @param  string $username
- * @param  string $email
+ * @param  string $action        'add' or 'remove'.
+ * @param  string $username      The account changed.
+ * @param  string $email         Its address.
+ * @param  string $byName        The global administrator who made the change.
+ * @param  bool   $madePermanent The addition only took away an end date.
  * @return array{addresses: array<int, string>, subject: string, heading: string, lines: array<int, string>}
  */
-function g2ml_globalAdminMessage(string $action, string $username, string $email): array
+function g2ml_globalAdminMessage(string $action, string $username, string $email, string $byName, bool $madePermanent): array
 {
-    $addresses   = g2ml_globalAdminAddresses(); // Everyone who holds it now.
-    $addresses[] = $email; // The person changed.
+    $addresses = array_merge([$email], g2ml_globalAdminAddresses()); // The person changed, then everyone who holds the role now.
+    $words     = ['name' => $username, 'by' => $byName]; // Put into the sentence.
 
-    if ($action === 'add') // Which sentence.
+    if ($action === 'remove') // Which sentence.
     {
-        $what = g2ml_words('global_admins.mail_added', '{name} was made a global administrator of Go2My.Link.', ['name' => $username]); // Added.
+        $what = g2ml_words('global_admins.mail_removed', '{by} took the global administrator role of Go2My.Link away from {name}.', $words); // Removed.
+    }
+    elseif ($madePermanent) // Only the end date went.
+    {
+        $what = g2ml_words('global_admins.mail_permanent', '{by} removed the end date from the global administrator role of {name} on Go2My.Link.', $words); // Made permanent.
     }
     else
     {
-        $what = g2ml_words('global_admins.mail_removed', '{name} is no longer a global administrator of Go2My.Link.', ['name' => $username]); // Removed.
+        $what = g2ml_words('global_admins.mail_added', '{by} made {name} a global administrator of Go2My.Link.', $words); // Added.
     }
 
     return [ // The message, ready to send.
-        'addresses' => array_values(array_unique($addresses)), // Each person once.
+        'addresses' => array_values(array_unique($addresses)), // Each person once, first place kept.
         'subject'   => 'Go2My.Link: the global administrators have changed', // The subject line.
         'heading'   => g2ml_words('global_admins.mail_heading', 'The global administrators have changed'), // The heading inside.
         'lines'     => [ // The sentences.
-            $what, // What happened.
+            $what, // What happened, and who did it.
             g2ml_words('global_admins.mail_worry', 'If you did not expect this, check the list of global administrators on the dashboard at once.'), // What to do if it was not expected.
         ], // End of the sentences.
     ];

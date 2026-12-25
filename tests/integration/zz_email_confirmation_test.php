@@ -155,7 +155,7 @@ test('confirmed address (#350, D-066): a link made on screen, or a profile passw
 
         // Changing the password while signed in does not confirm.
         $other = g2mlConfirmTest_user($db);
-        assert_true(changePassword($other['userUID'], G2ML_CONFIRM_TEST_PASSWORD, 'New-password-350!')['success']);
+        assert_true(changePassword($other['userUID'], G2ML_CONFIRM_TEST_PASSWORD, 'New-password-350!', g2ml_test_count_root())['success']);
         assert_same(0, g2mlConfirmTest_state($db, $other['userUID'])['verified']);
     }
     finally

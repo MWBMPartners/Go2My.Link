@@ -16,7 +16,10 @@
  * (web/_functions/global_admin.php): who may use them, who may be chosen, the
  * rule that at least one usable global administrator always remains (also when
  * two removals happen at the same moment), what a removed person keeps, what
- * is recorded and who is told.
+ * is recorded and who is told. Also here, as they share the same accounts:
+ * the hold on erasing the last global administrator (#461, D-173), the limit
+ * on wrong current passwords when changing a password (#462), and the review
+ * points on the staff page.
  *
  * The rule counts EVERY account in the database, so while these tests run any
  * global administrator left by other files is suspended for the time and put
@@ -647,6 +650,21 @@ test('#457 global administrator: the page over a real server makes the change an
     });
 });
 
+// ============================================================================
+// Review points on #457
+// ============================================================================
+
+/**
+ * The stored e-mail address of an account.
+ *
+ * @param  int $userUID
+ * @return string
+ */
+function g2ml_457_email(int $userUID): string
+{
+    return (string) dbSelectOne('SELECT `email` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$userUID])['email']; // As stored.
+}
+
 /**
  * Serve a temporary copy of the site as the live one, run something against
  * it, and take the live mark away again.
@@ -731,6 +749,170 @@ function g2ml_457_form(string $body, string $marker, array $values): array
 
     return $values; // Ready to send.
 }
+
+// The staff page's address inside the test copy.
+const G2ML_457_PAGE = '/index.php?route=staff/global-administrators';
+
+test('#457 review: the person changed is e-mailed first, and the message says who made the change', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        g2ml_457_user('GlobalAdmin'); // Another, told too.
+        $target = g2ml_457_user('User'); // The one changed.
+        $name   = (string) dbSelectOne('SELECT `username` FROM `tblUsers` WHERE `userUID` = ?', 'i', [$staff])['username']; // Who acts.
+
+        foreach (['add', 'remove'] as $what) // Both changes.
+        {
+            $result = g2ml_457_do($what, $staff, $target); // Change.
+            assert_true($result['success'], $result['error']); // Worked.
+            assert_same(g2ml_457_email($target), $result['tell']['addresses'][0], $what . ': the person changed comes first'); // Sending stops after a time limit.
+            assert_contains($name, implode(' ', $result['tell']['lines']), $what . ': who did it'); // Named.
+        }
+    });
+});
+
+test('#457 review: adding makes a role with an end date permanent', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff     = g2ml_457_user('GlobalAdmin'); // Staff.
+        $temporary = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Ends tomorrow.
+        g2ml_457_grant($temporary, 'global-admin', '[default]', 1, 'future'); // With an end.
+
+        $result = g2ml_457_do('add', $staff, $temporary); // Made permanent.
+        assert_true($result['success'], $result['error']); // Worked.
+        assert_same(null, dbSelectOne("SELECT `expiresAt` FROM `tblUserAccountTypes` WHERE `userUID` = ? AND `accountTypeID` = 'global-admin'", 'i', [$temporary])['expiresAt'], 'the end date is gone'); // No end now.
+    });
+});
+
+test('#457 review: with no record written, nothing is changed', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        $staff  = g2ml_457_user('GlobalAdmin'); // Staff.
+        $second = g2ml_457_user('GlobalAdmin'); // To be removed.
+        $plain  = g2ml_457_user('User'); // To be added.
+        assert_true(dbRawQuery("CREATE TRIGGER `g2ml_457_norecord` BEFORE INSERT ON `tblActivityLog` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no records'") !== false); // The log refuses.
+
+        // Always drop it.
+        try
+        {
+            foreach ([['add', $plain, 'User'], ['remove', $second, 'GlobalAdmin']] as [$what, $target, $role]) // Both changes.
+            {
+                $result = g2ml_457_do($what, $staff, $target); // Tried.
+                assert_false($result['success'], $what); // Refused.
+                assert_same(g2ml_words('global_admins.error_record', 'Nothing changed, because this could not be written to the activity log.'), $result['error'], $what); // For this reason.
+                assert_same($role, g2ml_457_role($target), $what); // Unchanged.
+            }
+        }
+        finally // Whatever happened.
+        {
+            dbRawQuery('DROP TRIGGER `g2ml_457_norecord`'); // The log works again.
+        }
+    });
+});
+
+test('#457 review: somebody who loses the role while their request waits for the lock changes nothing', function () use ($db): void
+{
+    g2ml_457_world(function () use ($db): void // A clean set.
+    {
+        $actor  = g2ml_457_user('GlobalAdmin'); // Asks, then loses the role while waiting.
+        $target = g2ml_457_user('GlobalAdmin'); // Would be removed.
+        g2ml_457_user('GlobalAdmin'); // A third, so the last-one rule would allow the removal.
+        $lock = 'SELECT %s(' . G2ML_GLOBAL_ADMIN_LOCK_SQL . '%s) AS `got`'; // Taking and giving back.
+        assert_same(1, (int) $db->query(sprintf($lock, 'GET_LOCK', ', 5'))->fetch_assoc()['got']); // Held by the test.
+        $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/global_admin_race_worker.php', (string) $actor, (string) $target, G2ML_457_PASSWORD]; // The removal, no shell.
+        $pipes   = []; // Its output.
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes); // Started.
+
+        // Always give the lock back.
+        try
+        {
+            $waiting = 0; // Is it at the lock?
+
+            for ($try = 0; $try < 80 && $waiting === 0; $try++) // Up to eight seconds.
+            {
+                usleep(100000); // A tenth of a second.
+                $waiting = (int) $db->query("SELECT COUNT(*) AS `total` FROM `information_schema`.`PROCESSLIST` WHERE `INFO` LIKE 'SELECT GET_LOCK(%' AND `ID` <> CONNECTION_ID()")->fetch_assoc()['total']; // The worker's statement.
+            }
+
+            assert_same(1, $waiting, 'the removal is waiting for the lock'); // It passed the first role check.
+            dbUpdate("UPDATE `tblUsers` SET `role` = 'User' WHERE `userUID` = ?", 'i', [$actor]); // The role goes,
+            dbUpdate('UPDATE `tblUserAccountTypes` SET `isActive` = 0 WHERE `userUID` = ?', 'i', [$actor]); // and its grant.
+        }
+        finally // Whatever happened.
+        {
+            $db->query(sprintf($lock, 'RELEASE_LOCK', '')); // The worker goes on.
+            $output = trim((string) stream_get_contents($pipes[1])); // Its answer.
+            proc_close($process); // Ended.
+        }
+
+        assert_same('no', $output); // Refused.
+        assert_same('GlobalAdmin', g2ml_457_role($target)); // Unchanged.
+    });
+});
+
+test('#457 review: the dashboard counts only global administrators who can be relied on', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        g2ml_457_user('GlobalAdmin'); // One who counts.
+        $temporary = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Ends tomorrow.
+        g2ml_457_grant($temporary, 'global-admin', '[default]', 1, 'future'); // With an end.
+        $erasing = g2ml_457_user('GlobalAdmin'); // Waiting to be erased.
+        dbInsert("INSERT INTO `tblDataDeletionRequests` (`userUID`, `requestType`, `status`) VALUES (?, 'deletion', 'pending')", 'i', [$erasing]); // The request.
+
+        assert_same(1, g2ml_usableGlobalAdminCount()); // Only the first.
+    });
+});
+
+test('#457 review: on the page, a refused add keeps the search, and a role with an end date can be made permanent', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        g2ml_457_live_site(function (callable $browser): void
+        {
+            $staff     = g2ml_457_user('GlobalAdmin'); // Staff.
+            $temporary = g2ml_457_user('GlobalAdmin', ['grant' => false]); // Ends tomorrow.
+            g2ml_457_grant($temporary, 'global-admin', '[default]', 1, 'future'); // With an end.
+            $target = g2ml_457_user('User'); // Searched for.
+            $ask    = $browser($staff); // Signed in.
+            $page   = $ask(G2ML_457_PAGE . '&find=ga457'); // Search.
+            assert_contains('API keys', $page['body'], 'the page says old API keys work again'); // Said before anyone is added.
+
+            $fields  = g2ml_457_form($page['body'], 'id="global-admin-new-' . $target . '"', ['change' => 'add', 'account' => (string) $target, 'current_password' => 'wrong']); // A wrong password.
+            $refused = $ask(G2ML_457_PAGE, $fields); // Press.
+            assert_contains('id="global-admin-new-' . $target . '"', $refused['body'], 'the matches are still there'); // Not lost.
+            assert_contains('value="ga457"', $refused['body'], 'the search box keeps what was typed'); // Nor the text.
+
+            $fields = g2ml_457_form($page['body'], 'id="global-admin-permanent-' . $temporary . '"', ['change' => 'add', 'account' => (string) $temporary, 'current_password' => G2ML_457_PASSWORD]); // Make permanent.
+            assert_same(303, $ask(G2ML_457_PAGE, $fields)['status']); // Changed, and sent on.
+            assert_same(null, dbSelectOne("SELECT `expiresAt` FROM `tblUserAccountTypes` WHERE `userUID` = ? AND `accountTypeID` = 'global-admin'", 'i', [$temporary])['expiresAt']); // No end now.
+        });
+    });
+});
+
+test('#457 review: removing yourself shows a clear confirmation', function (): void
+{
+    g2ml_457_world(function (): void // A clean set.
+    {
+        g2ml_457_live_site(function (callable $browser): void
+        {
+            $staff = g2ml_457_user('GlobalAdmin'); // Leaves.
+            g2ml_457_user('GlobalAdmin'); // Stays.
+            $ask    = $browser($staff); // Signed in.
+            $page   = $ask(G2ML_457_PAGE); // The page.
+            $fields = g2ml_457_form($page['body'], 'value="remove"', ['change' => 'remove', 'account' => (string) $staff, 'current_password' => G2ML_457_PASSWORD]); // Remove myself.
+            $answer = $ask(G2ML_457_PAGE, $fields); // Press.
+
+            // The answer itself says it: a redirect would land on the sign-in page, without the message.
+            assert_same(200, $answer['status']); // Shown at once.
+            assert_contains('You are no longer a global administrator', $answer['body']); // In plain words.
+            assert_same('User', g2ml_457_role($staff)); // Done.
+        });
+    });
+});
 
 // ============================================================================
 // #461: the last global administrator is not erased

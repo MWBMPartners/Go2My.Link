@@ -170,7 +170,7 @@ function g2ml_leakedPassword_register(mysqli $db): void
             // does not say whether it has an account.
             assert_same($refused['error'], registerUser($email, G2ML_LEAK_IT_LISTED, 'Leak', 'Tester', true, true)['error']); // The same.
 
-            $change = changePassword((int) $before['userUID'], G2ML_LEAK_IT_CLEAR, G2ML_LEAK_IT_LISTED); // Change.
+            $change = changePassword((int) $before['userUID'], G2ML_LEAK_IT_CLEAR, G2ML_LEAK_IT_LISTED, g2ml_test_count_root()); // Change.
             assert_same($refused['error'], $change['error']); // Refused.
             assert_same($before['passwordHash'], g2mlLeakIT_row($db, $email)['passwordHash']); // Unchanged.
 

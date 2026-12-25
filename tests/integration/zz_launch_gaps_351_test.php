@@ -70,7 +70,7 @@ test('#351: a password is left unchanged, and said so, when other sessions canno
                 // Pick the way.
                 if ($action === 'change_password')
                 {
-                    $result = changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-351-word!'); // Keep it.
+                    $result = changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-351-word!', g2ml_test_count_root()); // Keep it.
                 }
                 else
                 {
@@ -114,7 +114,7 @@ test('#351: changing the password keeps this session and ends the others', funct
         // Change the password.
         g2mlBreachFailTest_emails(function () use ($account): void
         {
-            assert_true(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-351-word!')['success']); // This must be true.
+            assert_true(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-351-word!', g2ml_test_count_root())['success']); // This must be true.
         });
         // Only this one stays on, with a new token since #368, so a copy of
         // this browser's sign-in cookie stops working too.

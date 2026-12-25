@@ -21,13 +21,13 @@
  *   - g2ml_sendAdminNoticesAfterAnswer()  the same, kept until the page has gone
  *   - g2ml_sendPendingAdminNotices()      ... and sent by the front controller
  *   - g2ml_recentAdminRestores()   what the dashboard shows for 30 days
- *   - g2ml_usableGlobalAdminCount() how many could sign in today
+ *   - g2ml_usableGlobalAdminCount() how many can be relied on
  *
  * E-mail may be the very thing that is broken, so a message that cannot be
  * sent never stops the work. The dashboard notice is the second way people
  * hear of it.
  *
- * Dependencies: db_query.php, effective_role.php; email.php for sending.
+ * Dependencies: db_query.php, effective_role.php, global_admin_rules.php; email.php for sending.
  *
  * @package    Go2My.Link
  * @subpackage Functions
@@ -51,6 +51,7 @@ if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(_
 unset($g2mlGuardScriptPath); // Keep the global scope clean.
 
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'effective_role.php'; // The role in effect now (#382).
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'global_admin_rules.php'; // Which ones count.
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';  // The server log, addresses masked.
 
 /**
@@ -257,19 +258,15 @@ function g2ml_recentAdminRestores(): ?array
 }
 
 /**
- * How many global administrators could really sign in today: switched on, not
- * suspended, not erased, e-mail confirmed and no forced password change.
+ * How many global administrators can be relied on: they can sign in today, are
+ * not waiting to be erased, and their role has no end date. It is the same rule
+ * that decides whether one may be removed (global_admin_rules.php).
  *
  * @return int|null  Null when it cannot be read.
  */
 function g2ml_usableGlobalAdminCount(): ?int
 {
-    $row = dbSelectOne(
-        'SELECT COUNT(*) AS `total` FROM `tblUsers` AS `u` WHERE ' . g2ml_effectiveRoleSQL('u') . " = 'GlobalAdmin' " // Global administrators now...
-        . "AND `u`.`isActive` = 1 AND `u`.`isSuspended` = 0 AND `u`.`passwordHash` <> '' AND `u`.`emailVerified` = 1 AND `u`.`forcePasswordReset` = 0", // ...who can sign in.
-        '',
-        []
-    );
+    $row = dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblUsers` AS `u` WHERE ' . g2ml_globalAdminUsableSQL('u'), '', []); // Read only.
 
     if (!is_array($row)) // Could not be read.
     {

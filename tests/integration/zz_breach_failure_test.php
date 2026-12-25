@@ -132,7 +132,7 @@ test('#344: changing the password cancels an older reset link', function (): voi
     g2mlBreachFailTest_emails(function () use ($account): void
     {
         // It works.
-        assert_true(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!')['success']);
+        assert_true(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!', g2ml_test_count_root())['success']);
     });
 
     // The old link no longer works.
@@ -157,7 +157,7 @@ test('#344: a password that cannot be saved is reported and no e-mail is sent', 
         $sent = g2mlBreachFailTest_emails(function () use ($account): void
         {
             // Changing reports failure.
-            assert_false(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!')['success']);
+            assert_false(changePassword($account['userUID'], 'Old-Pass-344-word!', 'New-Pass-344-word!', g2ml_test_count_root())['success']);
             // Resetting reports failure.
             assert_false(resetPassword($account['token'], 'New-Pass-344-word!')['success']);
         });

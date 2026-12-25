@@ -462,7 +462,7 @@ test('#455: a password change keeps trust only in the sign-in that made it', fun
     {
         assert_true(g2mlLockTest_try($account, '198.51.100.31', true)['success']); // An earlier sign-in.
         assert_true(g2mlLockTest_try($account, '198.51.100.32', true)['success']); // The one that changes the password.
-        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x', g2ml_test_count_root())['success']); // Changed.
         g2mlLockTest_strangerLocks($account); // A stranger locks the account.
 
         $_SERVER['REMOTE_ADDR'] = '198.51.100.31'; // The earlier place.
@@ -648,7 +648,7 @@ test('#455: the connection that changed the password is trusted, even if its sig
     {
         assert_true(g2mlLockTest_try($account, '198.51.100.31', true)['success']); // Signed in from here.
         $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // The address has changed since.
-        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x', g2ml_test_count_root())['success']); // Changed.
         dbDelete('DELETE FROM `tblUserSessions` WHERE `userUID` = ?', 'i', [$account['uid']]); // Signed out.
         g2mlLockTest_strangerLocks($account); // A stranger locks the account.
         $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // Where the change was made.
@@ -673,7 +673,7 @@ test('#455: the record of a password change or reset is written before the e-mai
             return true; // Sent.
         };
         $_SERVER['REMOTE_ADDR'] = '198.51.100.60'; // Where both are done from.
-        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x', g2ml_test_count_root())['success']); // Changed.
         $token = bin2hex(random_bytes(32)); // A reset link's secret.
         dbUpdate( // Stored as the site does.
             'UPDATE `tblUsers` SET `passwordResetToken` = ?, `passwordResetExpiry` = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE `userUID` = ?', // The link and its end time.
@@ -690,10 +690,10 @@ test('#455: a password change made before the latest one gives no trust', functi
     g2mlLockTest_withAccount(function (array $account): void
     {
         $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // An old change from here.
-        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x')['success']); // Changed.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!', 'Right-Password-455!x', g2ml_test_count_root())['success']); // Changed.
         dbUpdate('UPDATE `tblActivityLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `userUID` = ?', 'i', [$account['uid']]); // A day ago.
         $_SERVER['REMOTE_ADDR'] = '198.51.100.51'; // The latest change from here.
-        assert_true(changePassword($account['uid'], 'Right-Password-455!x', 'Right-Password-455!y')['success']); // Changed again.
+        assert_true(changePassword($account['uid'], 'Right-Password-455!x', 'Right-Password-455!y', g2ml_test_count_root())['success']); // Changed again.
         g2mlLockTest_strangerLocks($account); // A stranger locks the account.
         $_SERVER['REMOTE_ADDR'] = '198.51.100.50'; // The old change's place.
         assert_true(loginUser($account['email'], 'Right-Password-455!y')['locked']); // Not trusted.

@@ -105,11 +105,27 @@ VALUES
 ('en-GB', 'global_admins.mail_heading',
  'The global administrators have changed', 'global_admins', 1),
 ('en-GB', 'global_admins.mail_added',
- '{name} was made a global administrator of Go2My.Link.', 'global_admins', 1),
+ '{by} made {name} a global administrator of Go2My.Link.', 'global_admins', 1),
 ('en-GB', 'global_admins.mail_removed',
- '{name} is no longer a global administrator of Go2My.Link.', 'global_admins', 1),
+ '{by} took the global administrator role of Go2My.Link away from {name}.', 'global_admins', 1),
 ('en-GB', 'global_admins.mail_worry',
  'If you did not expect this, check the list of global administrators on the dashboard at once.', 'global_admins', 1),
+('en-GB', 'global_admins.mail_permanent',
+ '{by} removed the end date from the global administrator role of {name} on Go2My.Link.', 'global_admins', 1),
+('en-GB', 'global_admins.made_permanent',
+ 'Done. That role no longer has an end date. Every global administrator is being e-mailed.', 'global_admins', 1),
+('en-GB', 'global_admins.removed_self',
+ 'Done. You are no longer a global administrator, and you have been signed out everywhere. Every global administrator is being e-mailed.', 'global_admins', 1),
+('en-GB', 'global_admins.permanent_self',
+ 'Done. Your role no longer has an end date. You have been signed out everywhere, so sign in again. Every global administrator is being e-mailed.', 'global_admins', 1),
+('en-GB', 'global_admins.permanent_heading',
+ 'Make a role permanent', 'global_admins', 1),
+('en-GB', 'global_admins.permanent_legend',
+ 'Person whose role has an end date', 'global_admins', 1),
+('en-GB', 'global_admins.permanent_button',
+ 'Remove the end date', 'global_admins', 1),
+('en-GB', 'global_admins.old_keys',
+ 'Making somebody a global administrator also lets any API keys of theirs that are still switched on work again, including keys that had stopped working when the person lost a role or moved organisation.', 'global_admins', 1),
 ('en-GB', 'delete.held_message',
  'Your request is recorded, but your account will not be erased while you are the only global administrator who can sign in. Appoint another global administrator first. After that your account is erased, but not before the waiting days have passed. You can cancel the request here.', 'Delete account page', 1),
 ('en-GB', 'delete.held_pending',
@@ -129,7 +145,7 @@ VALUES
 
 -- The warning: point at the page instead of the database steps.
 UPDATE `tblTranslations`
-SET `translationValue` = 'Only one global administrator can sign in at the moment. If that account is lost, the server''s files are the only way back in. Add a second one on the staff page: account menu, "Staff: global administrators".'
+SET `translationValue` = 'Fewer than two global administrators can be relied on: able to sign in, with no end date on the role, and not waiting to be erased. If that goes to none, the server''s files are the only way back in. Add one on the staff page: account menu, "Staff: global administrators".'
 WHERE `localeCode` = 'en-GB'
   AND `translationKey` = 'dashboard.one_global_admin'
   AND BINARY `translationValue` = BINARY 'Only one global administrator can sign in at the moment. If that account is lost, the server''s files are the only way back in. Add a second one: the steps are in docs/DEPLOYMENT.md, under "Adding a second global administrator".';

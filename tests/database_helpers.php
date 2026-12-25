@@ -89,3 +89,29 @@ function g2ml_test_connect(string|false $socket, string $host, int $port, string
 
     return $connection;
 }
+
+/**
+ * A new, private folder for the count of wrong passwords (#462), removed when
+ * the tests end. Give it to changePassword() so that a test never writes into
+ * the repository's own _auth_keys folder, or shares a count with another test.
+ *
+ * @return string  The folder to pass as the copy's root.
+ */
+function g2ml_test_count_root(): string
+{
+    $root = sys_get_temp_dir() . '/g2ml_count_' . bin2hex(random_bytes(6)); // A name of its own.
+    mkdir($root . '/_auth_keys', 0700, true); // Where the count is kept.
+
+    register_shutdown_function(static function () use ($root): void // Tidy up at the end.
+    {
+        foreach ((array) glob($root . '/_auth_keys/{,.}[!.]*', GLOB_BRACE) as $file) // Each file.
+        {
+            @unlink((string) $file); // Removed.
+        }
+
+        @rmdir($root . '/_auth_keys'); // The inner folder.
+        @rmdir($root); // The outer one.
+    });
+
+    return $root; // Ready to use.
+}

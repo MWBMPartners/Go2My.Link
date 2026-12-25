@@ -213,7 +213,7 @@ if (function_exists('getDefaultShortDomain')) {
         <?php } // End of the restores. ?>
         <?php if ($onlyOneAdmin) { // Losing this one account would lock staff out. ?>
         <div class="alert alert-warning" role="note">
-            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.one_global_admin', 'Only one global administrator can sign in at the moment. If that account is lost, the server\'s files are the only way back in. Add a second one on the staff page: account menu, "Staff: global administrators".')); // What to do. ?>
+            <?php echo g2ml_sanitiseOutput(g2ml_words('dashboard.one_global_admin', 'Fewer than two global administrators can be relied on: able to sign in, with no end date on the role, and not waiting to be erased. If that goes to none, the server\'s files are the only way back in. Add one on the staff page: account menu, "Staff: global administrators".')); // What to do. ?>
         </div>
         <?php } // End of the warning. ?>
 

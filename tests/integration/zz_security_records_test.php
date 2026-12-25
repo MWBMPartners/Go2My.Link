@@ -339,7 +339,7 @@ test('security records (#348): role refusals and wrong current passwords are cap
     {
         for ($i = 0; $i < 13; $i++) // Three more than the cap.
         {
-            assert_false(changePassword($userUID, 'wrong-password', 'Another-Password-348')['success']);
+            assert_false(changePassword($userUID, 'wrong-password', 'Another-Password-348', g2ml_test_count_root())['success']);
             assert_true(logActivity('auth', 'insufficient_role', 403, ['userUID' => $userUID, 'logData' => ['required' => 'GlobalAdmin']]));
         }
 

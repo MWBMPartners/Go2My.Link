@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The timed job counts it as held, not failed.
 - The change-password form now counts wrong current passwords with the other pages that ask for the password
   again: after five, it refuses for 15 minutes.
+- On the global administrators page: a role with an end date can be made permanent, a refused addition keeps the
+  search, removing yourself shows a confirmation, the e-mail goes to the person changed first and says who made the
+  change, and the page warns that old API keys work again. The dashboard warning counts by the same rule as
+  removal does.
 - To apply: seed `142_global_admin_page_words.sql`. No migration.
 
 ### 🛂 Staff page to add and remove global administrators (#457, D-173)

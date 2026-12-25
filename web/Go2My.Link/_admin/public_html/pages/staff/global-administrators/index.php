@@ -89,6 +89,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
         $outcome = g2ml_staffAddGlobalAdmin(constant('G2ML_ROOT'), $target, g2ml_postedText('current_password'), time()); // Every check is in there.
         $done    = g2ml_words('global_admins.added', 'Done. That person is now a global administrator. Every global administrator is being e-mailed.');
     }
+    elseif ($change === 'permanent' && g2ml_validateCSRFToken(g2ml_postedText('_csrf_token'), 'global_admin_permanent')) // Take the end date away.
+    {
+        $outcome = g2ml_staffAddGlobalAdmin(constant('G2ML_ROOT'), $target, g2ml_postedText('current_password'), time()); // The same checks: it is an addition with no end.
+        $done    = g2ml_words('global_admins.made_permanent', 'Done. That role no longer has an end date. Every global administrator is being e-mailed.');
+    }
     elseif ($change === 'remove' && g2ml_validateCSRFToken(g2ml_postedText('_csrf_token'), 'global_admin_remove')) // Take it away.
     {
         $outcome = g2ml_staffRemoveGlobalAdmin(constant('G2ML_ROOT'), $target, g2ml_postedText('current_password'), time()); // Every check is in there.
@@ -107,8 +112,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') // A form was sent.
     {
         g2ml_sendAdminNoticesAfterAnswer($outcome['tell']); // The page does not wait for the mail server.
         $actionSuccess = $done; // Say so.
-        $signedOut     = $outcome['self']; // Their own role went.
-        $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess]; // Redirect, so a reload does not send the form again (#293).
+        $signedOut     = $outcome['self']; // Their own account changed, so their sign-ins ended.
+
+        if (!$signedOut) // Still signed in.
+        {
+            $GLOBALS['_g2ml_after_save'] = ['message' => $actionSuccess]; // Redirect, so a reload does not send the form again (#293).
+        }
+        elseif ($change === 'remove') // Shown in this answer: a redirect would reach the sign-in page without it.
+        {
+            $actionSuccess = g2ml_words('global_admins.removed_self', 'Done. You are no longer a global administrator, and you have been signed out everywhere. Every global administrator is being e-mailed.');
+        }
+        else // Their own end date went.
+        {
+            $actionSuccess = g2ml_words('global_admins.permanent_self', 'Done. Your role no longer has an end date. You have been signed out everywhere, so sign in again. Every global administrator is being e-mailed.');
+        }
     }
 }
 
@@ -120,6 +137,12 @@ $candidates = ['accounts' => [], 'cut' => false]; // Nothing searched.
 if (isset($_GET['find']) && is_string($_GET['find'])) // A search.
 {
     $findTyped = trim($_GET['find']); // As typed.
+}
+
+// An addition sends the search with it, so a refused one still shows the matches.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && g2ml_postedText('change') === 'add')
+{
+    $findTyped = trim(g2ml_postedText('find')); // As searched.
 }
 
 if (!$signedOut) // Somebody who is no longer staff sees nothing more.
@@ -185,8 +208,45 @@ if (isset($_SESSION['user_uid'])) // Signed in.
             <?php } // End of the button. ?>
         </form>
         <?php } // End of the list. ?>
+        <?php
+        // Those whose role is due to end: it can be made permanent here.
+        $ending = []; // Nobody yet.
+
+        if ($admins !== null) // The list was read.
+        {
+            foreach ($admins as $admin) // Each one.
+            {
+                if ((int) $admin['ends'] === 1) // Has an end date.
+                {
+                    $ending[] = $admin; // Offered below.
+                }
+            }
+        }
+        ?>
+        <?php if (count($ending) > 0) { // Somebody's role will end. ?>
+        <h2 class="h5"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.permanent_heading', 'Make a role permanent')); // The part. ?></h2>
+        <form action="/staff/global-administrators" method="POST" class="mb-5">
+            <?php echo g2ml_csrfField('global_admin_permanent'); // This form's token. ?>
+            <input type="hidden" name="change" value="permanent">
+            <fieldset class="mb-3">
+                <legend class="h6"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.permanent_legend', 'Person whose role has an end date')); // The group's name. ?></legend>
+                <?php foreach ($ending as $admin) { // One choice each. ?>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="account" id="global-admin-permanent-<?php echo (int) $admin['userUID']; // A number. ?>" value="<?php echo (int) $admin['userUID']; // A number. ?>" required="required">
+                    <label class="form-check-label text-break" for="global-admin-permanent-<?php echo (int) $admin['userUID']; // A number. ?>"><?php echo g2ml_sanitiseOutput((string) $admin['username'] . ' — ' . (string) $admin['email']); // Who. ?></label>
+                </div>
+                <?php } // End of the choices. ?>
+            </fieldset>
+            <label for="global-admin-permanent-password" class="form-label"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.password_label', 'Your own password')); // The label. ?></label>
+            <input type="password" class="form-control mb-3" id="global-admin-permanent-password" name="current_password" autocomplete="current-password" required="required">
+            <?php if ($isLiveCopy) { // Only where a change can be made. ?>
+            <button type="submit" class="btn btn-outline-primary"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.permanent_button', 'Remove the end date')); // Do it. ?></button>
+            <?php } // End of the button. ?>
+        </form>
+        <?php } // End of the roles with an end date. ?>
 
         <h2 class="h5"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.add_heading', 'Add a global administrator')); // The second part. ?></h2>
+        <p><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.old_keys', 'Making somebody a global administrator also lets any API keys of theirs that are still switched on work again, including keys that had stopped working when the person lost a role or moved organisation.')); // Worth knowing first. ?></p>
         <form action="/staff/global-administrators" method="GET" class="mb-4">
             <label for="global-admin-find" class="form-label"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.find_label', 'Part of the person\'s user name or e-mail address')); // The label. ?></label>
             <input type="text" class="form-control mb-3" id="global-admin-find" name="find" maxlength="255" autocomplete="off" value="<?php echo g2ml_sanitiseOutput($findTyped); // As typed. ?>">
@@ -201,6 +261,7 @@ if (isset($_SESSION['user_uid'])) // Signed in.
         <form action="/staff/global-administrators" method="POST">
             <?php echo g2ml_csrfField('global_admin_add'); // This form's token. ?>
             <input type="hidden" name="change" value="add">
+            <input type="hidden" name="find" value="<?php echo g2ml_sanitiseOutput($findTyped); // So a refusal keeps the matches. ?>">
             <fieldset class="mb-3">
                 <legend class="h6"><?php echo g2ml_sanitiseOutput(g2ml_words('global_admins.add_legend', 'Person to add')); // The group's name. ?></legend>
                 <?php foreach ($candidates['accounts'] as $account) { // One choice each. ?>

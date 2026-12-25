@@ -1,13 +1,13 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-24. Current state only; overwrite it.
+**Updated:** 2026-12-25. Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 **Every AI tool reads this file** (start at [AGENTS.md](../AGENTS.md)).
 
 ## Goal
 
 First version ready to install and launch, then connect our own apps (#443, D-163): server-to-server
-first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-172) and #243.
+first, CueRCode first. Owner's decisions: [docs/decisions/](../docs/decisions/README.md) (to D-173; D-174 is on `local/api-batch1`) and #243.
 Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 
 ## Where the work is
@@ -26,7 +26,10 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
    link through the API, D-170, migration 064, seed 140). Upload order for #447: migration 064, then
    `sp_lookupShortURL`, then seed 140, then the code.
 2. Done and reviewed: #456 (restore a global administrator or give an organisation a new one, D-172, seed 141).
-3. Next: #457 (second global administrator), then #437 to #442, #448, #446 (changed-code coverage 79.7% to
+3. Built, on local branch `local/457-second-admin` (worktree, not pushed): #457 (second global administrator,
+   D-173, seed 142) with its review points, #461 (the only global administrator's erasure is held, D-173) and #462
+   (wrong current passwords are limited on the change-password form). The Codex review is not done (D-136).
+4. Then #437 to #442, #448, #446 (changed-code coverage 79.7% to
    80%), #449 (now migration 065), #451, #458, #459.
 
 ## Waiting on the owner
@@ -37,7 +40,7 @@ Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.
 
-**Next free numbers:** decision D-173, migration 065, seed 142.
+**Next free numbers:** decision D-175, migration 065, seed 143.
 
 ## Not tested anywhere
 
