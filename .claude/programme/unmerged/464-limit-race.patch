@@ -1,0 +1,1154 @@
+From 4bef3fb5daa67c704855a546953419e5202f82a7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 11:05:52 +0000
+Subject: [PATCH] fix(api): count a call when it starts, so parallel calls
+ cannot pass a limit (#464)
+
+The request limits counted log rows that were only written when a call ended,
+so calls sent at the same moment all passed the check together.
+
+The check and the call's log row are now made together under a short database
+lock (one for each organisation, or for a key with its own daily limit). The row
+starts with responseCode 0 and is completed when the call ends. A call that dies
+part-way is now counted too. Erasing a link looks back 10 minutes, not 2, for
+rows that got their body late. No migration.
+
+The lock is held 16-18 ms with 75,000 log rows of the last day, but 116-152 ms
+once 750,000 older rows are in the table. That is over the plan's 50 ms
+cut-off, and needs a decision before this is merged.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ .github/HANDOFF.md                            |   6 +-
+ CHANGELOG.md                                  |  11 +
+ docs/API.md                                   |   8 +-
+ docs/DATABASE.md                              |   2 +-
+ tests/fixtures/api_call_worker.php            |  72 +++
+ .../zz_api_limit_race_464_test.php            | 560 ++++++++++++++++++
+ web/Go2My.Link/public_html/api/v1/index.php   |  47 +-
+ web/_functions/api_ratelimit.php              | 238 ++++++--
+ web/_functions/link_erasure.php               |   7 +-
+ 9 files changed, 899 insertions(+), 52 deletions(-)
+ create mode 100644 tests/fixtures/api_call_worker.php
+ create mode 100644 tests/integration/zz_api_limit_race_464_test.php
+
+diff --git a/.github/HANDOFF.md b/.github/HANDOFF.md
+index e7a2ad6..e10e968 100644
+--- a/.github/HANDOFF.md
++++ b/.github/HANDOFF.md
+@@ -37,7 +37,11 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
+ 6. Done, reviewed and on `work-in-progress`: #440 (safe retries, migration 067), #441 (keeping in step,
+    migration 068), #442 (the guide, `docs/API_INTEGRATION.md`), seed 145. The Codex review is not done
+    (D-136). Upload order: 067 before the code, 068 at a quiet time, seed 145 at any time.
+-7. Next: #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464, #466, #467.
++7. Next: #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #466, #467.
++8. #464 (count an API call when it starts) is built on the local branch `local/464-limit-race`, not pushed.
++   **Decide before merging:** the lock was held 16 to 18 ms with 75,000 log rows of the last day, but 116 to
++   152 ms once 750,000 older rows were added (MySQL 8.4 and MariaDB 11.4, a shared test machine), over the
++   50 ms cut-off in the plan. The time is mostly the daily count, which ran on every call already.
+ 
+ ## Waiting on the owner
+ 
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c9c6397..4cb4df4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### ⏱️ API: calls sent at the same moment can no longer pass a limit (#464)
++
++- A call is now counted when it starts, not when it ends. The limit check and the call's log row are made
++  together under a short lock, one call at a time for each organisation (or for a key with its own daily limit).
++- A call that dies part-way is now counted too: its log row stays, with response code 0.
++- A call that cannot get its turn within 5 seconds, or cannot be logged, is answered `503`
++  `service_unavailable`.
++- Erasing a link now looks back 10 minutes (was 2) for log rows that got their request body late.
++- No migration. The calls of a very busy organisation now queue for the daily count, which takes longer the
++  more of the log it has to read.
++
+ ### 🔌 A guide for our own apps (#442)
+ 
+ - `docs/API_INTEGRATION.md`: how to hold keys, when to retry, privacy, keeping in step, test sites and the
+diff --git a/docs/API.md b/docs/API.md
+index c5dc228..bf3b705 100644
+--- a/docs/API.md
++++ b/docs/API.md
+@@ -196,6 +196,11 @@ Calls refused with `429` use up neither allowance (they are still recorded in th
+ program that waits and tries again gets back in. Calls answered `503` count towards the
+ per-minute limit but not the daily one, so a fault on our side does not use up your day.
+ 
++A call counts from the moment it starts, not when it is answered (#464), so calls sent at the same
++moment cannot all get past a limit. A call that never finishes (a crash on our side) still counts.
++The calls of one organisation are checked one at a time, which takes a moment each; a call that
++cannot get its turn within 5 seconds is answered `503` `service_unavailable` with `Retry-After`.
++
+ **Links made per hour** (D-174). One key may make at most 1,000 short links in any hour, whether
+ one at a time or in bulk (`api.link_creates_per_hour`; 0 switches it off, any other number below
+ 100 counts as 100). A call that would go over is refused whole, so nothing is made: `429`,
+@@ -528,7 +533,8 @@ because the service is in maintenance is not logged either.
+    the key is paused until its owner confirms their email address, sets a new password or accepts the Terms.
+    `503` if the key cannot be checked.
+ 7. The rate limits — `429` with `Retry-After`, or `503` if a limit, the plan or the request log
+-   cannot be read. So when the plan cannot be read, a key with no daily limit of its own is told
++   cannot be read, or the call cannot be written to the log (#464). A call let through is in the
++   log from this step on, and its row is completed when the call ends. So when the plan cannot be read, a key with no daily limit of its own is told
+    `service_unavailable` here, not `plan_check_failed` at the next step.
+ 8. The plan — `403` if it does not include API access, `503` if it cannot be checked.
+ 9. Route and permission — `404` for an unknown route, `403` for a missing permission.
+diff --git a/docs/DATABASE.md b/docs/DATABASE.md
+index c516bbf..787f5e6 100644
+--- a/docs/DATABASE.md
++++ b/docs/DATABASE.md
+@@ -109,7 +109,7 @@ Schema files are located in `web/_sql/schema/`.
+ | --- | --- |
+ | `tblAPIKeys` | 🔑 API key storage and metadata. Whether a key may be made or used also depends on the organisation's plan having API access (#328; see `docs/API.md`). Seed `083_api_plan_access_translations.sql` holds the words for it. `revokedAt` and `revokedByUserUID` say when a key was withdrawn and by whom (#438; existing databases: migration `066_api_key_withdrawal.sql`); the account link is emptied if that account goes, and the key stays |
+ | `tblAPIIdempotency` | 🔁 Safe retries of API creates (#440): see the section below. Rows are kept; stored replies are emptied |
+-| `tblAPIRequestLog` | 📋 API request audit trail. `requestId` is the id the reply carried (#437). The index on key, status and time keeps the rate limiter from reading refused calls (#449). Existing databases: migration `065_api_request_log.sql` |
++| `tblAPIRequestLog` | 📋 API request audit trail. `requestId` is the id the reply carried (#437). A call let through by the limits is written when it starts, with `responseCode` 0 and no body, and that row is completed when it ends (#464). So 0 means "still running, or never finished"; it counts towards the limits, and in key usage figures it is a request that is neither a success nor an error. The index on key, status and time keeps the rate limiter from reading refused calls (#449). Existing databases: migration `065_api_request_log.sql` |
+ 
+ #### 📄 LinksPage
+ 
+diff --git a/tests/fixtures/api_call_worker.php b/tests/fixtures/api_call_worker.php
+new file mode 100644
+index 0000000..1db63db
+--- /dev/null
++++ b/tests/fixtures/api_call_worker.php
+@@ -0,0 +1,72 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 One of several API calls sent over HTTP at the same moment (#464)
++ * ============================================================================
++ *
++ * Used only by tests/integration/zz_api_limit_race_464_test.php. It waits until
++ * the given moment, sends one request, and prints one line of JSON: the status,
++ * the seconds it took, the error's name, the call's id and whether the reply
++ * carried Retry-After.
++ *
++ * Usage:
++ *   php api_call_worker.php <startAt> <address> <apiKey> <method> [body]
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #464
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Strict types.
++
++$startAt = (float) $argv[1]; // The agreed moment.
++$header  = "Host: localhost\r\nContent-Type: application/json\r\nX-API-Key: " . $argv[3] . "\r\n"; // The local name, so plain HTTP is allowed.
++$http    = ['method' => $argv[4], 'header' => $header, 'ignore_errors' => true, 'timeout' => 60]; // Keep error replies.
++
++if (isset($argv[5])) // There is a body to send.
++{
++    $http['content'] = $argv[5]; // As given.
++}
++
++while (microtime(true) < $startAt) // Not yet.
++{
++    usleep(1000); // A thousandth of a second.
++}
++
++$began  = microtime(true); // When the call was sent.
++$stream = fopen($argv[2], 'r', false, stream_context_create(['http' => $http])); // Send it.
++$meta   = stream_get_meta_data($stream); // Status line and headers.
++$text   = (string) stream_get_contents($stream); // The body.
++fclose($stream); // Finished.
++
++$reply  = (array) json_decode($text, true); // The reply's fields.
++$answer = ['status' => (int) substr((string) $meta['wrapper_data'][0], 9, 3), 'seconds' => microtime(true) - $began, 'code' => '', 'requestId' => '', 'retryAfter' => false]; // What to print.
++
++if (isset($reply['error']['error_code'])) // A refusal has a name.
++{
++    $answer['code'] = (string) $reply['error']['error_code']; // Keep it.
++}
++
++if (isset($reply['meta']['requestId'])) // Every reply should have an id.
++{
++    $answer['requestId'] = (string) $reply['meta']['requestId']; // Keep it.
++}
++
++foreach ($meta['wrapper_data'] as $line) // Each reply header.
++{
++    if (stripos((string) $line, 'Retry-After:') === 0) // The wait header.
++    {
++        $answer['retryAfter'] = true; // It was sent.
++    }
++}
++
++echo json_encode($answer); // One line.
+diff --git a/tests/integration/zz_api_limit_race_464_test.php b/tests/integration/zz_api_limit_race_464_test.php
+new file mode 100644
+index 0000000..5bbbdea
+--- /dev/null
++++ b/tests/integration/zz_api_limit_race_464_test.php
+@@ -0,0 +1,560 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 Integration tests — the request limits hold under parallel calls (#464)
++ * ============================================================================
++ *
++ * A call is now counted when it starts, not when it ends. These tests send
++ * many calls at once to a server that runs them side by side, and hold the
++ * create lock so that the calls let through are all still running while the
++ * others are judged. That makes the old fault certain to show, not a matter of
++ * luck.
++ *
++ * It borrows helpers from api_v1_urls_test.php, zz_api_pipeline_437_test.php,
++ * zz_api_unreadable_review_434_test.php and debug_access_test.php.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #464
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Strict types.
++
++// Do nothing when the test runner has not given a database connection.
++if (!isset($db) || !($db instanceof mysqli)) // Nothing to test against.
++{
++    return; // Stop reading this file.
++}
++
++/**
++ * Make an organisation on a plan of its own, with a given daily request limit.
++ *
++ * @param  mysqli $db
++ * @param  int    $dailyLimit  API requests a day for the whole organisation.
++ * @return string              The organisation's handle.
++ */
++function g2mlRace464_org(mysqli $db, int $dailyLimit): string // A helper for this test.
++{
++    $org = 'r464' . bin2hex(random_bytes(4)); // A new one each time.
++
++    g2ml_apiurls_test_exec($db, "INSERT INTO `tblSubscriptionTiers` (`tierID`, `tierName`, `maxLinks`, `maxCustomDomains`, `maxAPIRequestsPerDay`, `maxLinksPages`, `sortOrder`, `isActive`) VALUES ('" . $org . "', 'Race test', NULL, NULL, " . $dailyLimit . ", NULL, 999, 1)"); // Its plan.
++    g2ml_apiurls_test_exec($db, "INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES ('" . $org . "', 'Race test', '" . $org . "', 1)"); // The organisation.
++    g2ml_clearOrgTierCache(); // This process must see the new plan.
++
++    return $org; // Its handle.
++}
++
++/**
++ * A new key, with its own limits set or left empty.
++ *
++ * @param  mysqli   $db
++ * @param  string   $org        The organisation.
++ * @param  int      $perMinute  The key's own requests a minute.
++ * @param  int|null $ownDaily   The key's own daily limit, or null to share the organisation's.
++ * @return array{key: string, uid: int, user: int, keyRow: array<string, mixed>}
++ */
++function g2mlRace464_key(mysqli $db, string $org, int $perMinute, ?int $ownDaily): array // A helper for this test.
++{
++    $user   = g2ml_apiurls_test_insert_user($db, $org, 'u464_' . bin2hex(random_bytes(5))); // A global administrator.
++    $scopes = ['urls:read', 'urls:write']; // What the calls need.
++    $made   = g2ml_apiGenerateKey($user, $org, '#464', $scopes, null); // The key.
++    $uid    = (int) $made['apiKeyUID']; // Its number.
++    $daily  = 'NULL'; // Shares the organisation's limit.
++
++    if ($ownDaily !== null) // It has its own.
++    {
++        $daily = (string) $ownDaily; // The number.
++    }
++
++    g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIKeys` SET `perMinuteLimitOverride` = ' . $perMinute . ', `rateLimitOverride` = ' . $daily . ' WHERE `apiKeyUID` = ' . $uid); // Its limits.
++    g2ml_apiurls_test_exec($db, "DELETE FROM `tblAPIRequestLog` WHERE `responseCode` = 401 AND `ipAddress` = '127.0.0.1'"); // No refused sign-ins held over.
++
++    $keyRow = ['userUID' => $user, 'orgHandle' => $org, 'apiKeyUID' => $uid, 'permissions' => $scopes, 'rateLimitOverride' => $ownDaily]; // For direct calls.
++
++    return ['key' => (string) $made['plaintextKey'], 'uid' => $uid, 'user' => $user, 'keyRow' => $keyRow]; // For the tests.
++}
++
++/**
++ * Start a copy of the site that runs many requests at once.
++ *
++ * @return array{process: resource, address: string}
++ */
++function g2mlRace464_server(): array // A helper for this test.
++{
++    $root  = g2mlDebugTest_site()['web'] . '/Go2My.Link/public_html'; // The test copy.
++    $probe = stream_socket_server('tcp://127.0.0.1:0'); // Find a free port.
++    $port  = (int) substr((string) strrchr((string) stream_socket_get_name($probe, false), ':'), 1); // Its number.
++    fclose($probe); // Free it again.
++
++    $pipes    = []; // Filled below.
++    $settings = array_merge(getenv(), ['PHP_CLI_SERVER_WORKERS' => '32']); // Thirty-two requests side by side.
++    $process  = proc_open([PHP_BINARY, '-d', 'opcache.enable=0', '-S', '127.0.0.1:' . $port, '-t', $root, dirname(__DIR__) . '/fixtures/api_rewrite_router.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, $settings); // With the rewrite.
++
++    assert_true(is_resource($process), 'the server did not start'); // It started.
++
++    for ($i = 0; $i < 100 && @fsockopen('127.0.0.1', $port) === false; $i++) // Wait for it.
++    {
++        usleep(50000); // A moment.
++    }
++
++    usleep(300000); // Let the workers be made.
++
++    return ['process' => $process, 'address' => 'http://127.0.0.1:' . $port . '/api/v1/']; // What the calls need.
++}
++
++/**
++ * Stop that server and every worker it made.
++ *
++ * @param  array{process: resource, address: string} $server
++ * @return void
++ */
++function g2mlRace464_stop(array $server): void // A helper for this test.
++{
++    $parent  = (int) proc_get_status($server['process'])['pid']; // The first process.
++    $workers = []; // Its copies.
++
++    foreach ((array) glob('/proc/[0-9]*/stat') as $file) // Every process (Linux only, as the test images are).
++    {
++        $text = (string) @file_get_contents((string) $file); // It may have ended already.
++
++        if (preg_match('/^(\d+) \(.*\) \S (\d+) /s', $text, $found) === 1 && (int) $found[2] === $parent) // A child of the server.
++        {
++            $workers[] = $found[1]; // To be stopped.
++        }
++    }
++
++    proc_terminate($server['process']); // Stop the server.
++    proc_close($server['process']); // Wait for it.
++
++    foreach ($workers as $worker) // Workers outlive the first process.
++    {
++        posix_kill((int) $worker, 15); // Ask it to stop (15 is SIGTERM).
++    }
++}
++
++/**
++ * Send calls all at once, in their own processes.
++ *
++ * @param  string                                                       $address  The server.
++ * @param  array<int, array{key: string, method: string, route: string, body: string|null}> $calls
++ * @param  float                                                        $delay    Seconds before the first is sent.
++ * @param  float                                                        $gap      Seconds between one call and the next.
++ * @return array<int, array{0: resource, 1: resource}>                  Running workers.
++ */
++function g2mlRace464_start(string $address, array $calls, float $delay = 2.0, float $gap = 0.0): array // A helper for this test.
++{
++    $first   = microtime(true) + $delay; // Time for every process to get ready.
++    $running = []; // The workers.
++
++    foreach ($calls as $number => $call) // One process each.
++    {
++        $startAt = number_format($first + ($number * $gap), 4, '.', ''); // When this one is sent.
++        $command = [PHP_BINARY, dirname(__DIR__) . '/fixtures/api_call_worker.php', $startAt, $address . $call['route'], $call['key'], $call['method']]; // The worker.
++
++        if ($call['body'] !== null) // With a body.
++        {
++            $command[] = $call['body']; // Last.
++        }
++
++        $pipes   = []; // Its output.
++        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes); // Start it.
++        assert_true(is_resource($process), 'Could not start a worker'); // It started.
++        $running[] = [$process, $pipes[1]]; // Read later.
++    }
++
++    return $running; // Still working.
++}
++
++/**
++ * Wait until this many workers have finished, or the time is up.
++ *
++ * @param  array<int, array{0: resource, 1: resource}> $running
++ * @param  int                                         $enough
++ * @param  float                                       $seconds
++ * @return void
++ */
++function g2mlRace464_wait(array $running, int $enough, float $seconds): void // A helper for this test.
++{
++    $until = microtime(true) + $seconds; // The latest moment.
++
++    while (microtime(true) < $until) // Still time.
++    {
++        $finished = 0; // Counted afresh.
++
++        foreach ($running as [$process]) // Each worker.
++        {
++            if (proc_get_status($process)['running'] === false) // It has ended.
++            {
++                $finished++; // One more.
++            }
++        }
++
++        if ($finished >= $enough) // Enough have answered.
++        {
++            return; // Stop waiting.
++        }
++
++        usleep(20000); // A moment.
++    }
++}
++
++/**
++ * Collect what every worker printed.
++ *
++ * @param  array<int, array{0: resource, 1: resource}> $running
++ * @return array<int, array<string, mixed>>
++ */
++function g2mlRace464_results(array $running): array // A helper for this test.
++{
++    $results = []; // One each.
++
++    foreach ($running as [$process, $pipe]) // Each worker.
++    {
++        $results[] = (array) json_decode((string) stream_get_contents($pipe), true); // Its line.
++        fclose($pipe); // Finished reading.
++        proc_close($process); // Wait for it to end.
++    }
++
++    return $results; // In the order started.
++}
++
++/**
++ * That many create calls with one key, or shared between several in turn.
++ *
++ * @param  array<int, array{key: string}> $keys
++ * @param  int                            $howMany
++ * @return array<int, array{key: string, method: string, route: string, body: string}>
++ */
++function g2mlRace464_creates(array $keys, int $howMany): array // A helper for this test.
++{
++    $calls = []; // The calls.
++
++    for ($i = 0; $i < $howMany; $i++) // One each.
++    {
++        $calls[] = ['key' => $keys[$i % count($keys)]['key'], 'method' => 'POST', 'route' => 'urls', 'body' => '{"destination_url":"https://example.com/race464"}']; // One link.
++    }
++
++    return $calls; // All of them.
++}
++
++/**
++ * Send 28 creates while their create locks are held, so that every call let
++ * through is still running when the rest are judged.
++ *
++ * @param  mysqli                             $db
++ * @param  array<int, array{key: string, uid: int}> $keys     Used in turn.
++ * @param  callable|null                      $whileHeld  Run while the calls wait.
++ * @param  float                              $gap        Seconds between calls; 0 sends them all at once.
++ * @return array<int, array<string, mixed>>   What each call got.
++ */
++function g2mlRace464_race(mysqli $db, array $keys, ?callable $whileHeld = null, float $gap = 0.0): array // A helper for this test.
++{
++    $server = g2mlRace464_server(); // Before the lock, so starting it takes none of the wait.
++    $names  = []; // The create locks held.
++
++    try // Let go and stop whatever happens.
++    {
++        foreach ($keys as $key) // Each key's create lock.
++        {
++            $name = str_replace('?', (string) $key['uid'], G2ML_API_CREATE_LOCK_NAME_SQL); // Its name (the key is a number).
++            assert_same('1', g2mlReview_value($db, 'SELECT GET_LOCK(' . $name . ', 0)')); // Held by the test.
++            $names[] = $name; // To let go.
++        }
++
++        $running = g2mlRace464_start($server['address'], g2mlRace464_creates($keys, 28), 2.0, $gap); // All together.
++        g2mlRace464_wait($running, 23, 5.0); // The refused ones answer at once; this is at most 3 seconds after the first is sent.
++
++        if ($whileHeld !== null) // Something to look at.
++        {
++            $whileHeld($server['address']); // While calls still run.
++        }
++
++        foreach ($names as $name) // Each lock.
++        {
++            g2mlReview_value($db, 'SELECT RELEASE_LOCK(' . $name . ')'); // Let the creates go on.
++        }
++
++        $names = []; // None held now.
++
++        return g2mlRace464_results($running); // What happened.
++    }
++    finally // Always.
++    {
++        foreach ($names as $name) // Any still held.
++        {
++            g2mlReview_value($db, 'SELECT RELEASE_LOCK(' . $name . ')'); // Let go.
++        }
++
++        g2mlRace464_stop($server); // Stop the server.
++    }
++}
++
++/**
++ * How many calls got each status and error name.
++ *
++ * @param  array<int, array<string, mixed>> $results
++ * @return array<string, int>
++ */
++function g2mlRace464_tally(array $results): array // A helper for this test.
++{
++    $tally = []; // "status name" => count.
++
++    foreach ($results as $result) // Each call.
++    {
++        $what = 'none'; // A worker that printed nothing.
++
++        if (isset($result['status'])) // It answered.
++        {
++            $what = 'let through'; // Anything but 429.
++
++            if ((int) $result['status'] === 429) // Refused.
++            {
++                $what = (string) $result['code']; // By which limit.
++            }
++        }
++
++        if (!isset($tally[$what])) // First of its kind.
++        {
++            $tally[$what] = 0; // Start counting.
++        }
++
++        $tally[$what]++; // One more.
++    }
++
++    ksort($tally); // A steady order.
++
++    return $tally; // Counts.
++}
++
++test('#464: calls made at the same moment cannot pass the per-minute limit', function () use ($db): void // One case.
++{
++    $org = g2mlRace464_org($db, 100000); // A generous day.
++    $key = g2mlRace464_key($db, $org, 5, null); // Five a minute.
++
++    $tally = g2mlRace464_tally(g2mlRace464_race($db, [$key])); // What the 28 calls got.
++    assert_same(['let through' => 5, 'rate_limit_minute' => 23], $tally, json_encode($tally)); // Exactly five.
++});
++
++test('#464: nor the key\'s own daily limit', function () use ($db): void // One case.
++{
++    $org = g2mlRace464_org($db, 100000); // The organisation has plenty.
++    $key = g2mlRace464_key($db, $org, 100000, 5); // The key has five a day.
++
++    $tally = g2mlRace464_tally(g2mlRace464_race($db, [$key])); // What the 28 calls got.
++    assert_same(['let through' => 5, 'rate_limit_daily' => 23], $tally, json_encode($tally)); // Exactly five.
++});
++
++test('#464: nor the daily limit two keys of one organisation share', function () use ($db): void // One case.
++{
++    $org  = g2mlRace464_org($db, 5); // Five a day between them.
++    $keys = [g2mlRace464_key($db, $org, 100000, null), g2mlRace464_key($db, $org, 100000, null)]; // Two keys.
++
++    $tally = g2mlRace464_tally(g2mlRace464_race($db, $keys)); // What the 28 calls got.
++    assert_same(['let through' => 5, 'rate_limit_daily' => 23], $tally, json_encode($tally)); // Five in total.
++});
++
++test('#464: a call is in the log while it runs, does not hold others up, and ends as one row', function () use ($db): void // One case.
++{
++    $org     = g2mlRace464_org($db, 100000); // A generous day.
++    $key     = g2mlRace464_key($db, $org, 5, null); // Five creates a minute.
++    $sibling = g2mlRace464_key($db, $org, 100000, null); // Another key in the same organisation.
++    $waiting = ''; // Rows still running, seen while the lock is held.
++    $ping    = []; // The other key's call.
++
++    $look = function (string $address) use ($db, $key, $sibling, &$waiting, &$ping): void // While the creates wait.
++    {
++        $waiting = (string) g2mlReview_value($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `apiKeyUID` = ' . $key['uid'] . ' AND `responseCode` = 0'); // Counted already.
++        $ping    = g2mlRace464_results(g2mlRace464_start($address, [['key' => $sibling['key'], 'method' => 'GET', 'route' => 'ping', 'body' => null]], 0.3))[0]; // Another call.
++    };
++
++    // The server used here can queue a request behind one that is waiting, when
++    // both arrive together. Here the calls are sent a little apart, so each gets
++    // a free process and all five are really running when they are counted.
++    $results = g2mlRace464_race($db, [$key], $look, 0.05); // The race.
++    $ofKey   = 'FROM `tblAPIRequestLog` WHERE `apiKeyUID` = ' . $key['uid']; // This key's rows.
++    $ids     = []; // Every reply's id.
++
++    foreach ($results as $result) // Each call.
++    {
++        $ids[] = (string) $result['requestId']; // Its id.
++        assert_same('1', g2mlReview_value($db, "SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestId` = '" . mysqli_real_escape_string($db, (string) $result['requestId']) . "' AND `responseCode` = " . (int) $result['status']), json_encode($result)); // One row, with its status.
++    }
++
++    assert_same('5', $waiting, 'calls still running were not in the log'); // All five.
++    assert_same(200, $ping['status'], json_encode($ping)); // The other key got through.
++    assert_true($ping['seconds'] < 2.0, 'the other call waited ' . $ping['seconds'] . ' seconds'); // Without queueing.
++    assert_same(28, count(array_unique($ids))); // Twenty-eight different calls.
++    assert_same('28', g2mlReview_value($db, 'SELECT COUNT(*) ' . $ofKey)); // Twenty-eight rows.
++    assert_same('0', g2mlReview_value($db, 'SELECT COUNT(*) ' . $ofKey . ' AND `responseCode` = 0')); // All finished.
++    assert_same('5', g2mlReview_value($db, 'SELECT COUNT(*) ' . $ofKey . ' AND `responseCode` = 201 AND `requestBody` IS NOT NULL AND `responseTimeMs` IS NOT NULL')); // Bodies and times saved.
++});
++
++test('#464: when the limit\'s lock is busy the call is refused with 503 and nothing is made', function () use ($db): void // One case.
++{
++    $org    = g2mlRace464_org($db, 100000); // A generous day.
++    $key    = g2mlRace464_key($db, $org, 100000, null); // Shares the organisation's pool.
++    $name   = "CONCAT('g2ml_apirate_', LEFT(SHA2(CONCAT(DATABASE(), '|', 'org|" . $org . "'), 256), 40))"; // The pool's lock.
++    $server = g2mlRace464_server(); // Before the lock.
++
++    try // Stop whatever happens.
++    {
++        assert_same('1', g2mlReview_value($db, 'SELECT GET_LOCK(' . $name . ', 0)')); // Held by the test.
++        $answer = g2mlRace464_results(g2mlRace464_start($server['address'], g2mlRace464_creates([$key], 1)))[0]; // One create.
++    }
++    finally // Always.
++    {
++        g2mlReview_value($db, 'SELECT RELEASE_LOCK(' . $name . ')'); // Let go.
++        g2mlRace464_stop($server); // Stop the server.
++    }
++
++    assert_same(503, $answer['status'], json_encode($answer)); // Try again.
++    assert_same('service_unavailable', $answer['code']); // The usual name.
++    assert_true($answer['retryAfter'], 'no Retry-After'); // When to.
++    assert_same(0, g2mlPipe_count($db, $key['uid'])); // Nothing made.
++});
++
++/**
++ * Start a call's count directly, as the front controller does.
++ *
++ * @param  array<string, mixed> $keyRow
++ * @param  string               $requestId
++ * @return array<string, mixed>
++ */
++function g2mlRace464_enter(array $keyRow, string $requestId): array // A helper for this test.
++{
++    return g2ml_apiRateLimitEnter($keyRow, '/api/v1/urls', 'POST', '192.0.2.64', 'Agent/464', $requestId); // As a create would.
++}
++
++test('#464: the limit\'s lock is free after an allowed call, a refused one and a failed write', function () use ($db): void // One case.
++{
++    $org  = g2mlRace464_org($db, 100000); // A generous day.
++    $key  = g2mlRace464_key($db, $org, 100000, null); // Shares the organisation's pool.
++    $name = "CONCAT('g2ml_apirate_', LEFT(SHA2(CONCAT(DATABASE(), '|', 'org|" . $org . "'), 256), 40))"; // The pool's lock.
++    $free = function () use ($db, $name): void { assert_same('1', g2mlReview_value($db, 'SELECT IS_FREE_LOCK(' . $name . ')'), 'the lock was not let go'); }; // Nobody holds it.
++
++    $allowed = g2mlRace464_enter($key['keyRow'], 'enter464a'); // There is room.
++    assert_true($allowed['allowed'] && $allowed['logUID'] > 0, json_encode($allowed)); // Counted.
++    $free(); // Let go.
++
++    g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIKeys` SET `perMinuteLimitOverride` = 1 WHERE `apiKeyUID` = ' . $key['uid']); // No room left.
++    $refused = g2mlRace464_enter($key['keyRow'], 'enter464b'); // Refused.
++    assert_false($refused['allowed']); // Over the limit.
++    assert_same(0, $refused['logUID']); // Not written here.
++    $free(); // Let go.
++
++    g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIKeys` SET `perMinuteLimitOverride` = 100000 WHERE `apiKeyUID` = ' . $key['uid']); // Room again.
++    g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_race464` BEFORE INSERT ON `tblAPIRequestLog` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test'"); // No row can be written.
++
++    try // Remove it whatever happens.
++    {
++        $failed = g2mlRace464_enter($key['keyRow'], 'enter464c'); // The write fails.
++    }
++    finally // Always.
++    {
++        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_race464`'); // Gone.
++    }
++
++    assert_false($failed['allowed'], 'let through uncounted'); // Never.
++    assert_true(isset($failed['unreadable'])); // Answered 503.
++    assert_same(0, $failed['logUID']); // No row.
++    $free(); // Let go.
++});
++
++test('#464: finishing a call changes its own row, and never puts back what an erasure removed', function () use ($db): void // One case.
++{
++    $org     = g2mlRace464_org($db, 100000); // A generous day.
++    $key     = g2mlRace464_key($db, $org, 100000, null); // The key.
++    $callID  = bin2hex(random_bytes(8)); // This call's id.
++    $entered = g2mlRace464_enter($key['keyRow'], $callID); // The call starts.
++    $row     = 'SELECT CONCAT_WS(\' \', `responseCode`, `ipAddress`, IFNULL(`userAgent`, \'-\'), IF(`requestBody` IS NULL, \'nobody\', \'body\'), IF(`apiKeyUID` IS NULL, \'nokey\', \'key\')) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $entered['logUID']; // What it holds.
++
++    assert_same('0 192.0.2.64 Agent/464 nobody key', g2mlReview_value($db, $row)); // While running.
++
++    g2ml_apiurls_test_exec($db, "UPDATE `tblAPIRequestLog` SET `ipAddress` = '0.0.0.0', `userAgent` = NULL WHERE `requestUID` = " . $entered['logUID']); // As an erasure does.
++    g2ml_apiurls_test_exec($db, 'DELETE FROM `tblAPIKeys` WHERE `apiKeyUID` = ' . $key['uid']); // And removes the key.
++    $before = g2mlReview_value($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog`'); // Rows now.
++
++    g2ml_apiLogRequest($key['uid'], '/api/v1/urls', 'POST', 201, 12, '192.0.2.64', 'Agent/464', ['title' => 'private'], $callID, $entered['logUID']); // The call ends.
++
++    assert_same('201 0.0.0.0 - nobody nokey', g2mlReview_value($db, $row)); // Status only.
++    assert_same($before, g2mlReview_value($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog`')); // No second row.
++});
++
++test('#464: when a finished call\'s body cannot be saved, its status still is, in the same row', function () use ($db): void // One case.
++{
++    $org     = g2mlRace464_org($db, 100000); // A generous day.
++    $key     = g2mlRace464_key($db, $org, 100000, null); // The key.
++    $callID  = bin2hex(random_bytes(8)); // This call's id.
++    $entered = g2mlRace464_enter($key['keyRow'], $callID); // The call starts.
++
++    g2ml_apiurls_test_exec($db, "CREATE TRIGGER `g2ml_race464` BEFORE UPDATE ON `tblAPIRequestLog` FOR EACH ROW BEGIN IF NEW.`requestBody` IS NOT NULL THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test'; END IF; END"); // A body is refused.
++
++    try // Remove it whatever happens.
++    {
++        g2ml_apiLogRequest($key['uid'], '/api/v1/urls', 'POST', 201, 12, '192.0.2.64', 'Agent/464', ['title' => 't'], $callID, $entered['logUID']); // The call ends.
++    }
++    finally // Always.
++    {
++        g2ml_apiurls_test_exec($db, 'DROP TRIGGER `g2ml_race464`'); // Gone.
++    }
++
++    assert_same('201 12', g2mlReview_value($db, "SELECT CONCAT_WS(' ', `responseCode`, `responseTimeMs`) FROM `tblAPIRequestLog` WHERE `requestId` = '" . $callID . "'")); // Status and time.
++    assert_same('1', g2mlReview_value($db, "SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestId` = '" . $callID . "'")); // One row.
++});
++
++test('#464: the last walk of an erasure reaches a row made 5 minutes before it', function () use ($db): void // One case.
++{
++    $f    = g2mlErase447_fixture($db); // Keys.
++    $code = g2mlErase447_link($f['key'], 'r464' . $f['mark']); // A link.
++    $mark = (int) g2mlReview_value($db, 'SELECT MAX(`requestUID`) FROM `tblAPIRequestLog`'); // Rows after this are this test's.
++
++    assert_same('erased', g2ml_linkErase($code, $f['org'], (int) $f['keyUID'], (int) $f['keyKeyUID'], null, null, 'w464')['outcome']); // Erase, history still to do.
++
++    $erasureUID = g2mlErase447_age($db, $f['org'], $code); // It happened eleven minutes ago.
++    $erasedAt   = "(SELECT `erasedAt` FROM `tblLinkErasures` WHERE `erasureUID` = " . $erasureUID . ')'; // When.
++    $at         = function (int $rowUID, int $seconds) use ($db, $erasedAt): void { g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIRequestLog` SET `createdAt` = DATE_ADD(' . $erasedAt . ', INTERVAL ' . $seconds . ' SECOND) WHERE `requestUID` = ' . $rowUID); }; // Move a row in time.
++
++    try // Remove the made-up rows whatever happens.
++    {
++        $late = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls/' . $code, 200, '{}'); // A change that started 5 minutes before.
++        g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIRequestLog` SET `requestBody` = NULL WHERE `requestUID` = ' . $late); // It has no body yet.
++        g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIRequestLog` SET `createdAt` = DATE_SUB(' . $erasedAt . ', INTERVAL 1 HOUR) WHERE `requestUID` < ' . $late); // Everything older is older still.
++        $at($late, -300); // Five minutes before.
++
++        for ($number = 0; $number < 150; $number++) // More rows than the overlap, 200 seconds before.
++        {
++            $at(g2mlErase447_log($db, (int) $f['otherKeyUID'], '/api/v1/ping', 200, '{}'), -200); // Busy log.
++        }
++
++        $top = g2mlErase447_log($db, (int) $f['otherKeyUID'], '/api/v1/ping', 200, '{}'); // One just after.
++        $at($top, 1); // Just after the erasure.
++
++        g2ml_apiurls_test_exec($db, 'UPDATE `tblLinkErasures` SET `requestLogCheckedUID` = ' . $top . ' WHERE `erasureUID` = ' . $erasureUID); // The first walk has gone past.
++        g2ml_apiurls_test_exec($db, "UPDATE `tblAPIRequestLog` SET `requestBody` = '{\"title\":\"late\"}' WHERE `requestUID` = " . $late); // Then the call finishes.
++
++        assert_true(g2ml_linkErasureFinishHistory($erasureUID, microtime(true) + 30), 'not finished'); // The last walk.
++        assert_same('0', g2mlReview_value($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $late . ' AND `requestBody` IS NOT NULL'), 'the late body was kept'); // Emptied.
++    }
++    finally // Always.
++    {
++        g2ml_apiurls_test_exec($db, 'DELETE FROM `tblAPIRequestLog` WHERE `requestUID` > ' . $mark . " AND `ipAddress` = '192.0.2.1'"); // Tidy up.
++    }
++});
++
++test('#464: the plans made for these tests are removed', function () use ($db): void // Tidy up, so later files see the usual plans.
++{
++    g2ml_apiurls_test_exec($db, "UPDATE `tblOrganisations` SET `tierID` = 'free' WHERE `tierID` LIKE 'r464%'"); // Off the test plans.
++    g2ml_apiurls_test_exec($db, "DELETE FROM `tblSubscriptionTiers` WHERE `tierID` LIKE 'r464%'"); // Gone.
++    g2ml_clearOrgTierCache(); // Forget them here too.
++
++    assert_same('0', g2mlReview_value($db, "SELECT COUNT(*) FROM `tblSubscriptionTiers` WHERE `tierID` LIKE 'r464%'")); // None left.
++});
+diff --git a/web/Go2My.Link/public_html/api/v1/index.php b/web/Go2My.Link/public_html/api/v1/index.php
+index 600df69..bb0d59f 100644
+--- a/web/Go2My.Link/public_html/api/v1/index.php
++++ b/web/Go2My.Link/public_html/api/v1/index.php
+@@ -27,8 +27,11 @@
+  *   5. Bearer/X-API-Key extraction   -> 401 (missing)
+  *   6. g2ml_apiVerifyKey()           -> 401 (invalid/expired/revoked/suspended,
+  *                                       or paused until a new password, #344)
+- *   7. g2ml_apiCheckRateLimit()      -> 429 + Retry-After /
+- *                                       503 + Retry-After (not readable, #434)
++ *   7. g2ml_apiRateLimitEnter()      -> 429 + Retry-After /
++ *                                       503 + Retry-After (not readable, #434;
++ *                                       or the call could not be counted, #464).
++ *                                       A call let through is in the log from
++ *                                       here, completed when it ends.
+  *   8. g2ml_apiPlanAccess()          -> 403 (plan has no API access, #328) /
+  *                                       503 + Retry-After (plan not readable)
+  *   9. Route + scope dispatch        -> 404 (unknown) / 403 (missing scope)
+@@ -140,6 +143,9 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR .
+ require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'analytics.php';
+ require_once __DIR__ . DIRECTORY_SEPARATOR . 'handlers' . DIRECTORY_SEPARATOR . 'erasures.php'; // Erasing a link for good (#447).
+ 
++// The log row already written for this call, or 0 for none (#464). Step 8 sets it.
++$g2mlApiLogUID = 0; // None yet.
++
+ // ============================================================================
+ // ⏱️ Step 2: Start the response-time clock
+ // ============================================================================
+@@ -157,6 +163,22 @@ header('Cache-Control: no-store, private');
+ // below is a single call instead of repeated boilerplate.
+ // ============================================================================
+ 
++/**
++ * The caller's User-Agent header, or null when none was sent.
++ *
++ * @return string|null
++ */
++function g2mlApiV1UserAgent(): ?string
++{
++    // Use the browser's user agent only when it is a plain string.
++    if (isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT']))
++    {
++        return $_SERVER['HTTP_USER_AGENT']; // As sent.
++    }
++
++    return null; // None.
++}
++
+ /**
+  * Log this request and emit the given envelope, then terminate.
+  *
+@@ -172,16 +194,9 @@ header('Cache-Control: no-store, private');
+  */
+ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUID, string $endpoint, string $httpMethod, float $startTime, ?array $requestBody, ?array $extraHeaders = null): never
+ {
+-    $responseTimeMs = (int) round((microtime(true) - $startTime) * 1000);
+-
+-    // Start with no user agent.
+-    $userAgent = null;
++    global $g2mlApiLogUID; // The row written when the call was counted (#464).
+ 
+-    // Use the browser's user agent only when it is a plain string.
+-    if (isset($_SERVER['HTTP_USER_AGENT']) && is_string($_SERVER['HTTP_USER_AGENT']))
+-    {
+-        $userAgent = $_SERVER['HTTP_USER_AGENT'];
+-    }
++    $responseTimeMs = (int) round((microtime(true) - $startTime) * 1000); // How long the call took.
+ 
+     // Write this request to the API request log (the key id, route, method, status, time taken, client address, user agent and the redacted body).
+     g2ml_apiLogRequest(
+@@ -191,9 +206,10 @@ function g2mlApiV1FinishRequest(array $envelope, int $statusCode, ?int $apiKeyUI
+         $statusCode,
+         $responseTimeMs,
+         g2ml_getClientIP(),
+-        $userAgent,
++        g2mlApiV1UserAgent(),
+         $requestBody, // Redacted before it is stored.
+-        G2ML_API_REQUEST_ID // The same id the header and the reply carry (#437).
++        G2ML_API_REQUEST_ID, // The same id the header and the reply carry (#437).
++        $g2mlApiLogUID // Complete that row, or write one when it is 0 (#464).
+     );
+ 
+     // An error reply carries "meta" as a success does, so it can be quoted (#437).
+@@ -500,8 +516,11 @@ $g2mlApiKeyUID = (int) $g2mlApiKeyRow['apiKeyUID'];
+ 
+ // ============================================================================
+ // ⏳ Step 8: Rate limit
++// The check and the call's log row are made together under a short lock, so
++// calls sent at the same moment cannot all pass (#464).
+ // ============================================================================
+-$g2mlApiRateLimit = g2ml_apiCheckRateLimit($g2mlApiKeyRow);
++$g2mlApiRateLimit = g2ml_apiRateLimitEnter($g2mlApiKeyRow, $g2mlApiEndpointForLog, $g2mlApiMethod, g2ml_getClientIP(), g2mlApiV1UserAgent(), G2ML_API_REQUEST_ID); // Check and count.
++$g2mlApiLogUID    = $g2mlApiRateLimit['logUID']; // Its row, completed at the end.
+ 
+ // The request log could not be read: 503 (#434).
+ if (isset($g2mlApiRateLimit['unreadable']))
+diff --git a/web/_functions/api_ratelimit.php b/web/_functions/api_ratelimit.php
+index c5f2d36..0899778 100644
+--- a/web/_functions/api_ratelimit.php
++++ b/web/_functions/api_ratelimit.php
+@@ -22,6 +22,12 @@
+  * password/token-shaped field in a request body — g2ml_apiRedactRequestBody()
+  * strips them before the row is written.
+  *
++ * A call is counted when it starts (#464): g2ml_apiRateLimitEnter() checks the
++ * limits and writes the call's log row under a short database lock, and
++ * g2ml_apiLogRequest() completes that same row when the call ends. A row left
++ * with responseCode 0 is a call still running, or one that never finished; both
++ * count towards the limits.
++ *
+  * Dependencies: db_query.php, settings.php (getSetting()).
+  *
+  * @package    Go2My.Link
+@@ -444,6 +450,114 @@ function g2ml_apiCheckRateLimit(array $keyRow): array
+     ];
+ }
+ 
++// ============================================================================
++// 🚪 Counting a call as it starts (#464)
++// ============================================================================
++
++/**
++ * How long a call waits for another call's limit check, in seconds.
++ */
++const G2ML_API_RATE_LOCK_WAIT_SECONDS = 5; // The same wait as the other limits' locks.
++
++/**
++ * The lock's name, worked out in SQL from the pool being counted. It includes
++ * the database's name because lock names are shared by the whole database
++ * server, and it is hashed to stay within the 64-character limit.
++ */
++const G2ML_API_RATE_LOCK_NAME_SQL = "CONCAT('g2ml_apirate_', LEFT(SHA2(CONCAT(DATABASE(), '|', ?), 256), 40))"; // 53 characters.
++
++/**
++ * The name of the pool a key's daily allowance is counted in: the key alone
++ * when it has a daily limit of its own, otherwise its organisation. Every key
++ * is in one pool, so one lock also covers its per-minute limit.
++ *
++ * @param  array<string, mixed> $keyRow  A verified key row.
++ * @return string                        'key|<number>' or 'org|<handle>'.
++ */
++function _g2ml_apiRatePool(array $keyRow): string // Pure.
++{
++    if (isset($keyRow['rateLimitOverride'])) // Counted on its own.
++    {
++        return 'key|' . (int) $keyRow['apiKeyUID']; // This key only.
++    }
++
++    $orgHandle = '[default]'; // The same fallback as the check itself.
++
++    if (isset($keyRow['orgHandle']) && is_string($keyRow['orgHandle']) && $keyRow['orgHandle'] !== '') // The key names one.
++    {
++        $orgHandle = $keyRow['orgHandle']; // Use it.
++    }
++
++    return 'org|' . strtolower($orgHandle); // The database ignores capitals in handles, so the lock must too.
++}
++
++/**
++ * Check a key's limits and, when the call is allowed, write its log row at once
++ * so that the next call counts it (#464).
++ *
++ * Both happen under one short lock for the pool being counted, so calls sent at
++ * the same moment cannot all pass the check. The lock is let go before the call
++ * does its work. The row holds responseCode 0 and no body until
++ * g2ml_apiLogRequest() is given its number.
++ *
++ * A call that cannot be checked or cannot be written is refused as
++ * "unreadable" (503): nothing is let through uncounted.
++ *
++ * @param  array<string, mixed> $keyRow      A verified key row.
++ * @param  string               $endpoint    The endpoint path being logged.
++ * @param  string               $httpMethod  The HTTP method.
++ * @param  string               $ipAddress   The client IP.
++ * @param  string|null          $userAgent   The User-Agent header.
++ * @param  string               $requestId   The call's id (#437).
++ * @return array<string, mixed>              g2ml_apiCheckRateLimit()'s answer, plus 'logUID'
++ *                                           (the row written, or 0 for none).
++ */
++#[\NoDiscard('the call may run only when the answer says so')]
++function g2ml_apiRateLimitEnter(array $keyRow, string $endpoint, string $httpMethod, string $ipAddress, ?string $userAgent, string $requestId): array // Check, then count.
++{
++    $pool = _g2ml_apiRatePool($keyRow); // Whose turn to take.
++    $lock = dbSelectOne( // Take that turn.
++        'SELECT GET_LOCK(' . G2ML_API_RATE_LOCK_NAME_SQL . ', ?) AS `gotLock`', // Waits for the call ahead.
++        'si', // The pool is text, the wait a number.
++        [$pool, G2ML_API_RATE_LOCK_WAIT_SECONDS] // Which, and how long.
++    );
++
++    if (!is_array($lock) || (int) $lock['gotLock'] !== 1) // Busy (0), or it could not be asked for (false or null).
++    {
++        return _g2ml_apiRateLimitUnreadable() + ['logUID' => 0]; // Try again shortly.
++    }
++
++    try // Let go of the lock whatever happens.
++    {
++        $answer           = g2ml_apiCheckRateLimit($keyRow); // Checked while holding it.
++        $answer['logUID'] = 0; // Nothing written yet.
++
++        if (!$answer['allowed']) // Refused, or unreadable.
++        {
++            return $answer; // The refusal is logged when the call ends.
++        }
++
++        $row = _g2ml_apiInsertLogRow((int) $keyRow['apiKeyUID'], $endpoint, $httpMethod, 0, null, $ipAddress, $userAgent, null, $requestId); // Counted from here.
++
++        if ($row === false) // It could not be counted.
++        {
++            return _g2ml_apiRateLimitUnreadable() + ['logUID' => 0]; // So it is not let through.
++        }
++
++        $answer['logUID'] = $row; // To be completed when the call ends.
++
++        return $answer; // Allowed.
++    }
++    finally // Always.
++    {
++        dbSelectOne( // Let the next call in.
++            'SELECT RELEASE_LOCK(' . G2ML_API_RATE_LOCK_NAME_SQL . ') AS `released`', // The same name.
++            's', // The pool.
++            [$pool] // Which.
++        );
++    }
++}
++
+ // ============================================================================
+ // 🔗 How many links one key may make (D-174)
+ // ============================================================================
+@@ -831,41 +945,21 @@ function g2ml_apiBoundLogValue(?string $value, int $maxLength): ?string
+ // ============================================================================
+ 
+ /**
+- * Write one audit-trail row to tblAPIRequestLog. Called on EVERY request the
+- * front controller handles — authenticated or not, successful or not — so
+- * the log doubles as both the rate-limit source and the security audit
+- * trail (failed-auth attempts, scope denials, 5xx, etc. are all captured).
++ * Write one new row in tblAPIRequestLog, bounding every value to its column.
+  *
+- * @param  int|null   $apiKeyUID      The authenticated key, or null (auth failed / not yet known).
+- * @param  string     $endpoint       The requested endpoint path, e.g. '/api/v1/account'.
+- * @param  string     $httpMethod     The HTTP method, e.g. 'GET'.
+- * @param  int        $responseCode   The HTTP status code returned.
+- * @param  int|null   $responseTimeMs Wall-clock time spent handling the request, in milliseconds.
+- * @param  string     $ipAddress      The client IP (tblAPIRequestLog.ipAddress is NOT NULL —
+- *                                     always pass g2ml_getClientIP()).
+- * @param  string|null $userAgent     The raw User-Agent header, truncated to fit the column.
+- * @param  array|null  $requestBody   The decoded request body, or null for bodiless requests.
+- *                                     Redacted before storage — see g2ml_apiRedactRequestBody().
+- * @param  string|null $requestId     The call's id (#437), also in the reply. Ours, never the caller's.
+- * @return void
++ * @param  int|null    $apiKeyUID      The key, or null.
++ * @param  string      $endpoint       The requested endpoint path.
++ * @param  string      $httpMethod     The HTTP method.
++ * @param  int         $responseCode   The status, or 0 while the call runs (#464).
++ * @param  int|null    $responseTimeMs Time taken, or null while the call runs.
++ * @param  string      $ipAddress      The client IP.
++ * @param  string|null $userAgent      The User-Agent header.
++ * @param  string|null $encodedBody    The redacted body as JSON, or null.
++ * @param  string|null $requestId      The call's id (#437).
++ * @return int|false                   The row's number, or false when it could not be written.
+  */
+-function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMethod, int $responseCode, ?int $responseTimeMs, string $ipAddress, ?string $userAgent, ?array $requestBody, ?string $requestId = null): void // One row for one call.
++function _g2ml_apiInsertLogRow(?int $apiKeyUID, string $endpoint, string $httpMethod, int $responseCode, ?int $responseTimeMs, string $ipAddress, ?string $userAgent, ?string $encodedBody, ?string $requestId): int|false // The new row.
+ {
+-    $encodedBody = null;
+-
+-    // Only a request that has a body has anything to redact and encode.
+-    if ($requestBody !== null)
+-    {
+-        $redactedBody = g2ml_apiRedactRequestBody($requestBody);
+-
+-        // A caller can send any body at all. One nested too deeply for the
+-        // JSON column (#330), or too large, is replaced by a short note, and
+-        // the row is still written. A refused INSERT would drop the audit row,
+-        // and with it the count the rate limiter and the failed-sign-in
+-        // backoff rely on.
+-        $encodedBody = g2ml_encodeJSONColumn($redactedBody, 'request body', 'audit log');
+-    }
+-
+     // The User-Agent comes straight from the request: it can be long, and it
+     // can hold bytes that are not valid UTF-8 (#331)
+     $truncatedUserAgent = g2ml_fitCharacters($userAgent, 500);
+@@ -901,7 +995,7 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
+ 
+     if ($retry) // Write the audit row as before.
+     {
+-        dbInsert( // Without the id.
++        $stored = dbInsert( // Without the id.
+             'INSERT INTO `tblAPIRequestLog` ' // The audit row.
+             . '(`apiKeyUID`, `endpoint`, `httpMethod`, `responseCode`, `responseTimeMs`, `ipAddress`, `userAgent`, `requestBody`) ' // Its columns.
+             . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)', // Placeholders only.
+@@ -910,6 +1004,84 @@ function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMetho
+         );
+     }
+ 
++    if ($stored === false) // Nothing was written.
++    {
++        return false; // Say so.
++    }
++
++    return (int) $stored; // The row's number.
++}
++
++/**
++ * Record one finished call in tblAPIRequestLog. Called on EVERY request the
++ * front controller handles — authenticated or not, successful or not — so
++ * the log doubles as both the rate-limit source and the security audit
++ * trail (failed-auth attempts, scope denials, 5xx, etc. are all captured).
++ *
++ * A call let through by the limits already has its row (#464), so that row is
++ * completed. Any other call gets a new row.
++ *
++ * @param  int|null   $apiKeyUID      The authenticated key, or null (auth failed / not yet known).
++ * @param  string     $endpoint       The requested endpoint path, e.g. '/api/v1/account'.
++ * @param  string     $httpMethod     The HTTP method, e.g. 'GET'.
++ * @param  int        $responseCode   The HTTP status code returned.
++ * @param  int|null   $responseTimeMs Wall-clock time spent handling the request, in milliseconds.
++ * @param  string     $ipAddress      The client IP (tblAPIRequestLog.ipAddress is NOT NULL —
++ *                                     always pass g2ml_getClientIP()).
++ * @param  string|null $userAgent     The raw User-Agent header, truncated to fit the column.
++ * @param  array|null  $requestBody   The decoded request body, or null for bodiless requests.
++ *                                     Redacted before storage — see g2ml_apiRedactRequestBody().
++ * @param  string|null $requestId     The call's id (#437), also in the reply. Ours, never the caller's.
++ * @param  int         $reservedUID   The row g2ml_apiRateLimitEnter() wrote, or 0 for none (#464).
++ * @return void
++ */
++function g2ml_apiLogRequest(?int $apiKeyUID, string $endpoint, string $httpMethod, int $responseCode, ?int $responseTimeMs, string $ipAddress, ?string $userAgent, ?array $requestBody, ?string $requestId = null, int $reservedUID = 0): void // One row for one call.
++{
++    $encodedBody = null;
++
++    // Only a request that has a body has anything to redact and encode.
++    if ($requestBody !== null)
++    {
++        $redactedBody = g2ml_apiRedactRequestBody($requestBody);
++
++        // A caller can send any body at all. One nested too deeply for the
++        // JSON column (#330), or too large, is replaced by a short note, and
++        // the row is still written. A refused INSERT would drop the audit row,
++        // and with it the count the rate limiter and the failed-sign-in
++        // backoff rely on.
++        $encodedBody = g2ml_encodeJSONColumn($redactedBody, 'request body', 'audit log');
++    }
++
++    if ($reservedUID > 0) // The call's row is already there (#464).
++    {
++        // The address and browser text are not written again: an erasure during
++        // the call may have blanked them. For the same reason no body is saved
++        // once the key has been erased (its number is then empty).
++        $done = dbUpdate( // Complete the row.
++            'UPDATE `tblAPIRequestLog` SET `responseCode` = ?, `responseTimeMs` = ?, `requestBody` = IF(`apiKeyUID` IS NULL, NULL, ?) WHERE `requestUID` = ?', // By its number.
++            'iisi', // Status, time, body, row.
++            [$responseCode, $responseTimeMs, $encodedBody, $reservedUID] // In that order.
++        );
++
++        if ($done === false) // Try once more without the body, the likeliest cause.
++        {
++            $done = dbUpdate( // Status and time only.
++                'UPDATE `tblAPIRequestLog` SET `responseCode` = ?, `responseTimeMs` = ? WHERE `requestUID` = ?', // The same row.
++                'iii', // Status, time, row.
++                [$responseCode, $responseTimeMs, $reservedUID] // In that order.
++            );
++        }
++
++        if ($done === false) // Still not saved. The row stays at 0 and still counts; never add a second one.
++        {
++            g2ml_serverLog('[Go2My.Link] ERROR: the API request log row ' . $reservedUID . ' could not be completed (status ' . $responseCode . ').'); // For the operator.
++        }
++    }
++    else // A call refused before it was counted.
++    {
++        _g2ml_apiInsertLogRow($apiKeyUID, $endpoint, $httpMethod, $responseCode, $responseTimeMs, $ipAddress, $userAgent, $encodedBody, $requestId); // Its one row.
++    }
++
+     // Probabilistic prune — Dreamhost cron is limited, so old rows are swept
+     // opportunistically (mirrors the same 1-in-100 pattern used for session
+     // cleanup in _includes/page_init.php) rather than via a scheduled job.
+diff --git a/web/_functions/link_erasure.php b/web/_functions/link_erasure.php
+index 2f23bbe..4e32bab 100644
+--- a/web/_functions/link_erasure.php
++++ b/web/_functions/link_erasure.php
+@@ -85,8 +85,11 @@ const G2ML_LINK_ERASURE_CREATE_LOG_SECONDS = 120;
+ const G2ML_LINK_ERASURE_LOG_OVERLAP = 100;
+ 
+ // The last walk of the request log starts again from the rows made this many
+-// seconds before the erasure, so that a row saved late is not passed by.
+-const G2ML_LINK_ERASURE_LATE_LOG_SECONDS = 120;
++// seconds before the erasure, so that a row saved late is not passed by. A call
++// is logged when it starts and gets its body when it ends (#464), so this
++// allows a call that began up to 10 minutes before the erasure, as long as the
++// settling time above.
++const G2ML_LINK_ERASURE_LATE_LOG_SECONDS = 600;
+ 
+ // The most logged request bodies held in memory at once (each up to 60,000 bytes).
+ const G2ML_LINK_ERASURE_BODIES_PER_READ = 20;
+-- 
+2.43.0
+

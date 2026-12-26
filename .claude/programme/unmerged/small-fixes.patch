@@ -1,0 +1,1905 @@
+From 6667814c5746d9f817a70ddb9bd01dada4f22fbe Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:21:29 +0000
+Subject: [PATCH 1/5] fix(updates): send the e-mail about an install while the
+ database is still open (#460)
+
+The staff Updates screen queued the e-mail in a shutdown function. By then the
+database connection had been closed, so no address could be read and nothing
+was sent. It is now kept for the dashboard's front controller, which sends it
+after the page, as #457 does. The test fails without the change with
+"mysqli object is already closed".
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ CHANGELOG.md                                  |  5 ++
+ tests/README.md                               |  1 +
+ tests/fixtures/update_mail_worker.php         | 76 ++++++++++++++++
+ tests/integration/zz_update_mail_460_test.php | 86 +++++++++++++++++++
+ web/Go2My.Link/_admin/public_html/index.php   |  6 ++
+ web/_functions/update_admin.php               | 70 +++++++++++----
+ 6 files changed, 228 insertions(+), 16 deletions(-)
+ create mode 100644 tests/fixtures/update_mail_worker.php
+ create mode 100644 tests/integration/zz_update_mail_460_test.php
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c9c6397..da3ad92 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### 📧 The e-mail after an install now sends (#460)
++
++- After an install from the staff Updates screen, the global administrators were never e-mailed: the send ran
++  after the database connection had been closed. It is now the dashboard's last step, after the page.
++
+ ### 🔌 A guide for our own apps (#442)
+ 
+ - `docs/API_INTEGRATION.md`: how to hold keys, when to retry, privacy, keeping in step, test sites and the
+diff --git a/tests/README.md b/tests/README.md
+index c5aea67..ec0c7c3 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -36,6 +36,7 @@
+ | `tests/unit/org_load_fault_test.php` | #451: the dashboard's organisation pages say "try again" (`503`) on a database fault and "not found" only when there is no such organisation. |
+ | `tests/integration/zz_api_inputs_454_test.php` | #454 over real requests: a too-long bulk title, impossible dates and the `after`/`limit` messages. The date rules are also in `tests/unit/analytics_validation_test.php`. |
+ | `tests/integration/zz_link_erasure_447_test.php`, `tests/unit/link_erasure_test.php` and `tests/unit/link_erased_readers_test.php` | #447, erasing a short link: real requests for what is removed and refused, the redirect lookup, faults forced with database triggers, the lock and four calls at once, the history clearing and the site without migration 064. The readers test fails when a PHP file names `tblShortURLs` without saying what happens to an erased link. `tests/unit/sql_file_lists_447_test.php` fails when a schema or seed file is missing from the lists in `docs/DEPLOYMENT.md` or `docs/MIGRATION_PLAN.md`. |
++| `tests/integration/zz_update_mail_460_test.php` and `tests/fixtures/update_mail_worker.php` | #460: one request, in its own process, reports an install; the e-mail reaches the mail program. |
+ | `tests/integration/failure_pages_test.php` | Real requests for #292: the 500 page with nothing half-built, `503` with `Retry-After` when the database is unreachable, and lists sent where text is expected. Does not cover Apache's own `.htaccess` answers. |
+ | `tests/integration/session_only_when_needed_test.php` | #369 over a real web server: plain pages leave no session file and no cookie; the banner's answer with no session needs our own page; pages with a form make one; a stale cookie leaves no file; the dashboard and g2my.link still start one. Does not sign anybody in. |
+ | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
+diff --git a/tests/fixtures/update_mail_worker.php b/tests/fixtures/update_mail_worker.php
+new file mode 100644
+index 0000000..707de81
+--- /dev/null
++++ b/tests/fixtures/update_mail_worker.php
+@@ -0,0 +1,76 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 One request that reports an install on the Updates screen (#460)
++ * ============================================================================
++ *
++ * Used only by tests/integration/zz_update_mail_460_test.php. It runs in its
++ * own PHP process so that the order of events at the end of a request is the
++ * real one: the database connection is opened first, then the report is made
++ * with "send the e-mail after the page", then the front controller's last step
++ * runs (when the code has one), then the process ends.
++ *
++ * Usage:  php -d sendmail_path=... update_mail_worker.php <work folder>
++ *
++ * The database comes from the G2ML_TEST_DB_* environment variables.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #460
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Exact types only.
++
++// Default test database settings, used when no G2ML_TEST_ variable is set.
++$g2mlDefaults = [ // Name => default.
++    'DB_HOST' => '127.0.0.1', // Server.
++    'DB_PORT' => '3306', // Port.
++    'DB_USER' => 'root', // User.
++    'DB_PASS' => '', // Password.
++    'DB_NAME' => 'mwtools_Go2MyLink', // Database.
++];
++
++foreach ($g2mlDefaults as $constant => $default) // Define each database constant.
++{
++    $value = getenv('G2ML_TEST_' . $constant); // From the environment.
++
++    if ($value === false || $value === '') // Not set.
++    {
++        $value = $default; // The default.
++    }
++
++    if ($constant === 'DB_PORT') // The port must be a whole number.
++    {
++        $value = (int) $value; // As one.
++    }
++
++    define($constant, $value); // As the real site does.
++}
++
++define('DB_CHARSET', 'utf8mb4'); // Always this character set.
++
++$_SESSION = []; // An empty session.
++$web      = dirname(__DIR__, 2) . '/web/_functions/'; // The site's functions.
++
++foreach (['db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'email', 'effective_role', 'update_admin'] as $file) // What the report needs.
++{
++    require_once $web . $file . '.php'; // Load it.
++}
++
++getDB(); // Connect, which also arranges for the connection to be closed at the end.
++
++g2ml_updateAdminReport($argv[1], 'installed', 1, ['version' => '9.9.9', 'build' => 460], true, true); // As the Updates page does after an install.
++
++if (function_exists('g2ml_sendPendingUpdateNotices')) // The front controller's last step.
++{
++    g2ml_sendPendingUpdateNotices(); // Sent while the database is still open.
++}
+diff --git a/tests/integration/zz_update_mail_460_test.php b/tests/integration/zz_update_mail_460_test.php
+new file mode 100644
+index 0000000..7d7721a
+--- /dev/null
++++ b/tests/integration/zz_update_mail_460_test.php
+@@ -0,0 +1,86 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 Database test — the e-mail after an install really is sent (#460)
++ * ============================================================================
++ *
++ * The Updates screen e-mails the global administrators after the page has gone.
++ * It used to do that in a shutdown function, which runs after the database
++ * connection is closed, so no address could be read and nothing was sent. This
++ * runs one such request in its own process and looks for the message.
++ *
++ * Every value is invented.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #460
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Exact types only.
++
++// $db comes from tests/run_integration.php.
++if (!isset($db) || !($db instanceof mysqli)) // No database.
++{
++    return; // Nothing to run.
++}
++
++test('#460: the e-mail about an install reaches the global administrators after the page', function () use ($db): void
++{
++    $work    = sys_get_temp_dir() . '/g2ml_460_' . bin2hex(random_bytes(6)); // A throwaway copy folder.
++    $capture = $work . '/mail.txt'; // Where the stand-in mail program writes.
++    $address = 'ga460-' . bin2hex(random_bytes(4)) . '@ga460.test'; // Invented.
++    mkdir($work . '/_logs', 0700, true); // The report writes its log line here.
++
++    $others = []; // Administrators other tests left, suspended for the time: only twenty are e-mailed.
++
++    foreach ($db->query("SELECT `userUID` FROM `tblUsers` WHERE `role` = 'GlobalAdmin' AND `isSuspended` = 0")->fetch_all(MYSQLI_ASSOC) as $row) // Each.
++    {
++        $others[] = (int) $row['userUID']; // Remembered.
++        $db->query('UPDATE `tblUsers` SET `isSuspended` = 1 WHERE `userUID` = ' . (int) $row['userUID']); // Set aside.
++    }
++
++    $db->query("INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `isActive`, `isSuspended`, `emailVerified`) VALUES ('[default]', 'ga460', '" . $address . "', 'x', 'GlobalAdmin', 1, 0, 1)"); // One global administrator.
++    $userUID = (int) $db->insert_id; // Theirs.
++
++    try // Always tidy up.
++    {
++        $command = escapeshellarg(PHP_BINARY) . ' -d ' . escapeshellarg('sendmail_path=/bin/cat >> ' . $capture) . ' ' . escapeshellarg(dirname(__DIR__) . '/fixtures/update_mail_worker.php') . ' ' . escapeshellarg($work) . ' 2>&1'; // One request.
++        $output  = (string) shell_exec($command); // Run it.
++        $sent    = ''; // Nothing yet.
++
++        if (is_file($capture)) // Something was handed to the mail program.
++        {
++            $sent = (string) file_get_contents($capture); // Read it.
++        }
++
++        assert_contains($address, $sent, 'no e-mail was sent; the request printed: ' . $output); // Told.
++    }
++    finally // Always.
++    {
++        $db->query('DELETE FROM `tblUsers` WHERE `userUID` = ' . $userUID); // The invented account.
++        shell_exec('rm -rf ' . escapeshellarg($work)); // The folder.
++
++        foreach ($others as $other) // Each set aside.
++        {
++            $db->query('UPDATE `tblUsers` SET `isSuspended` = 0 WHERE `userUID` = ' . $other); // Put back.
++        }
++    }
++});
++
++test('#460: the dashboard sends that e-mail as its last step, after the page has been printed', function (): void
++{
++    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/web/Go2My.Link/_admin/public_html/index.php'); // The front controller.
++    $footer = strpos($source, "    echo \$pageHtml;\n    require_once G2ML_INCLUDES . DIRECTORY_SEPARATOR . 'footer.php';"); // Where the page ends.
++    $send   = strpos($source, 'g2ml_sendPendingUpdateNotices();'); // The send.
++
++    assert_true($footer !== false && $send !== false && $send > $footer, 'the send must come after the footer'); // In that order.
++});
+diff --git a/web/Go2My.Link/_admin/public_html/index.php b/web/Go2My.Link/_admin/public_html/index.php
+index 6cd129e..fd5694c 100644
+--- a/web/Go2My.Link/_admin/public_html/index.php
++++ b/web/Go2My.Link/_admin/public_html/index.php
+@@ -215,6 +215,12 @@ if ($resolved['file'] !== null)
+     {
+         g2ml_sendPendingAdminNotices(); // Before shutdown closes the database.
+     }
++
++    // The e-mail about an install, kept by the Updates page until it had gone (#460).
++    if (function_exists('g2ml_sendPendingUpdateNotices')) // Loaded only when that page ran.
++    {
++        g2ml_sendPendingUpdateNotices(); // Before shutdown closes the database.
++    }
+ }
+ else
+ {
+diff --git a/web/_functions/update_admin.php b/web/_functions/update_admin.php
+index 0c876ae..3514e9b 100644
+--- a/web/_functions/update_admin.php
++++ b/web/_functions/update_admin.php
+@@ -1160,7 +1160,7 @@ function g2ml_updateAdminNotify(string $kind, array $facts, ?array $recipients =
+  * @param  int    $userUID
+  * @param  array  $facts    'version', 'build', 'reason', 'text' and 'copy' (optional).
+  * @param  bool   $email    Whether the administrators are e-mailed.
+- * @param  bool   $afterPage  When true, the e-mail is sent after the page has been sent to the browser (so the escape hatch code is on the screen before any mail delay).
++ * @param  bool   $afterPage  When true, the e-mail is kept until the dashboard's front controller has sent the page (g2ml_sendPendingUpdateNotices()), so the escape hatch code is on the screen before any mail delay.
+  * @return void
+  */
+ function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, array $facts, bool $email = true, bool $afterPage = false): void
+@@ -1201,27 +1201,65 @@ function g2ml_updateAdminReport(string $copyRoot, string $event, int $userUID, a
+ 
+     if ($afterPage) // The page goes first.
+     {
+-        register_shutdown_function(function () use ($kind, $facts): void // Runs when the page is finished.
+-        {
+-            while (ob_get_level() > 0) // Send every buffer on its way to the browser.
+-            {
+-                @ob_end_flush(); // One level.
+-            }
++        // Kept for the front controller's last step. NOT register_shutdown_function():
++        // such a function runs after the database connection has been closed, so the
++        // addresses could not be read and nothing was ever sent (#460).
++        $GLOBALS['_g2ml_update_mail'] = array('kind' => $kind, 'facts' => $facts); // Sent by g2ml_sendPendingUpdateNotices().
+ 
+-            flush(); // Push it out.
++        return; // Queued.
++    }
+ 
+-            if (function_exists('fastcgi_finish_request')) // The browser can be let go while the mail is sent.
+-            {
+-                @fastcgi_finish_request(); // Done with the browser.
+-            }
++    g2ml_updateAdminNotify($kind, $facts); // Sent.
++}
++
++/**
++ * Send the e-mail g2ml_updateAdminReport() kept for after the page, if any. The
++ * dashboard's front controller calls this as its last step, while the database
++ * connection is still open (#460).
++ *
++ * @return void
++ */
++function g2ml_sendPendingUpdateNotices(): void
++{
++    if (!isset($GLOBALS['_g2ml_update_mail'])) // Nothing waiting.
++    {
++        return; // Done.
++    }
+ 
+-            g2ml_updateAdminNotify($kind, $facts); // Sent, after the screen has the code.
+-        });
++    $waiting = $GLOBALS['_g2ml_update_mail']; // Taken once.
++    unset($GLOBALS['_g2ml_update_mail']); // Never sent twice.
++    ignore_user_abort(true); // Send it even if the person leaves.
+ 
+-        return; // Queued.
++    if (session_status() === PHP_SESSION_ACTIVE) // The next click need not wait.
++    {
++        session_write_close(); // Saved and let go.
+     }
+ 
+-    g2ml_updateAdminNotify($kind, $facts); // Sent.
++    while (ob_get_level() > 0 && @ob_end_flush()) // Send every buffer on its way to the browser.
++    {
++        continue; // Until none is left.
++    }
++
++    flush(); // Push it out.
++
++    // The two functions that let the browser go now (PHP-FPM and LiteSpeed).
++    if (function_exists('fastcgi_finish_request')) // PHP-FPM.
++    {
++        fastcgi_finish_request(); // Done with the browser.
++    }
++    elseif (function_exists('litespeed_finish_request')) // LiteSpeed.
++    {
++        litespeed_finish_request(); // Done with the browser.
++    }
++
++    try // A mail or database fault must not add an error to the finished page.
++    {
++        g2ml_updateAdminNotify($waiting['kind'], $waiting['facts']); // Sent.
++    }
++    catch (Throwable $problem) // Anything at all.
++    {
++        g2ml_serverLog('[Go2My.Link] ERROR: the e-mail about an update could not be sent: ' . $problem->getMessage()); // Written down.
++    }
+ }
+ 
+ /**
+-- 
+2.43.0
+
+
+From 05f430b4c2b77451417e18a68244fe703f0bc61f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:26:14 +0000
+Subject: [PATCH 2/5] fix(organisations): limit how many invitations can be
+ sent (#466)
+
+Only invitations still waiting were limited, so inviting, cancelling and
+inviting again could send e-mail to any address without end. An organisation,
+and a person whatever the organisation, may now send at most 20 in any hour and
+50 in any 24 hours. Cancelled and expired ones count, and no row is changed or
+removed by the count. Two database locks stop requests at the same moment all
+passing it, and nothing is sent when the count cannot be taken. The four numbers
+are settings (seed 146); 0 switches one off.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ CHANGELOG.md                                  |   9 +
+ docs/DEPLOYMENT.md                            |  18 +-
+ docs/MIGRATION_PLAN.md                        |   5 +-
+ tests/README.md                               |   1 +
+ .../zz_invitation_limits_466_test.php         | 301 ++++++++++++++++++
+ tests/unit/sql_runner_test.php                |   2 +-
+ tests/unit/unfinished_controls_test.php       |   8 +-
+ web/_functions/org.php                        | 157 ++++++++-
+ web/_sql/seeds/146_invitation_limits.sql      |  49 +++
+ web/_sql/steps.json                           |  33 ++
+ 10 files changed, 567 insertions(+), 16 deletions(-)
+ create mode 100644 tests/integration/zz_invitation_limits_466_test.php
+ create mode 100644 web/_sql/seeds/146_invitation_limits.sql
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index da3ad92..8369776 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### ✉️ Organisation invitations are limited (#466)
++
++- Inviting, cancelling and inviting again could send e-mail to any address without end. Now an organisation,
++  and a person across organisations, may each send at most 20 invitations in any hour and 50 in any 24 hours.
++  Cancelled ones count. Nothing is deleted. The four numbers are settings (`org.invitations_per_hour`,
++  `org.invitations_per_day`, `org.invitations_per_person_per_hour`, `org.invitations_per_person_per_day`);
++  0 switches one off.
++- To apply: seed `146_invitation_limits.sql`. The limits work without it.
++
+ ### 📧 The e-mail after an install now sends (#460)
+ 
+ - After an install from the staff Updates screen, the global administrators were never e-mailed: the send ran
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index 0d405c8..a0b1809 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -1130,9 +1130,9 @@ reference. No migration is part of a new installation.
+ 2. 📋 All **25** schema files from `web/_sql/schema/`, in filename order
+ 3. 🔧 Both stored procedures from `web/_sql/procedures/`
+    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
+-4. 🌱 All **103** seed files from `web/_sql/seeds/`, in order — the
++4. 🌱 All **104** seed files from `web/_sql/seeds/`, in order — the
+    numbering is not continuous: `001` through `023` run in sequence, then
+-   eighty later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
++   eighty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+    `057_form_rate_limit_settings.sql`,
+    `058_truthful_marketing_translations.sql`,
+    `059_link_destination_translations.sql`,
+@@ -1208,12 +1208,13 @@ reference. No migration is part of a new installation.
+    `139_session_cookie_wording.sql`,
+    `140_link_erasure.sql`, `141_emergency_access_words.sql`,
+    `142_global_admin_page_words.sql`, `143_link_creates_limit.sql`,
+-   `144_api_key_notice_words.sql` and
+-   `145_api_write_scope_words.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
+-   `for f in web/_sql/seeds/*.sql` loop picks up all 103 without needing to
++   `144_api_key_notice_words.sql`,
++   `145_api_write_scope_words.sql` and
++   `146_invitation_limits.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
++   `for f in web/_sql/seeds/*.sql` loop picks up all 104 without needing to
+    know about the gaps in the numbers.
+ 
+-> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 103 seeds,
++> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 104 seeds,
+ > 48 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+ > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
+ > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
+@@ -1420,9 +1421,10 @@ key names instead of words:
+ | `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
+ | `144_api_key_notice_words.sql` | #438: the words of the e-mails sent when an API key is made or withdrawn. Plain `INSERT IGNORE`. Apply before uploading the code | The e-mails use the same English built into the code |
+ | `145_api_write_scope_words.sql` | #441: the API help page's sentence for the `urls:write` permission, which now also switches links off and on and sets dates. The `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help page says less than the permission allows |
++| `146_invitation_limits.sql` | #466: the four limits on organisation invitations (20 an hour and 50 a day, per organisation and per person; a number you chose is kept) and the words shown when one is reached | The same limits apply anyway, and cannot be changed until the rows exist |
+ 
+-All eighty-two are safe to run more than once and safe on a database that already has them.
+-Sixty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
++All eighty-three are safe to run more than once and safe on a database that already has them.
++Sixty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+ `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
+ their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
+ including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
+diff --git a/docs/MIGRATION_PLAN.md b/docs/MIGRATION_PLAN.md
+index 48bad88..c5a6a65 100644
+--- a/docs/MIGRATION_PLAN.md
++++ b/docs/MIGRATION_PLAN.md
+@@ -47,7 +47,7 @@ Complete **all** items before beginning the migration:
+ ### 📁 Application Files
+ 
+ - [ ] All 25 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`, `064`, `067`) are current and tested
+-- [ ] All 103 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
++- [ ] All 104 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+ - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
+ - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
+ - [ ] After installing: the setup wizard wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
+@@ -265,9 +265,10 @@ Step C100: web/_sql/seeds/142_global_admin_page_words.sql
+ Step C101: web/_sql/seeds/143_link_creates_limit.sql
+ Step C102: web/_sql/seeds/144_api_key_notice_words.sql
+ Step C103: web/_sql/seeds/145_api_write_scope_words.sql
++Step C104: web/_sql/seeds/146_invitation_limits.sql
+ ```
+ 
+-⚠️ **All 103 must be loaded, in filename order.** The numbers have gaps (there
++⚠️ **All 104 must be loaded, in filename order.** The numbers have gaps (there
+ is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125` or `133`); that is expected. Many
+ features read settings these seeds define, and the later ones hold the words
+ the pages show, so most pages without their seed show key names instead of
+diff --git a/tests/README.md b/tests/README.md
+index ec0c7c3..1ee97aa 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -37,6 +37,7 @@
+ | `tests/integration/zz_api_inputs_454_test.php` | #454 over real requests: a too-long bulk title, impossible dates and the `after`/`limit` messages. The date rules are also in `tests/unit/analytics_validation_test.php`. |
+ | `tests/integration/zz_link_erasure_447_test.php`, `tests/unit/link_erasure_test.php` and `tests/unit/link_erased_readers_test.php` | #447, erasing a short link: real requests for what is removed and refused, the redirect lookup, faults forced with database triggers, the lock and four calls at once, the history clearing and the site without migration 064. The readers test fails when a PHP file names `tblShortURLs` without saying what happens to an erased link. `tests/unit/sql_file_lists_447_test.php` fails when a schema or seed file is missing from the lists in `docs/DEPLOYMENT.md` or `docs/MIGRATION_PLAN.md`. |
+ | `tests/integration/zz_update_mail_460_test.php` and `tests/fixtures/update_mail_worker.php` | #460: one request, in its own process, reports an install; the e-mail reaches the mail program. |
++| `tests/integration/zz_invitation_limits_466_test.php` | #466: the hourly and daily limits on organisation invitations, for an organisation and for a person; cancelled ones count; a busy lock sends nothing. |
+ | `tests/integration/failure_pages_test.php` | Real requests for #292: the 500 page with nothing half-built, `503` with `Retry-After` when the database is unreachable, and lists sent where text is expected. Does not cover Apache's own `.htaccess` answers. |
+ | `tests/integration/session_only_when_needed_test.php` | #369 over a real web server: plain pages leave no session file and no cookie; the banner's answer with no session needs our own page; pages with a form make one; a stale cookie leaves no file; the dashboard and g2my.link still start one. Does not sign anybody in. |
+ | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
+diff --git a/tests/integration/zz_invitation_limits_466_test.php b/tests/integration/zz_invitation_limits_466_test.php
+new file mode 100644
+index 0000000..5c92257
+--- /dev/null
++++ b/tests/integration/zz_invitation_limits_466_test.php
+@@ -0,0 +1,301 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 Integration tests — limits on organisation invitations (#466)
++ * ============================================================================
++ *
++ * inviteMember() (web/_functions/org.php) sends an e-mail to any address. It
++ * was limited only by the number still waiting, so inviting, cancelling and
++ * inviting again had no end. These check the hourly and daily limits for an
++ * organisation and for a person, that cancelled invitations still count, that
++ * rows are kept, that the numbers are settings, and that a busy lock refuses.
++ *
++ * Every value is invented. Helper names start g2ml_466_.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #466
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Exact types only.
++
++// $db comes from tests/run_integration.php.
++if (!isset($db) || !($db instanceof mysqli)) // No database.
++{
++    return; // Nothing to run.
++}
++
++require_once dirname(__DIR__) . '/database_helpers.php'; // The shared helpers.
++
++// The application's own database connection uses the same test database as the runner.
++if (!defined('DB_HOST')) // Not yet defined by an earlier file.
++{
++    // Each constant, the environment variable it comes from, and what to use when that is empty.
++    foreach (['DB_HOST' => ['G2ML_TEST_DB_HOST', '127.0.0.1'], 'DB_PORT' => ['G2ML_TEST_DB_PORT', '3306'], 'DB_NAME' => ['G2ML_TEST_DB_NAME', 'mwtools_Go2MyLink'], 'DB_USER' => ['G2ML_TEST_DB_USER', 'root'], 'DB_PASS' => ['G2ML_TEST_DB_PASS', '']] as $g2ml466Constant => [$g2ml466Variable, $g2ml466Default]) // Each setting.
++    {
++        $g2ml466Value = getenv($g2ml466Variable); // From the environment.
++
++        if ($g2ml466Value === false || $g2ml466Value === '') // Not set.
++        {
++            $g2ml466Value = $g2ml466Default; // The default.
++        }
++
++        if ($g2ml466Constant === 'DB_PORT') // The port...
++        {
++            $g2ml466Value = (int) $g2ml466Value; // ...is a number.
++        }
++
++        define($g2ml466Constant, $g2ml466Value); // Under the site's own name.
++    }
++
++    define('DB_CHARSET', 'utf8mb4'); // As the site uses.
++}
++
++// Load the code under test.
++foreach (['db_connect', 'db_query', 'security', 'settings', 'activity_logger', 'email', 'auth', 'org', 'account_types', 'session', 'environment', 'main_site_url'] as $g2ml466Name) // Each file.
++{
++    require_once dirname(__DIR__, 2) . '/web/_functions/' . $g2ml466Name . '.php'; // Loaded.
++}
++
++/**
++ * Make an invented organisation and sign in a new administrator of it.
++ *
++ * @param  string|null $keepUser  A user number to keep signed in (moved to the new organisation), or null for a new one.
++ * @return array{org: string, user: int}
++ */
++function g2ml_466_admin(?string $keepUser = null): array
++{
++    $name = 'inv' . bin2hex(random_bytes(4)); // Unique.
++    dbInsert('INSERT INTO `tblOrganisations` (`orgHandle`, `orgName`, `tierID`, `isActive`) VALUES (?, ?, ?, 1)', 'sss', [$name, 'Organisation ' . $name, 'free']); // The organisation.
++
++    if ($keepUser === null) // A new person.
++    {
++        $userUID = (int) dbInsert('INSERT INTO `tblUsers` (`orgHandle`, `username`, `email`, `passwordHash`, `role`, `firstName`, `lastName`, `isActive`, `emailVerified`) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)', 'sssssss', [$name, $name, $name . '@inv466.test', 'x', 'Admin', 'Invented', 'Person']); // Made.
++    }
++    else // The same person, now in the new organisation.
++    {
++        $userUID = (int) $keepUser; // Theirs.
++        dbUpdate('UPDATE `tblUsers` SET `orgHandle` = ? WHERE `userUID` = ?', 'si', [$name, $userUID]); // Moved.
++    }
++
++    $token = 'plain-' . bin2hex(random_bytes(12)); // A made-up session.
++    dbInsert("INSERT INTO `tblUserSessions` (`userUID`, `sessionToken`, `ipAddress`, `userAgent`, `deviceInfo`, `expiresAt`, `isActive`) VALUES (?, ?, '203.0.113.9', 'IntegrationTest/1.0', 'Test', DATE_ADD(NOW(), INTERVAL 1 HOUR), 1)", 'is', [$userUID, hash('sha256', $token)]); // Signed in.
++    $_SESSION = ['session_token' => $token, 'user_uid' => $userUID, 'user_role' => 'Admin', 'user_org_handle' => $name]; // As a request has it.
++
++    return ['org' => $name, 'user' => $userUID]; // Who.
++}
++
++/**
++ * Set the four limits, then reload the settings.
++ *
++ * @param  array<int, int> $numbers  Organisation hour, organisation day, person hour, person day.
++ * @return void
++ */
++function g2ml_466_limits(array $numbers): void
++{
++    $names = ['org.invitations_per_hour', 'org.invitations_per_day', 'org.invitations_per_person_per_hour', 'org.invitations_per_person_per_day']; // In order.
++
++    foreach ($names as $at => $name) // Each.
++    {
++        dbUpdate("UPDATE `tblSettings` SET `settingValue` = ? WHERE `settingID` = ? AND `settingScope` = 'System'", 'ss', [(string) $numbers[$at], $name]); // Saved.
++    }
++
++    loadSettingsCache(); // Read afresh.
++}
++
++/**
++ * Run a case with e-mail caught, and the seeded limits put back after.
++ *
++ * @param  callable $body  Given the list of addresses written to.
++ * @return void
++ */
++function g2ml_466_case(callable $body): void
++{
++    $sent = new ArrayObject(); // The addresses.
++    $GLOBALS['g2ml_email_send_override'] = function (string $to) use ($sent): bool { $sent[] = $to; return true; }; // No real e-mail.
++    $session = $_SESSION; // Put back after.
++
++    try // Always tidy up.
++    {
++        $body($sent); // The case.
++    }
++    finally // Always.
++    {
++        unset($GLOBALS['g2ml_email_send_override']); // Real sending again.
++        g2ml_466_limits([20, 50, 20, 50]); // The seeded numbers.
++        $_SESSION = $session; // As before.
++    }
++}
++
++/**
++ * Invite one new invented address.
++ *
++ * @param  string $org  The organisation.
++ * @return array
++ */
++function g2ml_466_invite(string $org): array
++{
++    return inviteMember($org, 'to-' . bin2hex(random_bytes(5)) . '@stranger466.test'); // Sent, or refused.
++}
++
++/**
++ * Invite, then cancel.
++ *
++ * @param  string $org  The organisation.
++ * @return array  The invitation's answer.
++ */
++function g2ml_466_inviteAndCancel(string $org): array
++{
++    $answer = g2ml_466_invite($org); // Sent.
++
++    if ($answer['success']) // Then taken back.
++    {
++        $row = dbSelectOne("SELECT `invitationUID` FROM `tblOrgInvitations` WHERE `orgHandle` = ? AND `status` = 'pending' ORDER BY `invitationUID` DESC LIMIT 1", 's', [$org]); // The newest.
++        assert_true(cancelInvitation((int) $row['invitationUID'], $org)['success'], 'cancel'); // Cancelled.
++    }
++
++    return $answer; // The answer.
++}
++
++/**
++ * How many invitation rows an organisation has.
++ *
++ * @param  string $org  The organisation.
++ * @return int
++ */
++function g2ml_466_rows(string $org): int
++{
++    return (int) dbSelectOne('SELECT COUNT(*) AS `total` FROM `tblOrgInvitations` WHERE `orgHandle` = ?', 's', [$org])['total']; // All states.
++}
++
++test('#466: the four limits are seeded as settings: 20 an hour and 50 a day, for an organisation and for a person', function (): void
++{
++    $rows = dbSelect("SELECT `settingID`, `settingValue` FROM `tblSettings` WHERE `settingID` LIKE 'org.invitations\\_per%' AND `settingScope` = 'System' ORDER BY `settingID`", '', []); // As seeded.
++    $found = []; // Name => value.
++
++    foreach ($rows as $row) // Each.
++    {
++        $found[$row['settingID']] = $row['settingValue']; // Kept.
++    }
++
++    assert_same(['org.invitations_per_day' => '50', 'org.invitations_per_hour' => '20', 'org.invitations_per_person_per_day' => '50', 'org.invitations_per_person_per_hour' => '20'], $found);
++});
++
++test('#466: inviting and cancelling over and over stops at the hourly limit, and every row is kept', function (): void
++{
++    g2ml_466_case(function (ArrayObject $sent): void
++    {
++        $who = g2ml_466_admin(); // An administrator.
++        g2ml_466_limits([3, 0, 0, 0]); // Three an hour for the organisation.
++
++        foreach ([1, 2, 3] as $number) // Three go.
++        {
++            assert_true(g2ml_466_inviteAndCancel($who['org'])['success'], 'invitation ' . $number);
++        }
++
++        $fourth = g2ml_466_invite($who['org']); // One more.
++        assert_false($fourth['success'], 'the fourth must be refused');
++        assert_contains('3', $fourth['error']); // Says the number.
++        assert_contains('hour', $fourth['error']); // And the period.
++        assert_same(3, g2ml_466_rows($who['org']), 'no row for the refused one, and none removed');
++        assert_same(3, count($sent), 'no fourth e-mail');
++
++        dbUpdate('UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 61 MINUTE) WHERE `orgHandle` = ?', 's', [$who['org']]); // An hour passes.
++        assert_true(g2ml_466_invite($who['org'])['success'], 'open again after an hour');
++    });
++});
++
++test('#466: the daily limit counts the last 24 hours', function (): void
++{
++    g2ml_466_case(function (): void
++    {
++        $who = g2ml_466_admin(); // An administrator.
++        g2ml_466_limits([0, 2, 0, 0]); // Two a day.
++        assert_true(g2ml_466_inviteAndCancel($who['org'])['success']); // One.
++        assert_true(g2ml_466_inviteAndCancel($who['org'])['success']); // Two.
++        dbUpdate('UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 23 HOUR) WHERE `orgHandle` = ?', 's', [$who['org']]); // Nearly a day ago.
++        $third = g2ml_466_invite($who['org']); // Still counted.
++        assert_false($third['success']);
++        assert_contains('24 hours', $third['error']);
++        dbUpdate('UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 25 HOUR) WHERE `orgHandle` = ?', 's', [$who['org']]); // Over a day ago.
++        assert_true(g2ml_466_invite($who['org'])['success'], 'open again');
++    });
++});
++
++test('#466: a person is limited across organisations, both by the hour and by the day', function (): void
++{
++    g2ml_466_case(function (): void
++    {
++        $first = g2ml_466_admin(); // One organisation.
++        g2ml_466_limits([0, 0, 2, 3]); // Two an hour and three a day for a person.
++        assert_true(g2ml_466_invite($first['org'])['success']); // One.
++        assert_true(g2ml_466_invite($first['org'])['success']); // Two.
++        $second = g2ml_466_admin((string) $first['user']); // The same person, another organisation.
++        $hour   = g2ml_466_invite($second['org']); // Refused.
++        assert_false($hour['success']);
++        assert_contains('You have sent', $hour['error']);
++        dbUpdate('UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE `invitedByUserUID` = ?', 'i', [$first['user']]); // Two hours on.
++        assert_true(g2ml_466_invite($second['org'])['success'], 'the third today');
++        dbUpdate('UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE `invitedByUserUID` = ?', 'i', [$first['user']]); // Again.
++        $day = g2ml_466_invite($second['org']); // The fourth today.
++        assert_false($day['success']);
++        assert_contains('24 hours', $day['error']);
++    });
++});
++
++test('#466: with the settings missing the seeded numbers still apply', function (): void
++{
++    g2ml_466_case(function (): void
++    {
++        $who = g2ml_466_admin(); // An administrator.
++        dbUpdate("UPDATE `tblSettings` SET `settingID` = CONCAT('kept466.', `settingID`) WHERE `settingID` LIKE 'org.invitations\\_per%'", '', []); // Set aside.
++        loadSettingsCache(); // Gone.
++
++        try // Put them back.
++        {
++            for ($number = 1; $number <= 20; $number++) // Twenty go.
++            {
++                assert_true(g2ml_466_invite($who['org'])['success'], 'invitation ' . $number);
++            }
++
++            assert_false(g2ml_466_invite($who['org'])['success'], 'the twenty-first');
++        }
++        finally // Always.
++        {
++            dbUpdate("UPDATE `tblSettings` SET `settingID` = SUBSTRING(`settingID`, 9) WHERE `settingID` LIKE 'kept466.%'", '', []); // Back.
++            loadSettingsCache(); // Read afresh.
++        }
++    });
++});
++
++test('#466: when another request holds the organisation, nothing is sent', function () use ($db): void
++{
++    g2ml_466_case(function (ArrayObject $sent) use ($db): void
++    {
++        $who  = g2ml_466_admin(); // An administrator.
++        $name = "CONCAT('g2ml_invite_', LEFT(SHA2(CONCAT(DATABASE(), '|org|" . $who['org'] . "'), 256), 40))"; // The lock the code takes.
++        assert_same('1', (string) $db->query('SELECT GET_LOCK(' . $name . ', 0) AS `got`')->fetch_assoc()['got']); // Held by the test.
++
++        try // Always let go.
++        {
++            $answer = g2ml_466_invite($who['org']); // Waits, then gives up.
++        }
++        finally // Always.
++        {
++            $db->query('SELECT RELEASE_LOCK(' . $name . ')'); // Let go.
++        }
++
++        assert_false($answer['success']);
++        assert_same(0, g2ml_466_rows($who['org']), 'nothing written');
++        assert_same(0, count($sent), 'nothing sent');
++    });
++});
+diff --git a/tests/unit/sql_runner_test.php b/tests/unit/sql_runner_test.php
+index 9dce3e6..b112959 100644
+--- a/tests/unit/sql_runner_test.php
++++ b/tests/unit/sql_runner_test.php
+@@ -1007,7 +1007,7 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
+         }
+     }
+ 
+-    assert_same(148, $stateless); // Seed 145 (#441). Schema 067 and migration 067 (#440). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456); seed 142 (#457); seed 143 (D-174); seed 144 (#438).
++    assert_same(149, $stateless); // Seed 146 (#466). Seed 145 (#441). Schema 067 and migration 067 (#440). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456); seed 142 (#457); seed 143 (D-174); seed 144 (#438).
+ });
+ 
+ // Check autocommit off, then commit, then more statements, is stateful and never cut.
+diff --git a/tests/unit/unfinished_controls_test.php b/tests/unit/unfinished_controls_test.php
+index 9c42c1b..173056f 100644
+--- a/tests/unit/unfinished_controls_test.php
++++ b/tests/unit/unfinished_controls_test.php
+@@ -374,11 +374,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
+     }
+ 
+     // The two numbers written in words below the table.
+-    assert_same(82, count($rows[1])); // 145 (#441, an UPDATE, so not a plain one). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added; 144 (#438).
+-    assert_same(64, $plain); // 141, 143 and 144 added.
++    assert_same(83, count($rows[1])); // 146 (#466). 145 (#441, an UPDATE, so not a plain one). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added; 144 (#438).
++    assert_same(65, $plain); // 146 (#466). 141, 143 and 144 added.
+     assert_same(array('057', '074', '080', '092', '093', '097', '103', '107', '116', '117', '140'), $updating); // 140 keeps a chosen limit.
+-    assert_contains('All eighty-two are safe to run more than once', $guide); // The count in words.
+-    assert_contains('Sixty-four are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140`', $guide); // Which ones update.
++    assert_contains('All eighty-three are safe to run more than once', $guide); // The count in words.
++    assert_contains('Sixty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140`', $guide); // Which ones update.
+ });
+ 
+ test('#293: the unusable-dates notice does not say which period is shown instead', function (): void
+diff --git a/web/_functions/org.php b/web/_functions/org.php
+index 19ed824..55e1c2d 100644
+--- a/web/_functions/org.php
++++ b/web/_functions/org.php
+@@ -1051,11 +1051,139 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
+ // 📧 Invitations
+ // ============================================================================
+ 
++/**
++ * The most invitations that may be sent (#466): setting name => the number used
++ * when the setting is missing or is not a whole number of 0 or more. 0 switches
++ * that one limit off. Seed 146.
++ */
++const G2ML_INVITATION_LIMIT_DEFAULTS = [
++    'org.invitations_per_hour'              => 20, // One organisation, any 60 minutes.
++    'org.invitations_per_day'               => 50, // One organisation, any 24 hours.
++    'org.invitations_per_person_per_hour'   => 20, // One person, any 60 minutes, whatever the organisation.
++    'org.invitations_per_person_per_day'    => 50, // One person, any 24 hours.
++];
++
++/**
++ * How long a request waits for another one that is inviting, in seconds.
++ */
++const G2ML_INVITATION_LOCK_WAIT_SECONDS = 5;
++
++/**
++ * The database lock's name, worked out from one bound value. It includes the
++ * database's name because lock names are shared by the whole server, and it is
++ * hashed to stay within 64 characters.
++ */
++const G2ML_INVITATION_LOCK_NAME_SQL = "CONCAT('g2ml_invite_', LEFT(SHA2(CONCAT(DATABASE(), '|', ?), 256), 40))";
++
++/**
++ * Hold the organisation and the person while their invitations are counted and
++ * one is written, so that several requests at once cannot all pass the count.
++ * The organisation is always taken first, then the person.
++ *
++ * @param  string $orgHandle
++ * @param  int    $userUID
++ * @return array<int, string>|null  The locks held, or null when one could not be had (nothing is left held).
++ */
++function g2ml_invitationLock(string $orgHandle, int $userUID): ?array
++{
++    $held = []; // Nothing yet.
++
++    foreach (['org|' . strtolower($orgHandle), 'user|' . $userUID] as $scope) // In this order.
++    {
++        $row = dbSelectOne('SELECT GET_LOCK(' . G2ML_INVITATION_LOCK_NAME_SQL . ', ?) AS `gotLock`', 'si', [$scope, G2ML_INVITATION_LOCK_WAIT_SECONDS]); // Wait our turn.
++
++        if (!is_array($row) || (int) $row['gotLock'] !== 1) // Busy, or the query failed.
++        {
++            g2ml_serverLog('[Go2My.Link] WARNING: invitations: no lock for organisation ' . $orgHandle . ', so none was sent.'); // For the operator.
++            g2ml_invitationUnlock($held); // Let go of any already taken.
++
++            return null; // Not held.
++        }
++
++        $held[] = $scope; // Ours.
++    }
++
++    return $held; // Both.
++}
++
++/**
++ * Let go of the locks g2ml_invitationLock() took.
++ *
++ * @param  array<int, string> $held
++ * @return void
++ */
++function g2ml_invitationUnlock(array $held): void
++{
++    foreach ($held as $scope) // Each.
++    {
++        dbSelectOne('SELECT RELEASE_LOCK(' . G2ML_INVITATION_LOCK_NAME_SQL . ') AS `released`', 's', [$scope]); // Let go.
++    }
++}
++
++/**
++ * Why one more invitation may not be sent, or null when it may (#466). Counts
++ * the rows in tblOrgInvitations made in the last hour and the last 24 hours, in
++ * EVERY state, so cancelling an invitation does not give its place back. Rows
++ * are only counted, never changed. When a count cannot be read nothing is sent,
++ * because an invitation is e-mail to an address somebody typed.
++ *
++ * Call it between g2ml_invitationLock() and the insert.
++ *
++ * @param  string $orgHandle
++ * @param  int    $userUID    Who is inviting.
++ * @return string|null        The words for the person.
++ */
++function g2ml_invitationLimitRefusal(string $orgHandle, int $userUID): ?string
++{
++    // Setting, column counted, its value, its type, hours back, words' key, fallback words.
++    $checks = [
++        ['org.invitations_per_hour', 'orgHandle', $orgHandle, 's', 1, 'org.invite_limit_hour', 'Your organisation has sent as many invitations as it may in one hour ({limit}, counting cancelled ones). Please try again later.'],
++        ['org.invitations_per_day', 'orgHandle', $orgHandle, 's', 24, 'org.invite_limit_day', 'Your organisation has sent as many invitations as it may in 24 hours ({limit}, counting cancelled ones). Please try again later.'],
++        ['org.invitations_per_person_per_hour', 'invitedByUserUID', $userUID, 'i', 1, 'org.invite_limit_person_hour', 'You have sent as many invitations as you may in one hour ({limit}, counting cancelled ones). Please try again later.'],
++        ['org.invitations_per_person_per_day', 'invitedByUserUID', $userUID, 'i', 24, 'org.invite_limit_person_day', 'You have sent as many invitations as you may in 24 hours ({limit}, counting cancelled ones). Please try again later.'],
++    ];
++
++    foreach ($checks as [$setting, $column, $value, $type, $hours, $key, $words]) // Each limit.
++    {
++        $limit = trim((string) getSetting($setting, (string) G2ML_INVITATION_LIMIT_DEFAULTS[$setting])); // The number asked for.
++
++        if (!ctype_digit($limit)) // Not a whole number of 0 or more.
++        {
++            $limit = (string) G2ML_INVITATION_LIMIT_DEFAULTS[$setting]; // The built-in one.
++        }
++
++        if ((int) $limit === 0) // Switched off.
++        {
++            continue; // Nothing to count.
++        }
++
++        // $column is one of the two names written above, never anything typed.
++        $row = dbSelectOne(
++            'SELECT COUNT(*) AS `total` FROM `tblOrgInvitations` WHERE `' . $column . '` = ? AND `createdAt` > DATE_SUB(NOW(), INTERVAL ? HOUR)',
++            $type . 'i',
++            [$value, $hours]
++        );
++
++        if (!is_array($row)) // Could not be counted.
++        {
++            return g2ml_words('org.invite_limit_unchecked', 'We could not check how many invitations have been sent, so none was sent. Please try again shortly.');
++        }
++
++        if ((int) $row['total'] >= (int) $limit) // Full.
++        {
++            return g2ml_words($key, $words, ['limit' => (string) (int) $limit]); // Say which.
++        }
++    }
++
++    return null; // Room for one more.
++}
++
+ /**
+  * Invite a user to join an organisation.
+  *
+  * Generates a tokenised invitation, stores the SHA-256 hash, and sends
+- * an email with the accept link.
++ * an email with the accept link. How many may be sent in an hour and in a day
++ * is limited for the organisation and for the person (#466).
+  *
+  * @param  string $orgHandle
+  * @param  string $email     Invitee email address
+@@ -1142,6 +1270,30 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'):
+     // Find who is signed in, to record as the inviter.
+     $currentUser = getCurrentUser();
+ 
++    // Hold the organisation and the person while the count and the new row are made (#466).
++    $inviteLocks = g2ml_invitationLock($orgHandle, (int) $currentUser['userUID']);
++
++    if ($inviteLocks === null) // Somebody else is inviting.
++    {
++        return ['success' => false, 'error' => g2ml_words('org.invite_limit_unchecked', 'We could not check how many invitations have been sent, so none was sent. Please try again shortly.')];
++    }
++
++    // Too many in the last hour or day, cancelled ones included (#466).
++    $limitRefusal = g2ml_invitationLimitRefusal($orgHandle, (int) $currentUser['userUID']);
++
++    if ($limitRefusal !== null)
++    {
++        g2ml_invitationUnlock($inviteLocks); // Let go.
++
++        // Recorded, so that somebody pressing against the limit can be seen.
++        logActivity('invite_org_member', 'refused', 429, [
++            'userUID' => $currentUser['userUID'],
++            'logData' => ['orgHandle' => $orgHandle, 'reason' => 'limit'],
++        ]);
++
++        return ['success' => false, 'error' => $limitRefusal];
++    }
++
+     // Expire any previous pending invitations for this email+org
+     dbUpdate(
+         "UPDATE tblOrgInvitations SET status = 'expired'
+@@ -1158,6 +1310,9 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'):
+         [$orgHandle, $email, $role, $tokenHash, $currentUser['userUID'], $expiry]
+     );
+ 
++    // The row is written (or was not): let the next request count.
++    g2ml_invitationUnlock($inviteLocks);
++
+     // Tell the caller the invitation was not created, in words a person can read.
+     if ($insertResult === false)
+     {
+diff --git a/web/_sql/seeds/146_invitation_limits.sql b/web/_sql/seeds/146_invitation_limits.sql
+new file mode 100644
+index 0000000..c6bd9ce
+--- /dev/null
++++ b/web/_sql/seeds/146_invitation_limits.sql
+@@ -0,0 +1,49 @@
++-- Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++-- All rights reserved.
++--
++-- This source code is proprietary and confidential.
++-- Unauthorised copying, modification, or distribution is strictly prohibited.
++
++-- =============================================================================
++-- Go2My.Link — Seed: limits on organisation invitations (#466)
++-- =============================================================================
++-- Four settings, and the five sentences the invite page shows when a limit is
++-- reached. A value somebody has chosen is kept: only a missing row is added.
++-- Safe to run more than once. The code uses the same numbers without this file.
++--
++-- Dependencies: web/_sql/schema/010_core_settings.sql,
++-- web/_sql/schema/035_translations.sql and web/_sql/seeds/005_languages.sql.
++--
++-- @package    Go2My.Link
++-- @subpackage Database
++-- @since      #466
++-- =============================================================================
++
++USE `mwtools_Go2MyLink`;
++
++INSERT IGNORE INTO `tblSettings` (
++    `settingID`, `settingScope`, `settingScopeRef`,
++    `settingValue`, `settingDefault`, `settingDescription`,
++    `settingDataType`, `isSensitive`, `isEditable`
++) VALUES
++('org.invitations_per_hour', 'System', NULL,
++ '20', '20', 'The most invitations one organisation may send in any hour, counting cancelled ones. 0 switches this limit off.',
++ 'integer', 0, 1),
++('org.invitations_per_day', 'System', NULL,
++ '50', '50', 'The most invitations one organisation may send in any 24 hours, counting cancelled ones. 0 switches this limit off.',
++ 'integer', 0, 1),
++('org.invitations_per_person_per_hour', 'System', NULL,
++ '20', '20', 'The most invitations one person may send in any hour, across organisations, counting cancelled ones. 0 switches this limit off.',
++ 'integer', 0, 1),
++('org.invitations_per_person_per_day', 'System', NULL,
++ '50', '50', 'The most invitations one person may send in any 24 hours, across organisations, counting cancelled ones. 0 switches this limit off.',
++ 'integer', 0, 1);
++
++INSERT IGNORE INTO `tblTranslations`
++    (`localeCode`, `translationKey`, `translationValue`, `context`, `isVerified`)
++VALUES
++('en-GB', 'org.invite_limit_hour', 'Your organisation has sent as many invitations as it may in one hour ({limit}, counting cancelled ones). Please try again later.', 'Organisation pages', 1),
++('en-GB', 'org.invite_limit_day', 'Your organisation has sent as many invitations as it may in 24 hours ({limit}, counting cancelled ones). Please try again later.', 'Organisation pages', 1),
++('en-GB', 'org.invite_limit_person_hour', 'You have sent as many invitations as you may in one hour ({limit}, counting cancelled ones). Please try again later.', 'Organisation pages', 1),
++('en-GB', 'org.invite_limit_person_day', 'You have sent as many invitations as you may in 24 hours ({limit}, counting cancelled ones). Please try again later.', 'Organisation pages', 1),
++('en-GB', 'org.invite_limit_unchecked', 'We could not check how many invitations have been sent, so none was sent. Please try again shortly.', 'Organisation pages', 1);
+diff --git a/web/_sql/steps.json b/web/_sql/steps.json
+index 412bf54..2f60814 100644
+--- a/web/_sql/steps.json
++++ b/web/_sql/steps.json
+@@ -4061,6 +4061,39 @@
+             ],
+             "note": "The API help page said urls:write only creates links and changes where they go; since #441 it also sets dates and switches links off and on. Matches only the exact old sentence."
+         },
++        {
++            "file": "seeds/146_invitation_limits.sql",
++            "kind": "seed",
++            "when": "both",
++            "rerunnable": true,
++            "rerunnableBecause": "",
++            "sharedSafe": true,
++            "automaticallyApplicable": false,
++            "phase": "any",
++            "rerunAfterCode": false,
++            "needsMaintenance": false,
++            "existingData": "untouched",
++            "allows": [],
++            "allowsBecause": "",
++            "probe": [
++                {
++                    "check": "setting",
++                    "key": "org.invitations_per_hour"
++                },
++                {
++                    "check": "wording",
++                    "locale": "en-GB",
++                    "key": "org.invite_limit_unchecked"
++                }
++            ],
++            "probeBecause": "The setting and wording checks name things this file adds; when every one is there, the file has run.",
++            "touches": [
++                "tblSettings",
++                "tblTranslations"
++            ],
++            "after": [],
++            "note": "How many organisation invitations may be sent (#466): 20 an hour and 50 a day, for an organisation and for a person. Only adds missing rows, so a number somebody chose is kept. The code uses the same numbers without it."
++        },
+         {
+             "file": "migrations/009_cuercode_qr_integration.sql",
+             "kind": "migration",
+-- 
+2.43.0
+
+
+From 047127fb077204a6d76cad591f58367a1333d28a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:29:44 +0000
+Subject: [PATCH 3/5] fix(links): do not just say "try again" when a link may
+ have been saved (#467)
+
+The home page form and the dashboard create page ignored outcomeUnknown, so a
+connection lost while a link was saved invited a second link. createShortURL()
+now words the error for it: signed-in people are told to check their list of
+links first, and visitors are told a second try makes a second link if the
+first was saved. api/create answers 500 then, as the API does, and keeps the
+place under the hourly limit. Words are in seed 147.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ CHANGELOG.md                                  |  10 +-
+ docs/DEPLOYMENT.md                            |  20 ++--
+ docs/MIGRATION_PLAN.md                        |   5 +-
+ tests/README.md                               |   1 +
+ .../zz_create_unknown_467_test.php            | 112 ++++++++++++++++++
+ tests/unit/sql_runner_test.php                |   2 +-
+ tests/unit/unfinished_controls_test.php       |   8 +-
+ web/Go2My.Link/_functions/shorturl_create.php |  23 +++-
+ .../public_html/api/create/index.php          |  18 ++-
+ web/_sql/seeds/147_create_unknown_words.sql   |  29 +++++
+ web/_sql/steps.json                           |  28 +++++
+ 11 files changed, 233 insertions(+), 23 deletions(-)
+ create mode 100644 tests/integration/zz_create_unknown_467_test.php
+ create mode 100644 web/_sql/seeds/147_create_unknown_words.sql
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 8369776..075d486 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### 🔌 Create forms no longer just say "try again" after a lost connection (#467)
++
++- If the database connection is lost while a link is being saved, the link may exist. The home page form and the
++  dashboard create page now say that the save could not be confirmed, and tell signed-in people to check their
++  list of links first. The home page's script gets `500` (not `422`) then, and the place taken under the
++  home page's limit is kept.
++- To apply: seed `147_create_unknown_words.sql`, before the code.
++
+ ### ✉️ Organisation invitations are limited (#466)
+ 
+ - Inviting, cancelling and inviting again could send e-mail to any address without end. Now an organisation,
+@@ -14,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+   Cancelled ones count. Nothing is deleted. The four numbers are settings (`org.invitations_per_hour`,
+   `org.invitations_per_day`, `org.invitations_per_person_per_hour`, `org.invitations_per_person_per_day`);
+   0 switches one off.
+-- To apply: seed `146_invitation_limits.sql`. The limits work without it.
++- To apply: seed `146_invitation_limits.sql`. The limits work without it; the refusal messages need it.
+ 
+ ### 📧 The e-mail after an install now sends (#460)
+ 
+diff --git a/docs/DEPLOYMENT.md b/docs/DEPLOYMENT.md
+index a0b1809..87d0eeb 100644
+--- a/docs/DEPLOYMENT.md
++++ b/docs/DEPLOYMENT.md
+@@ -1130,9 +1130,9 @@ reference. No migration is part of a new installation.
+ 2. 📋 All **25** schema files from `web/_sql/schema/`, in filename order
+ 3. 🔧 Both stored procedures from `web/_sql/procedures/`
+    (`sp_generateShortCode.sql`, `sp_lookupShortURL.sql`)
+-4. 🌱 All **104** seed files from `web/_sql/seeds/`, in order — the
++4. 🌱 All **105** seed files from `web/_sql/seeds/`, in order — the
+    numbering is not continuous: `001` through `023` run in sequence, then
+-   eighty-one later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
++   eighty-two later additions sit outside that run, `029_linkspage_privacy_translations.sql`,
+    `057_form_rate_limit_settings.sql`,
+    `058_truthful_marketing_translations.sql`,
+    `059_link_destination_translations.sql`,
+@@ -1209,12 +1209,13 @@ reference. No migration is part of a new installation.
+    `140_link_erasure.sql`, `141_emergency_access_words.sql`,
+    `142_global_admin_page_words.sql`, `143_link_creates_limit.sql`,
+    `144_api_key_notice_words.sql`,
+-   `145_api_write_scope_words.sql` and
+-   `146_invitation_limits.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
+-   `for f in web/_sql/seeds/*.sql` loop picks up all 104 without needing to
++   `145_api_write_scope_words.sql`,
++   `146_invitation_limits.sql` and
++   `147_create_unknown_words.sql` (see the table below for what each one adds). Importing "in order" means by filename, so a plain
++   `for f in web/_sql/seeds/*.sql` loop picks up all 105 without needing to
+    know about the gaps in the numbers.
+ 
+-> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 104 seeds,
++> 📝 Counts as at 2026-12-25: 25 schema files, 2 stored procedures, 105 seeds,
+ > 48 migrations (each with an undo file). Import order is schema → procedures → seeds, which is the
+ > order `.github/workflows/ci.yml` uses. (Seed `023` and migration `021`, the
+ > LinksPage feature registry, were added on 2026-09-21; seeds `029`, `058`,
+@@ -1421,10 +1422,11 @@ key names instead of words:
+ | `143_link_creates_limit.sql` | D-174: the setting `api.link_creates_per_hour` (1000; a number you chose is kept). #451: two sentences for the organisation pages | The limit is 1,000 anyway, and cannot be changed until the row exists; the two sentences show in English |
+ | `144_api_key_notice_words.sql` | #438: the words of the e-mails sent when an API key is made or withdrawn. Plain `INSERT IGNORE`. Apply before uploading the code | The e-mails use the same English built into the code |
+ | `145_api_write_scope_words.sql` | #441: the API help page's sentence for the `urls:write` permission, which now also switches links off and on and sets dates. The `UPDATE` matches only the exact old sentence, so wording edited by hand is kept. Safe to run again | The help page says less than the permission allows |
+-| `146_invitation_limits.sql` | #466: the four limits on organisation invitations (20 an hour and 50 a day, per organisation and per person; a number you chose is kept) and the words shown when one is reached | The same limits apply anyway, and cannot be changed until the rows exist |
++| `146_invitation_limits.sql` | #466: the four limits on organisation invitations (20 an hour and 50 a day, per organisation and per person; a number you chose is kept) and the words shown when one is reached | The same limits apply anyway, but the refusal messages show as translation keys and the numbers cannot be changed until the rows exist |
++| `147_create_unknown_words.sql` | #467: two sentences for the create forms when the database connection is lost while a link is being saved | Those two messages show as translation keys |
+ 
+-All eighty-three are safe to run more than once and safe on a database that already has them.
+-Sixty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
++All eighty-four are safe to run more than once and safe on a database that already has them.
++Sixty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140` use
+ `ON DUPLICATE KEY UPDATE`. The first six use it for settings in a way that keeps a value you chose, and add
+ their texts with `INSERT IGNORE`. `103`, `107` and `117` hold only texts and use it to replace them,
+ including any edited by hand: `103` six Privacy Policy texts, `107` three, and `117` three texts of `111`.
+diff --git a/docs/MIGRATION_PLAN.md b/docs/MIGRATION_PLAN.md
+index c5a6a65..21ccba1 100644
+--- a/docs/MIGRATION_PLAN.md
++++ b/docs/MIGRATION_PLAN.md
+@@ -47,7 +47,7 @@ Complete **all** items before beginning the migration:
+ ### 📁 Application Files
+ 
+ - [ ] All 25 schema files (`web/_sql/schema/` — `000`, `010`–`015`, `020`–`021`, `030`–`036`, `044`, `045`, `046`, `050`, `055`, `057`, `060`, `064`, `067`) are current and tested
+-- [ ] All 104 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
++- [ ] All 105 seed files (`web/_sql/seeds/`, listed in Phase C below) are current and tested
+ - [ ] Both stored procedures (`web/_sql/procedures/sp_generateShortCode.sql`, `sp_lookupShortURL.sql`) are current — ⚠️ `sp_logActivity.sql` no longer exists (DELETED; direct `INSERT` now)
+ - [ ] The old data move's files (`web/_sql/migrations/000`–`004`, `006`–`008`, run by `web/_sql/move_old_data.php` — there is no `005`) pass their check against the real export (`--step=check`, Phase D). The schema catch-up files (`009`–`021`, `042`, `043`, `044`, `045` onwards) are for databases made from older files; see Phase D and `docs/DEPLOYMENT.md`
+ - [ ] After installing: the setup wizard wrote `auth_creds.php` and made the encryption keys; a private copy is kept ([INSTALL.md](INSTALL.md), steps 22 and 23)
+@@ -266,9 +266,10 @@ Step C101: web/_sql/seeds/143_link_creates_limit.sql
+ Step C102: web/_sql/seeds/144_api_key_notice_words.sql
+ Step C103: web/_sql/seeds/145_api_write_scope_words.sql
+ Step C104: web/_sql/seeds/146_invitation_limits.sql
++Step C105: web/_sql/seeds/147_create_unknown_words.sql
+ ```
+ 
+-⚠️ **All 104 must be loaded, in filename order.** The numbers have gaps (there
++⚠️ **All 105 must be loaded, in filename order.** The numbers have gaps (there
+ is no `024`–`028`, `030`–`056`, `060`–`063`, `078`, `088`, `101`, `105`, `125` or `133`); that is expected. Many
+ features read settings these seeds define, and the later ones hold the words
+ the pages show, so most pages without their seed show key names instead of
+diff --git a/tests/README.md b/tests/README.md
+index 1ee97aa..1ce8cd5 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -38,6 +38,7 @@
+ | `tests/integration/zz_link_erasure_447_test.php`, `tests/unit/link_erasure_test.php` and `tests/unit/link_erased_readers_test.php` | #447, erasing a short link: real requests for what is removed and refused, the redirect lookup, faults forced with database triggers, the lock and four calls at once, the history clearing and the site without migration 064. The readers test fails when a PHP file names `tblShortURLs` without saying what happens to an erased link. `tests/unit/sql_file_lists_447_test.php` fails when a schema or seed file is missing from the lists in `docs/DEPLOYMENT.md` or `docs/MIGRATION_PLAN.md`. |
+ | `tests/integration/zz_update_mail_460_test.php` and `tests/fixtures/update_mail_worker.php` | #460: one request, in its own process, reports an install; the e-mail reaches the mail program. |
+ | `tests/integration/zz_invitation_limits_466_test.php` | #466: the hourly and daily limits on organisation invitations, for an organisation and for a person; cancelled ones count; a busy lock sends nothing. |
++| `tests/integration/zz_create_unknown_467_test.php` | #467: real requests; the home page form (signed out and in) and the dashboard create page after a lost connection, forced with a database trigger. |
+ | `tests/integration/failure_pages_test.php` | Real requests for #292: the 500 page with nothing half-built, `503` with `Retry-After` when the database is unreachable, and lists sent where text is expected. Does not cover Apache's own `.htaccess` answers. |
+ | `tests/integration/session_only_when_needed_test.php` | #369 over a real web server: plain pages leave no session file and no cookie; the banner's answer with no session needs our own page; pages with a form make one; a stale cookie leaves no file; the dashboard and g2my.link still start one. Does not sign anybody in. |
+ | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
+diff --git a/tests/integration/zz_create_unknown_467_test.php b/tests/integration/zz_create_unknown_467_test.php
+new file mode 100644
+index 0000000..cad62a6
+--- /dev/null
++++ b/tests/integration/zz_create_unknown_467_test.php
+@@ -0,0 +1,112 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 Database tests — the website's create forms after a lost connection (#467)
++ * ============================================================================
++ *
++ * When the database connection is lost while a link is being saved, the link
++ * may or may not be there. The home page's form (api/create) and the dashboard's
++ * create page must not just say "try again". Real requests to the temporary live
++ * copy; the lost connection is a database trigger that answers with MySQL's
++ * error 2013, only for addresses holding "lost467".
++ *
++ * Every value is invented. Helper names start g2ml_467_.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #467
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Exact types only.
++
++// Without a test database there is no site to ask.
++if (!isset($db) || !($db instanceof mysqli)) // No database.
++{
++    return; // Nothing to run.
++}
++
++/**
++ * Run a step while saving a marked link fails as a lost connection does.
++ *
++ * @param  mysqli   $db    The test database.
++ * @param  callable $body  The step.
++ * @return void
++ */
++function g2ml_467_whileLost(mysqli $db, callable $body): void
++{
++    $db->query("CREATE TRIGGER `g2ml_lost_467` BEFORE INSERT ON `tblShortURLs` FOR EACH ROW BEGIN IF NEW.`destinationURL` LIKE '%lost467%' THEN SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 2013; END IF; END"); // The fault.
++
++    try // Always mend it.
++    {
++        $body(); // The step.
++    }
++    finally // Always.
++    {
++        $db->query('DROP TRIGGER `g2ml_lost_467`'); // Mended.
++        g2mlCaptchaTest_forgetAttempts($db); // The home page's limit is per address.
++    }
++}
++
++/**
++ * How many places the home page's limit has given out and kept.
++ *
++ * @param  mysqli $db  The test database.
++ * @return int
++ */
++function g2ml_467_places(mysqli $db): int
++{
++    return (int) $db->query('SELECT COUNT(*) AS `total` FROM `tblFormAttempts`')->fetch_assoc()['total']; // All of them.
++}
++
++test('#467: the home page form, signed out, does not just say "try again" after a lost connection', function () use ($db): void
++{
++    g2ml_467_whileLost($db, function () use ($db): void
++    {
++        g2mlCaptchaTest_forgetAttempts($db); // Start from none.
++        $page    = g2mlSignInIt_request('main', 'go2my.link', '/index.php?route=home'); // The page with the form.
++        $session = g2mlSignInIt_cookieValue($page, 'G2ML_SESSION'); // Its session.
++        $form    = http_build_query(['_csrf_token' => g2mlSignInIt_token($page['body'], 'id="shorten-form"'), 'longURL' => 'https://example.com/lost467']); // What is sent.
++        $reply   = g2mlFailTest_request('main', 'go2my.link', '/api/create/index.php', ['X-Requested-With: XMLHttpRequest', 'Content-Type: application/x-www-form-urlencoded'], $form, $session); // As the page's script sends it.
++
++        assert_same(500, $reply['status'], $reply['body']); // Our fault, not theirs.
++        assert_contains('could not confirm', $reply['body']); // Says it may be saved.
++        assert_contains('second link', $reply['body']); // And what trying again does.
++        assert_false(str_contains($reply['body'], 'list of links'), 'a signed-out visitor has no list to check'); // Not sent looking.
++        assert_same(1, g2ml_467_places($db), 'the place under the limit is kept: the link may exist'); // Not given back.
++    });
++});
++
++test('#467: signed in, the home page form and the dashboard page send the person to their links first', function () use ($db): void
++{
++    g2ml_467_whileLost($db, function () use ($db): void
++    {
++        g2mlGateTest_mark(''); // go2my.link is the live copy.
++        g2mlCaptchaTest_forgetAttempts($db); // Start from none.
++        $person = g2mlSignInIt_user($db, 'User'); // An invented account.
++        $token  = g2mlSignInIt_row($db, $person['uid'], []); // A running sign-in.
++        $cookie = 'G2ML_SESSION=' . g2mlSignInIt_session($token, $person['uid'], 'User'); // Its session.
++        $sid    = substr($cookie, strlen('G2ML_SESSION=')); // The number alone.
++
++        $page  = g2mlSignInIt_request('main', 'go2my.link', '/index.php?route=home', [], $cookie); // The home page.
++        $form  = http_build_query(['_csrf_token' => g2mlSignInIt_token($page['body'], 'id="shorten-form"'), 'longURL' => 'https://example.com/lost467-home']); // What is sent.
++        $reply = g2mlFailTest_request('main', 'go2my.link', '/api/create/index.php', ['X-Requested-With: XMLHttpRequest', 'Content-Type: application/x-www-form-urlencoded'], $form, $sid); // Sent.
++        assert_contains('could not confirm', $reply['body']);
++        assert_contains('list of links', $reply['body']);
++
++        $create = g2mlSignInIt_request('admin', 'admin.go2my.link', '/index.php?route=links/create', [], $cookie); // The dashboard page.
++        $done   = g2mlSignInIt_request('admin', 'admin.go2my.link', '/index.php?route=links/create', ['_csrf_token' => g2mlSignInIt_token($create['body'], 'id="create-link-form"'), 'destination_url' => 'https://example.com/lost467-dash'], $cookie); // Sent.
++        assert_same(200, $done['status']);
++        assert_contains('could not confirm', $done['body']);
++        assert_contains('list of links', $done['body']);
++        assert_false(str_contains($done['body'], 'Failed to create the short URL. Please try again.'), 'the old words are gone');
++    });
++});
+diff --git a/tests/unit/sql_runner_test.php b/tests/unit/sql_runner_test.php
+index b112959..cca9447 100644
+--- a/tests/unit/sql_runner_test.php
++++ b/tests/unit/sql_runner_test.php
+@@ -1007,7 +1007,7 @@ test('sql classify: re-scanning every repository .sql file keeps the class the f
+         }
+     }
+ 
+-    assert_same(149, $stateless); // Seed 146 (#466). Seed 145 (#441). Schema 067 and migration 067 (#440). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456); seed 142 (#457); seed 143 (D-174); seed 144 (#438).
++    assert_same(150, $stateless); // Seed 147 (#467). Seed 146 (#466). Seed 145 (#441). Schema 067 and migration 067 (#440). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315) and 139 (#369) added; schema 064 and seed 140 (#447); seed 141 (#456); seed 142 (#457); seed 143 (D-174); seed 144 (#438).
+ });
+ 
+ // Check autocommit off, then commit, then more statements, is stateful and never cut.
+diff --git a/tests/unit/unfinished_controls_test.php b/tests/unit/unfinished_controls_test.php
+index 173056f..a9ea1a0 100644
+--- a/tests/unit/unfinished_controls_test.php
++++ b/tests/unit/unfinished_controls_test.php
+@@ -374,11 +374,11 @@ test('#293: the deployment guide counts the seeds in its table correctly', funct
+     }
+ 
+     // The two numbers written in words below the table.
+-    assert_same(83, count($rows[1])); // 146 (#466). 145 (#441, an UPDATE, so not a plain one). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added; 144 (#438).
+-    assert_same(65, $plain); // 146 (#466). 141, 143 and 144 added.
++    assert_same(84, count($rows[1])); // 147 (#467). 146 (#466). 145 (#441, an UPDATE, so not a plain one). Seeds 132 (#379), 134 (#356, #373), 135 (#351), 136 (#341), 137 (#321), 138 (#315), 139 (#369), 140 (#447), 141 (#456), 142 (#457) and 143 (D-174) added; 144 (#438).
++    assert_same(66, $plain); // 147 (#467). 146 (#466). 141, 143 and 144 added.
+     assert_same(array('057', '074', '080', '092', '093', '097', '103', '107', '116', '117', '140'), $updating); // 140 keeps a chosen limit.
+-    assert_contains('All eighty-three are safe to run more than once', $guide); // The count in words.
+-    assert_contains('Sixty-five are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140`', $guide); // Which ones update.
++    assert_contains('All eighty-four are safe to run more than once', $guide); // The count in words.
++    assert_contains('Sixty-six are plain `INSERT IGNORE`. `057`, `074`, `080`, `092`, `093`, `097`, `103`, `107`, `116`, `117` and `140`', $guide); // Which ones update.
+ });
+ 
+ test('#293: the unusable-dates notice does not say which period is shown instead', function (): void
+diff --git a/web/Go2My.Link/_functions/shorturl_create.php b/web/Go2My.Link/_functions/shorturl_create.php
+index 2d68593..cf35947 100644
+--- a/web/Go2My.Link/_functions/shorturl_create.php
++++ b/web/Go2My.Link/_functions/shorturl_create.php
+@@ -814,7 +814,8 @@ final class G2mlCheckedDestination // One address and what the check said about
+ //                 itself failed (#197); absent on every other failure and on
+ //                 success. outcomeUnknown is true when the database
+ //                 connection was lost while the row was being saved, so the
+-//                 link may or may not exist (#440).
++//                 link may or may not exist (#440); 'error' then says so
++//                 (#467).
+ // ============================================================================
+ /**
+  * Create a short URL record and return its address.
+@@ -1565,12 +1566,28 @@ function createShortURL(string $longURL, array $options = []): array
+     {
+         g2ml_serverLog('[Go2My.Link] ERROR: Failed to create short URL after ' . $maxAttempts . ' attempt(s) — org: ' . $orgHandle);
+ 
+-        // Refuse with the general error.
++        // The words for whoever is waiting. After a lost connection the link may
++        // be there, so "try again" alone could make a second one (#467). The
++        // API has its own words and reads outcomeUnknown instead.
++        if ($outcomeUnknown !== true) // Nothing was saved.
++        {
++            $failureWords = 'Failed to create the short URL. Please try again.'; // The usual words.
++        }
++        elseif ($userUID !== null) // Signed in: there is a list to look at.
++        {
++            $failureWords = g2ml_words('links.create_unknown', 'We could not confirm whether your link was saved. Check your list of links before you try again, so that you do not make a second one.');
++        }
++        else // A visitor has no list.
++        {
++            $failureWords = g2ml_words('links.create_unknown_visitor', 'We could not confirm whether your link was saved, so we have no short address to show you. You can try again. If the first one was saved, you will have made a second link.');
++        }
++
++        // Refuse with those words.
+         return [
+             'success'   => false,
+             'shortCode' => null,
+             'shortURL'  => null,
+-            'error'     => 'Failed to create the short URL. Please try again.',
++            'error'     => $failureWords,
+             'databaseFault' => $databaseFault, // The API answers 503 when true (#434).
+             'outcomeUnknown' => $outcomeUnknown, // The API says "check first" when true (#440).
+         ];
+diff --git a/web/Go2My.Link/public_html/api/create/index.php b/web/Go2My.Link/public_html/api/create/index.php
+index b1f0712..b78a6cd 100644
+--- a/web/Go2My.Link/public_html/api/create/index.php
++++ b/web/Go2My.Link/public_html/api/create/index.php
+@@ -380,8 +380,12 @@ $result = createShortURL($longURL, [
+     'userUID'   => $creatorUserUID, // null for anonymous users
+ ]);
+ 
+-// A refused creation gives back the place taken under the limit.
+-if (!$result['success'])
++// Whether the database connection was lost, so the link may be there after all (#467).
++$createOutcomeUnknown = (isset($result['outcomeUnknown']) && $result['outcomeUnknown'] === true);
++
++// A refused creation gives back the place taken under the limit. When the link
++// may have been saved the place is kept, as it is for a link that was made.
++if (!$result['success'] && !$createOutcomeUnknown)
+ {
+     g2ml_formRateLimitRelease($rateCheck['attemptUID']);
+ }
+@@ -411,10 +415,18 @@ else
+ {
+     if ($isStructuredRequest)
+     {
++        // A lost connection is our fault (500, as the API answers); anything else is the request's (422).
++        $failureStatus = 422;
++
++        if ($createOutcomeUnknown) // The connection was lost.
++        {
++            $failureStatus = 500; // Our fault.
++        }
++
+         g2ml_apiRespond([
+             'success' => false,
+             'error'   => $result['error'],
+-        ], 422);
++        ], $failureStatus);
+     }
+     else
+     {
+diff --git a/web/_sql/seeds/147_create_unknown_words.sql b/web/_sql/seeds/147_create_unknown_words.sql
+new file mode 100644
+index 0000000..96ac180
+--- /dev/null
++++ b/web/_sql/seeds/147_create_unknown_words.sql
+@@ -0,0 +1,29 @@
++-- Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++-- All rights reserved.
++--
++-- This source code is proprietary and confidential.
++-- Unauthorised copying, modification, or distribution is strictly prohibited.
++
++-- =============================================================================
++-- Go2My.Link — Seed: words for a link that may or may not have been saved (#467)
++-- =============================================================================
++-- Two sentences the website's create forms show when the database connection is
++-- lost while a link is being saved. Only missing rows are added, so a changed
++-- wording is kept. Safe to run more than once. Without this file the forms show
++-- the key names instead of the sentences, so apply it before the code.
++--
++-- Dependencies: web/_sql/schema/035_translations.sql and
++-- web/_sql/seeds/005_languages.sql.
++--
++-- @package    Go2My.Link
++-- @subpackage Database
++-- @since      #467
++-- =============================================================================
++
++USE `mwtools_Go2MyLink`;
++
++INSERT IGNORE INTO `tblTranslations`
++    (`localeCode`, `translationKey`, `translationValue`, `context`, `isVerified`)
++VALUES
++('en-GB', 'links.create_unknown', 'We could not confirm whether your link was saved. Check your list of links before you try again, so that you do not make a second one.', 'Create forms', 1),
++('en-GB', 'links.create_unknown_visitor', 'We could not confirm whether your link was saved, so we have no short address to show you. You can try again. If the first one was saved, you will have made a second link.', 'Create forms', 1);
+diff --git a/web/_sql/steps.json b/web/_sql/steps.json
+index 2f60814..6520913 100644
+--- a/web/_sql/steps.json
++++ b/web/_sql/steps.json
+@@ -4094,6 +4094,34 @@
+             "after": [],
+             "note": "How many organisation invitations may be sent (#466): 20 an hour and 50 a day, for an organisation and for a person. Only adds missing rows, so a number somebody chose is kept. The code uses the same numbers without it."
+         },
++        {
++            "file": "seeds/147_create_unknown_words.sql",
++            "kind": "seed",
++            "when": "both",
++            "rerunnable": true,
++            "rerunnableBecause": "",
++            "sharedSafe": true,
++            "automaticallyApplicable": false,
++            "phase": "any",
++            "rerunAfterCode": false,
++            "needsMaintenance": false,
++            "existingData": "untouched",
++            "allows": [],
++            "allowsBecause": "",
++            "probe": [
++                {
++                    "check": "wording",
++                    "locale": "en-GB",
++                    "key": "links.create_unknown_visitor"
++                }
++            ],
++            "probeBecause": "The wording check names a sentence this file adds; when it is there, the file has run.",
++            "touches": [
++                "tblTranslations"
++            ],
++            "after": [],
++            "note": "Two sentences the create forms show when the database connection is lost while a link is being saved (#467). Only adds missing rows. Apply before the code, or the forms show key names then."
++        },
+         {
+             "file": "migrations/009_cuercode_qr_integration.sql",
+             "kind": "migration",
+-- 
+2.43.0
+
+
+From fc227c94f14b5118d65e988993d5e0b6f4a7bb1a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:34:24 +0000
+Subject: [PATCH 4/5] fix(erasure): close three small gaps left by the review
+ of link erasure (#459)
+
+A history pass that began just before the ten-minute wait ended could lose the
+one walk back over the request log; the time is now tested inside the UPDATE.
+A refused create for a code shaped like an API key was missed because the log
+hides the code; the hidden form now counts. In the shared organisation, other
+people's logged calls are no longer emptied, because nobody there but the owner
+can reach the link.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ CHANGELOG.md                                  |   8 ++
+ docs/API.md                                   |   3 +-
+ tests/README.md                               |   1 +
+ .../integration/zz_link_erasure_459_test.php  | 126 ++++++++++++++++++
+ web/_functions/link_erasure.php               |  42 +++++-
+ 5 files changed, 174 insertions(+), 6 deletions(-)
+ create mode 100644 tests/integration/zz_link_erasure_459_test.php
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 075d486..1636c53 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### 🧽 Erasing a link: three small gaps closed (#459)
++
++- A history pass that started just before the ten-minute wait ended could lose the one walk back over the
++  request log.
++- A refused create for a code shaped like an API key is now found and emptied, although the log hides the code.
++- In the shared `[default]` organisation, only the link owner's own logged calls are emptied; other people's
++  are kept.
++
+ ### 🔌 Create forms no longer just say "try again" after a lost connection (#467)
+ 
+ - If the database connection is lost while a link is being saved, the link may exist. The home page form and the
+diff --git a/docs/API.md b/docs/API.md
+index c5dc228..704cc6c 100644
+--- a/docs/API.md
++++ b/docs/API.md
+@@ -316,7 +316,8 @@ anyone else made. Also: clicks that came through **another code that forwards to
+ links brought from the old service do this) keep the destination in that code's history; a tag you
+ took off the link before erasing it keeps its name; and the logged body of a **refused create call**
+ that did not ask for this code by name, made more than two minutes from the link's creation or with
+-another key, stays until the request log's 30-day clean-up.
++another key, stays until the request log's 30-day clean-up. In the shared `[default]` organisation only the
++logged calls of your own keys are looked at, because nobody else there can reach your link.
+ **Do not put names or addresses in custom codes**, because the code stays.
+ 
+ | Refusal | `error_code` |
+diff --git a/tests/README.md b/tests/README.md
+index 1ce8cd5..d8ca4f7 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -39,6 +39,7 @@
+ | `tests/integration/zz_update_mail_460_test.php` and `tests/fixtures/update_mail_worker.php` | #460: one request, in its own process, reports an install; the e-mail reaches the mail program. |
+ | `tests/integration/zz_invitation_limits_466_test.php` | #466: the hourly and daily limits on organisation invitations, for an organisation and for a person; cancelled ones count; a busy lock sends nothing. |
+ | `tests/integration/zz_create_unknown_467_test.php` | #467: real requests; the home page form (signed out and in) and the dashboard create page after a lost connection, forced with a database trigger. |
++| `tests/integration/zz_link_erasure_459_test.php` | #459: a history pass straddling the end of the ten-minute wait (held with a table lock in a second process), a code shaped like an API key, and the shared organisation's logged calls. |
+ | `tests/integration/failure_pages_test.php` | Real requests for #292: the 500 page with nothing half-built, `503` with `Retry-After` when the database is unreachable, and lists sent where text is expected. Does not cover Apache's own `.htaccess` answers. |
+ | `tests/integration/session_only_when_needed_test.php` | #369 over a real web server: plain pages leave no session file and no cookie; the banner's answer with no session needs our own page; pages with a form make one; a stale cookie leaves no file; the dashboard and g2my.link still start one. Does not sign anybody in. |
+ | `tests/integration/` | DB-backed tests against a real MySQL or MariaDB database: the redirect lookup (`sp_lookupShortURL`), sign-in and registration, API keys and endpoints, analytics, LinksPage, data export, scheduled jobs, custom domains, pricing and more. |
+diff --git a/tests/integration/zz_link_erasure_459_test.php b/tests/integration/zz_link_erasure_459_test.php
+new file mode 100644
+index 0000000..8042927
+--- /dev/null
++++ b/tests/integration/zz_link_erasure_459_test.php
+@@ -0,0 +1,126 @@
++<?php
++/**
++ * Copyright (c) 2026 MWBM Partners Ltd (MWservices).
++ * All rights reserved.
++ *
++ * This source code is proprietary and confidential.
++ * Unauthorised copying, modification, or distribution is strictly prohibited.
++ */
++
++/**
++ * ============================================================================
++ * 🧪 Database tests — three small follow-ups to erasing a link (#459)
++ * ============================================================================
++ *
++ * 1. A history pass that starts just before the ten minutes end and finishes
++ *    after them must not lose the one walk back over the request log.
++ * 2. A code shaped like one of our API keys is hidden in the logged body, and a
++ *    refused create that asked for it must still be emptied.
++ * 3. In the shared [default] organisation, only the logged calls of the link
++ *    owner's own keys are looked at.
++ *
++ * Uses the helpers of zz_link_erasure_447_test.php. Every value is invented.
++ *
++ * @package    Go2My.Link
++ * @subpackage Tests
++ * @since      #459
++ * ============================================================================
++ */
++
++declare(strict_types=1); // Exact types only.
++
++// Without a test database there is nothing to run.
++if (!isset($db) || !($db instanceof mysqli)) // No database.
++{
++    return; // Nothing to run.
++}
++
++/**
++ * Whether a logged row still holds its body.
++ *
++ * @param  mysqli $db   The test database.
++ * @param  int    $row  requestUID.
++ * @return bool
++ */
++function g2ml_459_holds(mysqli $db, int $row): bool
++{
++    return (g2mlErase447_count($db, 'SELECT COUNT(*) FROM `tblAPIRequestLog` WHERE `requestUID` = ' . $row . ' AND `requestBody` IS NOT NULL') === 1); // Kept or emptied.
++}
++
++/**
++ * Move logged rows a day back, so the "made close to the link" rule does not
++ * apply to them.
++ *
++ * @param  mysqli          $db
++ * @param  array<int, int> $rows  requestUID values.
++ * @return void
++ */
++function g2ml_459_dayOld(mysqli $db, array $rows): void
++{
++    g2ml_apiurls_test_exec($db, 'UPDATE `tblAPIRequestLog` SET `createdAt` = DATE_SUB(`createdAt`, INTERVAL 1 DAY) WHERE `requestUID` IN (' . implode(', ', $rows) . ')'); // Older.
++}
++
++test('#459: a pass that straddles the end of the ten-minute wait still walks the log again', function () use ($db): void
++{
++    $f    = g2mlErase447_fixture($db); // Keys.
++    $code = g2mlErase447_link($f['key'], 'st' . $f['mark']); // A link.
++    $made = g2ml_linkErase($code, $f['org'], (int) $f['keyUID'], (int) $f['keyKeyUID'], null, null, 'w459'); // Erase, history still to do.
++    $uid  = (int) $made['erasureUID']; // Its record.
++    $row  = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls/' . $code, 200, '{"title":"x"}'); // A call to walk over.
++    $past = $row + 1000000; // As if the walk had already gone far past.
++
++    // Five seconds before the wait ends, with an earlier attempt made inside it.
++    g2ml_apiurls_test_exec($db, 'UPDATE `tblLinkErasures` SET `erasedAt` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 595 SECOND), `lastAttemptAt` = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 590 SECOND), `requestLogCheckedUID` = ' . $past . ' WHERE `erasureUID` = ' . $uid);
++
++    $second = g2mlErase447_second(); // Someone else.
++    $second->query('LOCK TABLES `tblAPIRequestLog` WRITE'); // The pass stops between reading the record and counting itself.
++
++    try // Let go whatever happens.
++    {
++        $started = g2mlErase447_start('g2ml_linkErasureFinishHistory(' . $uid . ', microtime(true) + 30);'); // The pass, begun before the end of the wait.
++        sleep(8); // The wait ends while it is held.
++    }
++    finally // Always runs.
++    {
++        $second->query('UNLOCK TABLES'); // Let it go on.
++        $second->close(); // Done.
++    }
++
++    g2mlErase447_finish($started); // Wait for it.
++
++    $checked = g2mlErase447_count($db, 'SELECT `requestLogCheckedUID` FROM `tblLinkErasures` WHERE `erasureUID` = ' . $uid); // Where it got to.
++
++    assert_true($checked < $past, 'the walk back was missed: still at ' . $checked); // Gone back.
++});
++
++test('#459: a refused create for a code shaped like an API key is still emptied', function () use ($db): void
++{
++    $f     = g2mlErase447_fixture($db); // Keys.
++    $code  = g2mlErase447_link($f['key'], 'g2ml_abcdefgh_' . $f['mark'] . 'abcdefghijkl'); // The shape of a key.
++    $reply = g2mlErase447_call($f['key'], 'POST', 'urls', ['destination_url' => 'https://example.com/secret-again', 'custom_code' => $code]); // Refused: taken.
++
++    assert_same(409, $reply['status'], json_encode($reply['body'])); // Refused.
++
++    $row   = g2mlErase447_count($db, "SELECT MAX(`requestUID`) FROM `tblAPIRequestLog` WHERE `apiKeyUID` = " . (int) $f['keyKeyUID'] . " AND `responseCode` = 409"); // Its log row.
++    $other = g2mlErase447_log($db, (int) $f['keyKeyUID'], '/api/v1/urls', 409, (string) json_encode(['custom_code' => 'another-code'])); // Somebody's other refused create.
++    g2ml_459_dayOld($db, [$row, $other]); // Long after the create.
++
++    assert_same(200, g2mlErase447_erase($f['key'], $code)['status']); // Erase, with a first pass.
++    assert_false(g2ml_459_holds($db, $row), 'the refused create still holds its body'); // Emptied.
++    assert_true(g2ml_459_holds($db, $other), 'a create for another code was emptied'); // Kept.
++});
++
++test('#459: in the shared organisation only the link owner\'s logged calls are emptied', function () use ($db): void
++{
++    $f      = g2mlErase447_fixture($db); // Keys.
++    $code   = g2mlErase447_link($f['shared'], 'sh' . $f['mark']); // One person's link.
++    $mine   = g2mlErase447_log($db, (int) $f['sharedKeyUID'], '/api/v1/urls/' . $code, 200, '{"title":"mine"}'); // Their own call.
++    $theirs = g2mlErase447_log($db, (int) $f['sharedBKeyUID'], '/api/v1/urls/' . $code, 404, '{"title":"theirs"}'); // Another person naming the code.
++    $taken  = g2mlErase447_log($db, (int) $f['sharedBKeyUID'], '/api/v1/urls', 409, (string) json_encode(['custom_code' => $code, 'title' => 'theirs'])); // Another person asking for it.
++    g2ml_459_dayOld($db, [$mine, $theirs, $taken]); // Long after the create.
++
++    assert_same(200, g2mlErase447_erase($f['shared'], $code)['status']); // Erase.
++    assert_false(g2ml_459_holds($db, $mine), 'the owner\'s own call'); // Emptied.
++    assert_true(g2ml_459_holds($db, $theirs), 'another person\'s call was emptied'); // Kept.
++    assert_true(g2ml_459_holds($db, $taken), 'another person\'s refused create was emptied'); // Kept.
++});
+diff --git a/web/_functions/link_erasure.php b/web/_functions/link_erasure.php
+index 2f23bbe..3d9a257 100644
+--- a/web/_functions/link_erasure.php
++++ b/web/_functions/link_erasure.php
+@@ -647,7 +647,10 @@ function g2ml_linkErasureClearActivity(mysqli $db, array $record, float $deadlin
+ /**
+  * PURE — did this logged create call ask for the code by name, alone or as one
+  * item of a bulk call? Compared trimmed, as the create handlers trim it, and in
+- * any capitals.
++ * any capitals. A code shaped like a secret (one of our API keys, say) is
++ * hidden in the logged body, so the hidden form counts as asking for it too
++ * (#459); another create whose code was hidden the same way is then emptied
++ * with it, as the addresses that name such a code already are.
+  *
+  * @param  string $body  The logged request body (JSON).
+  * @param  string $code  The erased link's code.
+@@ -672,9 +675,18 @@ function g2ml_linkErasureBodyAsksFor(string $body, string $code): bool
+         }
+     }
+ 
++    $hidden = g2ml_redactLogSecrets($code); // How the log would have written this code.
++
+     foreach ($asked as $fields) // Each one.
+     {
+-        if (is_array($fields) && isset($fields['custom_code']) && is_string($fields['custom_code']) && strcasecmp(trim($fields['custom_code']), $code) === 0) // This code.
++        if (!is_array($fields) || !isset($fields['custom_code']) || !is_string($fields['custom_code'])) // Named no code.
++        {
++            continue; // The next one.
++        }
++
++        $named = trim($fields['custom_code']); // As the handler reads it.
++
++        if (strcasecmp($named, $code) === 0 || ($hidden !== $code && $named === $hidden)) // This code, as typed or as hidden.
+         {
+             return true; // It asked.
+         }
+@@ -742,6 +754,10 @@ function g2ml_linkErasureBodiesAskingFor(mysqli $db, array $ids, string $code):
+  *     by name, by any key of the organisation;
+  *   - create calls by the key that made the link, close to the time it was made.
+  *
++ * In the shared "[default]" organisation "any key of the organisation" means any
++ * key of the link owner's: other people there cannot reach the link (#453), so
++ * what they logged is their own and is kept (#459).
++ *
+  * As described above g2ml_erasureSelect() (data_rights.php), rows are found
+  * with plain SELECTs, which lock nothing, and changed by primary key. The log
+  * is walked in row-number order, a batch at a time, and where the walk got to
+@@ -789,7 +805,19 @@ function g2ml_linkErasureClearRequestLog(mysqli $db, array $record, float $deadl
+ 
+     // The organisation's keys, looked up first: a search inside the change
+     // itself would lock their rows, and every API call updates its key's row.
+-    $keys   = g2ml_erasureSelect($db, 'SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?', 's', [$record['orgHandle']]); // Which keys.
++    $keySQL    = 'SELECT `apiKeyUID` FROM `tblAPIKeys` WHERE `orgHandle` = ?'; // Which keys.
++    $keyTypes  = 's'; // Its bind type.
++    $keyValues = [$record['orgHandle']]; // Its value.
++
++    // The shared organisation holds unrelated people: only the link owner's keys (#459).
++    if ($record['orgHandle'] === '[default]' && $record['keyOwnerUserUID'] !== null)
++    {
++        $keySQL      = $keySQL . ' AND `userUID` = ?'; // Theirs alone.
++        $keyTypes    = $keyTypes . 'i'; // A number.
++        $keyValues[] = (int) $record['keyOwnerUserUID']; // The link's owner.
++    }
++
++    $keys   = g2ml_erasureSelect($db, $keySQL, $keyTypes, $keyValues); // Their numbers, from the database.
+     $keyIds = array_map('intval', array_column($keys, 'apiKeyUID')); // Their numbers.
+ 
+     if (count($keyIds) === 0) // No key is left.
+@@ -906,13 +934,17 @@ function g2ml_linkErasureFinishHistory(int $erasureUID, float $deadline, int $ba
+         // The same statement takes the walk back, once: only when ten minutes
+         // have passed and no earlier attempt was made after that. (The database
+         // sets the columns in this order, so the old attempt time is read.)
++        // The ten minutes are tested inside this statement, against the same
++        // clock that writes lastAttemptAt: tested earlier, a pass begun just
++        // before they ended would write a later attempt time without having
++        // gone back, and no pass after it would (#459).
+         g2ml_erasureRun( // Run it, throwing on error.
+             $db, // On the same connection.
+             'UPDATE `tblLinkErasures` SET `attempts` = `attempts` + 1, ' // Count it.
+-            . '`requestLogCheckedUID` = IF(? = 1 AND (`lastAttemptAt` IS NULL OR `lastAttemptAt` < DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE)), LEAST(`requestLogCheckedUID`, ?), `requestLogCheckedUID`), ' // Back, never forward.
++            . '`requestLogCheckedUID` = IF(? = 1 AND UTC_TIMESTAMP() >= DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE) AND (`lastAttemptAt` IS NULL OR `lastAttemptAt` < DATE_ADD(`erasedAt`, INTERVAL ' . G2ML_LINK_ERASURE_SETTLE_MINUTES . ' MINUTE)), LEAST(`requestLogCheckedUID`, ?), `requestLogCheckedUID`), ' // Back, never forward.
+             . '`lastAttemptAt` = UTC_TIMESTAMP() WHERE `erasureUID` = ?', // Note the time.
+             'iii', // Bind types.
+-            [(int) ($first > 0 && (int) $record['settled'] === 1), max(0, $first - 1), $erasureUID] // Whether it may go back, and where to.
++            [(int) ($first > 0), max(0, $first - 1), $erasureUID] // Whether there is somewhere to go back to, and where.
+         );
+ 
+         $record['requestLogCheckedUID'] = g2ml_erasureSelect($db, 'SELECT `requestLogCheckedUID` FROM `tblLinkErasures` WHERE `erasureUID` = ?', 'i', [$erasureUID])[0]['requestLogCheckedUID']; // Where to walk from.
+-- 
+2.43.0
+
+
+From eb0d9d1bdeedd52d99ae92a2707619ef2e00fffa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:35:58 +0000
+Subject: [PATCH 5/5] style: add the group comments the house-style check asks
+ for (#466)
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013pdKYAW2p4YzN6MULimwEA
+---
+ tests/integration/zz_invitation_limits_466_test.php | 2 ++
+ web/_functions/org.php                              | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/tests/integration/zz_invitation_limits_466_test.php b/tests/integration/zz_invitation_limits_466_test.php
+index 5c92257..3106f28 100644
+--- a/tests/integration/zz_invitation_limits_466_test.php
++++ b/tests/integration/zz_invitation_limits_466_test.php
+@@ -187,6 +187,7 @@ test('#466: the four limits are seeded as settings: 20 an hour and 50 a day, for
+         $found[$row['settingID']] = $row['settingValue']; // Kept.
+     }
+ 
++    // Each name and the number it was seeded with.
+     assert_same(['org.invitations_per_day' => '50', 'org.invitations_per_hour' => '20', 'org.invitations_per_person_per_day' => '50', 'org.invitations_per_person_per_hour' => '20'], $found);
+ });
+ 
+@@ -294,6 +295,7 @@ test('#466: when another request holds the organisation, nothing is sent', funct
+             $db->query('SELECT RELEASE_LOCK(' . $name . ')'); // Let go.
+         }
+ 
++        // Refused, with nothing written and nothing sent.
+         assert_false($answer['success']);
+         assert_same(0, g2ml_466_rows($who['org']), 'nothing written');
+         assert_same(0, count($sent), 'nothing sent');
+diff --git a/web/_functions/org.php b/web/_functions/org.php
+index 55e1c2d..2fc82ec 100644
+--- a/web/_functions/org.php
++++ b/web/_functions/org.php
+@@ -1291,6 +1291,7 @@ function inviteMember(string $orgHandle, string $email, string $role = 'User'):
+             'logData' => ['orgHandle' => $orgHandle, 'reason' => 'limit'],
+         ]);
+ 
++        // Refused: no row is written and nothing is sent.
+         return ['success' => false, 'error' => $limitRefusal];
+     }
+ 
+-- 
+2.43.0
+

@@ -1,6 +1,6 @@
 # 🤝 HANDOFF — Go2My.Link
 
-**Updated:** 2026-12-25. Current state only; overwrite it.
+**Updated:** 2026-12-26. Current state only; overwrite it.
 Older notes: [docs/history/HANDOFF-up-to-2026-11-29.md](../docs/history/HANDOFF-up-to-2026-11-29.md).
 **Every AI tool reads this file** (start at [AGENTS.md](../AGENTS.md)).
 
@@ -37,7 +37,24 @@ Rules: `.llm-rules/`, [working-rules.md](../.claude/memory/working-rules.md).
 6. Done, reviewed and on `work-in-progress`: #440 (safe retries, migration 067), #441 (keeping in step,
    migration 068), #442 (the guide, `docs/API_INTEGRATION.md`), seed 145. The Codex review is not done
    (D-136). Upload order: 067 before the code, 068 at a quiet time, seed 145 at any time.
-7. Next: #448, #446 (changed-code coverage 79.7% to 80%), #458, #459, #460, #464, #466, #467.
+7. **In progress, not yet on the branch.** Kept as patches in `.claude/programme/unmerged/` (both cut from
+   `d80e6a0`; apply with `git am <file>`; the handoff may clash, keep this one). Delete each patch once landed.
+   - `small-fixes.patch` (#460 update e-mail, #466 invitation limits, seed 146; #467 lost-connection wording,
+     seed 147; #459). Owner confirmed (2026-12-26): **20 invitations an hour, 50 a day**, for each
+     organisation and each person. Reviewed once; **not ready**. To do: (a) `g2ml_words()` in `security.php`
+     shows the key name when a translation is missing or the database is down: fall back to the built-in
+     English, with tests for both, and correct the notes that say key names will show (seed 147 header,
+     `steps.json`, `DEPLOYMENT.md`, `CHANGELOG.md`); (b) checklist row A99 for seeds 146 and 147, and check the
+     install e-mail on the real host; (c) a bad value in a limit setting switches the limit off, though the
+     comment in `org.php` says otherwise; (d) add the four `org.invitations_*` settings (and
+     `org.max_pending_invitations`) to `G2ML_TEST_COPY_GATE_SETTINGS`; (e) bring this handoff up to date.
+     Then review again.
+   - `464-limit-race.patch` (#464; plan in `464-plan.md`). Built, **not reviewed**. Tests pass, but with
+     750,000 older log rows one call holds the lock about 130 ms, so one organisation gets about 7 calls a
+     second. **Owner to choose:** merge as is, speed up the 24-hour count first (recommended), or leave #464
+     open. No migration.
+8. Then: #448 (Google Web Risk; its storage time and data handling still to be read), #446 (changed-code
+   coverage 79.7% to 80%), #458. Suggested improvements have not yet been reported to the owner.
 
 ## Waiting on the owner
 
@@ -47,7 +64,7 @@ Also: accept the 0BSD licence (#445); `AUTOMERGE_TOKEN` and `BACKPORT_TOKEN` (D-
 `release` environment (D-125); legal review (D-014); hosting, e-mail and #361 live set-up; a GitHub billing
 warning seen on two CodeQL runs of 2026-12-14.
 
-**Next free numbers:** decision D-175, migration 069, seed 146.
+**Next free numbers:** decision D-175, migration 069, seed 148 (146 and 147 are used by the patch above).
 
 ## Not tested anywhere
 
