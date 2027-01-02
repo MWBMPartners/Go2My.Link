@@ -138,6 +138,12 @@ const G2ML_TEST_COPY_GATE_SETTINGS = [
     'analytics.capture_tracking_params' => 'switch', 'analytics.log_activity' => 'switch',
     'analytics.respect_dnt' => 'protect', 'billing.usage_metering_enabled' => 'switch',
     'billing.usage_event_log_enabled' => 'switch',
+    // Invitation limits (#466). Settings starting "org." are shared (above), so
+    // a test copy already reads live's values; listed so the rule for limits
+    // holds for them too.
+    'org.invitations_per_hour' => 'lowest_zero_off', 'org.invitations_per_day' => 'lowest_zero_off',
+    'org.invitations_per_person_per_hour' => 'lowest_zero_off', 'org.invitations_per_person_per_day' => 'lowest_zero_off',
+    'org.max_pending_invitations' => 'lowest', // Here 0 allows none.
 ];
 
 // Not a limit itself, but it decides where plan values come from, so the live

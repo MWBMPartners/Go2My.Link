@@ -4120,7 +4120,7 @@
                 "tblTranslations"
             ],
             "after": [],
-            "note": "Two sentences the create forms show when the database connection is lost while a link is being saved (#467). Only adds missing rows. Apply before the code, or the forms show key names then."
+            "note": "Two sentences the create forms show when the database connection is lost while a link is being saved (#467). Only adds missing rows. Without it the forms show the same English, built into the code."
         },
         {
             "file": "migrations/009_cuercode_qr_integration.sql",

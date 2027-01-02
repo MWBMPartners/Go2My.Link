@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
   only warn: each had a clean run (D-117). Page speed still only warns.
+### 💬 A missing sentence no longer shows as its key name
+
+- Where the code fetches a sentence with `g2ml_words()` and there is no translation (its seed file is not
+  applied, or the database cannot be read), people now see the English built into the code, not a name such as
+  `links.create_unknown`. Sentences fetched with `__()` still show the key name.
+
 ### 🧽 Erasing a link: three small gaps closed (#459)
 
 - A history pass that started just before the ten-minute wait ended could lose the one walk back over the
@@ -29,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard create page now say that the save could not be confirmed, and tell signed-in people to check their
   list of links first. The home page's script gets `500` (not `422`) then, and the place taken under the
   home page's limit is kept.
-- To apply: seed `147_create_unknown_words.sql`, before the code.
+- To apply: seed `147_create_unknown_words.sql`. Without it the same English, built into the code, is shown.
 
 ### ✉️ Organisation invitations are limited (#466)
 
@@ -37,8 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a person across organisations, may each send at most 20 invitations in any hour and 50 in any 24 hours.
   Cancelled ones count. Nothing is deleted. The four numbers are settings (`org.invitations_per_hour`,
   `org.invitations_per_day`, `org.invitations_per_person_per_hour`, `org.invitations_per_person_per_day`);
-  0 switches one off.
-- To apply: seed `146_invitation_limits.sql`. The limits work without it; the refusal messages need it.
+  0 switches one off; a blank or bad value keeps the number above.
+- To apply: seed `146_invitation_limits.sql`. The limits and the English messages work without it; it is needed
+  to change the numbers or the words.
 
 ### 📧 The e-mail after an install now sends (#460)
 

@@ -1499,8 +1499,10 @@ function g2ml_safePostLoginRedirectFor(string $value, string $environment): stri
 }
 
 /**
- * Words for a person: the translation of $key, or the English $fallback where
- * the translation functions are not loaded (command-line tools and tests).
+ * Words for a person: the translation of $key, or the English $fallback when
+ * there is no translation to show: the translation functions are not loaded
+ * (command-line tools and tests), the row is missing (its seed file has not
+ * been applied), or the database cannot be read. Nobody is shown a key name.
  * The English given here must match the seeded en-GB row.
  *
  * @param  string $key           Translation key
@@ -1512,7 +1514,13 @@ function g2ml_words(string $key, string $fallback, array $replacements = []): st
 {
     if (function_exists('__'))
     {
-        return __($key, $replacements);
+        $translated = __($key, $replacements); // The translation, if there is one.
+
+        // __() answers the key itself when it has no words for it.
+        if ($translated !== $key)
+        {
+            return $translated; // Translated.
+        }
     }
 
     // Put each value in place of its {name} marker.

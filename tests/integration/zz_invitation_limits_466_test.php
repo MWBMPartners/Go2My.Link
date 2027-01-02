@@ -97,7 +97,7 @@ function g2ml_466_admin(?string $keepUser = null): array
 /**
  * Set the four limits, then reload the settings.
  *
- * @param  array<int, int> $numbers  Organisation hour, organisation day, person hour, person day.
+ * @param  array<int, int|string> $numbers  Organisation hour, organisation day, person hour, person day.
  * @return void
  */
 function g2ml_466_limits(array $numbers): void
@@ -277,6 +277,51 @@ test('#466: with the settings missing the seeded numbers still apply', function 
         }
     });
 });
+
+/**
+ * Write invitation rows directly, made some hours ago.
+ *
+ * @param  array{org: string, user: int} $who    The organisation and inviter.
+ * @param  int                           $count  How many.
+ * @param  int                           $hours  How long ago.
+ * @return void
+ */
+function g2ml_466_insertRows(array $who, int $count, int $hours): void
+{
+    for ($number = 0; $number < $count; $number++) // Each.
+    {
+        dbInsert("INSERT INTO `tblOrgInvitations` (`orgHandle`, `email`, `role`, `invitationToken`, `invitedByUserUID`, `expiresAt`, `status`, `createdAt`) VALUES (?, ?, 'User', ?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY), 'cancelled', DATE_SUB(NOW(), INTERVAL ? HOUR))", 'sssii', [$who['org'], 'row-' . bin2hex(random_bytes(5)) . '@stranger466.test', hash('sha256', random_bytes(16)), $who['user'], $hours]); // One.
+    }
+}
+
+// Each setting, its place in the list, its built-in number and the age of rows that only it can count.
+foreach ([['org.invitations_per_hour', 0, 20, 0], ['org.invitations_per_day', 1, 50, 2], ['org.invitations_per_person_per_hour', 2, 20, 0], ['org.invitations_per_person_per_day', 3, 50, 2]] as [$g2ml466Name, $g2ml466At, $g2ml466Number, $g2ml466Age]) // Each.
+{
+    test('#466: a blank or bad value in ' . $g2ml466Name . ' keeps the built-in limit; only 0 switches it off', function () use ($g2ml466At, $g2ml466Number, $g2ml466Age): void
+    {
+        g2ml_466_case(function () use ($g2ml466At, $g2ml466Number, $g2ml466Age): void
+        {
+            $who = g2ml_466_admin(); // An administrator.
+            g2ml_466_insertRows($who, $g2ml466Number - 1, $g2ml466Age); // One short of the limit.
+            $numbers = [0, 0, 0, 0]; // The other three off.
+
+            foreach (['', '  ', 'abc', '-1', '2.5', 'off', '1e3'] as $bad) // Each bad value.
+            {
+                $numbers[$g2ml466At] = $bad; // Set.
+                g2ml_466_limits($numbers); // Saved and read.
+                assert_same(null, g2ml_invitationLimitRefusal($who['org'], $who['user']), 'one short of the limit with "' . $bad . '"');
+                g2ml_466_insertRows($who, 1, $g2ml466Age); // Now full.
+                assert_contains((string) $g2ml466Number, (string) g2ml_invitationLimitRefusal($who['org'], $who['user']), 'full with "' . $bad . '"');
+                dbUpdate("UPDATE `tblOrgInvitations` SET `createdAt` = DATE_SUB(NOW(), INTERVAL 48 HOUR) WHERE `orgHandle` = ? AND `createdAt` > DATE_SUB(NOW(), INTERVAL 24 HOUR) ORDER BY `invitationUID` DESC LIMIT 1", 's', [$who['org']]); // One fewer again.
+            }
+
+            g2ml_466_insertRows($who, 1, $g2ml466Age); // Full.
+            $numbers[$g2ml466At] = '0'; // Switched off on purpose.
+            g2ml_466_limits($numbers); // Saved and read.
+            assert_same(null, g2ml_invitationLimitRefusal($who['org'], $who['user']), '0 switches it off');
+        });
+    });
+}
 
 test('#466: when another request holds the organisation, nothing is sent', function () use ($db): void
 {

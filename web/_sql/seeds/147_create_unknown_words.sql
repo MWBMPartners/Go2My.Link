@@ -10,7 +10,8 @@
 -- Two sentences the website's create forms show when the database connection is
 -- lost while a link is being saved. Only missing rows are added, so a changed
 -- wording is kept. Safe to run more than once. Without this file the forms show
--- the key names instead of the sentences, so apply it before the code.
+-- the same English, built into the code, which cannot then be reworded or
+-- translated.
 --
 -- Dependencies: web/_sql/schema/035_translations.sql and
 -- web/_sql/seeds/005_languages.sql.

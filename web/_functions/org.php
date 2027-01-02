@@ -1053,8 +1053,10 @@ function changeMemberRole(string $orgHandle, int $userUID, string $newRole): arr
 
 /**
  * The most invitations that may be sent (#466): setting name => the number used
- * when the setting is missing or is not a whole number of 0 or more. 0 switches
- * that one limit off. Seed 146.
+ * when the setting is missing, blank or not a whole number of 0 or more. Only 0
+ * switches that one limit off. Seed 146 types these settings 'string', not
+ * 'integer', on purpose: getSetting() turns a bad 'integer' value into 0, which
+ * would switch the limit off.
  */
 const G2ML_INVITATION_LIMIT_DEFAULTS = [
     'org.invitations_per_hour'              => 20, // One organisation, any 60 minutes.
