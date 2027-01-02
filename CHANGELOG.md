@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - After an install from the staff Updates screen, the global administrators were never e-mailed: the send ran
   after the database connection had been closed. It is now the dashboard's last step, after the page.
+
 ### 🔐 The setup wizard's sign-in also locks after 60 wrong passwords in a day (#458)
 
 - 🔒 The setup wizard's sign-in now also locks after 60 wrong passwords in a day from anywhere, as well as after 20
