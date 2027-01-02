@@ -966,6 +966,34 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
     // Check the real files pass before any change is made.
     assert_same(0, count(_g2mlCiWorkflowTestRuleProblems($ci, $sftp, $script)), 'The real files must pass before mutating them');
 
+    // The "database job loses its service" change spans two "uses:" lines, and their pins move
+    // with every action update, so any full commit pin and version note is accepted there.
+    $anyPin = '[0-9a-f]{40}[^\n]*\n'; // 40-character pin, then the rest of the line.
+
+    // Build the search pattern; the two brackets keep the "uses:" lines as they are in the file.
+    $databaseJobPattern = '~'
+        . preg_quote("        image: \"mysql:8\"\n        env:\n          MYSQL_ROOT_PASSWORD: \"g2ml_ci_root_password\"\n        ports:\n          - \"3306:3306\"\n        options: >-\n          --health-cmd=\"mysqladmin ping --silent\"\n          --health-interval=10s\n          --health-timeout=5s\n          --health-retries=10\n\n    steps:\n      - name: Checkout code\n", '~') // Service and first step.
+        . '(        uses: actions/checkout@' . $anyPin . ')' // Kept: the checkout line.
+        . preg_quote("\n      - name: Setup PHP\n        if: \${{ !matrix.in-image }}\n", '~') // Only the newer-PHP job has this "if:".
+        . '(        uses: shivammathur/setup-php@' . $anyPin . ')' // Kept: the setup-php line.
+        . preg_quote("        with:\n          php-version: \${{ matrix.php-version }}", '~') // End of the text.
+        . '~';
+
+    // Stop here if the file no longer has this text, or the change would prove nothing.
+    assert_same(
+        1,
+        preg_match($databaseJobPattern, $ci, $databaseJob),
+        'Mutation "database job loses its service" no longer matches the file text, so it proves nothing; update it'
+    );
+
+    // The exact text found, and the same job with its database service taken away.
+    $databaseJobText   = $databaseJob[0]; // As it is in the file now.
+    $databaseJobBroken = "        image: \"mysql:9\"\n\n    steps:\n      - name: Checkout code\n" // No service settings.
+        . $databaseJob[1] // The checkout line, unchanged.
+        . "\n      - name: Setup PHP\n        if: \${{ !matrix.in-image }}\n" // Unchanged.
+        . $databaseJob[2] // The setup-php line, unchanged.
+        . "        with:\n          php-version: \${{ matrix.php-version }}"; // Unchanged.
+
     // Each entry: a label, which file to change, text to find, text to put there.
     $mutations = array(
         array('backend renamed',              'ci',   "  backend:\n    name: Backend\n", "  backend:\n    name: Backend (PHP 8.4)\n"),
@@ -978,7 +1006,7 @@ test('workflow rules: each way of breaking the design is noticed', function (): 
         array('8.5 made advisory (both jobs)', 'ci',  "          - php-version: '8.5'\n            advisory: false\n", "          - php-version: '8.5'\n            advisory: true\n"),
         array('8.6 made required',            'ci',   "          - php-version: '8.6'\n            advisory: true\n", "          - php-version: '8.6'\n            advisory: false\n"),
         array('continue-on-error dropped',    'ci',   "    continue-on-error: \${{ matrix.advisory }}\n", "    continue-on-error: false\n"),
-        array('database job loses its service', 'ci', "        image: \"mysql:8\"\n        env:\n          MYSQL_ROOT_PASSWORD: \"g2ml_ci_root_password\"\n        ports:\n          - \"3306:3306\"\n        options: >-\n          --health-cmd=\"mysqladmin ping --silent\"\n          --health-interval=10s\n          --health-timeout=5s\n          --health-retries=10\n\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1\n\n      - name: Setup PHP\n        if: \${{ !matrix.in-image }}\n        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240  # v2.37.2\n        with:\n          php-version: \${{ matrix.php-version }}", "        image: \"mysql:9\"\n\n    steps:\n      - name: Checkout code\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1\n\n      - name: Setup PHP\n        if: \${{ !matrix.in-image }}\n        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240  # v2.37.2\n        with:\n          php-version: \${{ matrix.php-version }}"),
+        array('database job loses its service', 'ci', $databaseJobText, $databaseJobBroken),
         array('deploy checks drop 8.5',       'sftp', "php-version: ['8.4', '8.5']", "php-version: ['8.4']"),
         array('deploy checks drop the strict lint', 'sftp', "          sh scripts/php-lint.sh\n", "          echo skipped\n"),
         array('deploy checks drop the unit tests', 'sftp', "          php tests/run.php\n", "          echo skipped\n"),

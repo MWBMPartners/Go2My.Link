@@ -75,3 +75,17 @@ regexes = [
   '''^legal\.privacy_s12_gpc_daily_total$''',
   '''^legal\.privacy_s5_direct_v2$''',
 ]
+
+[[allowlists]]
+description = "Not a secret: the name of the constant that holds the largest API request size"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^web/Go2My\.Link/public_html/api/v1/index\.php$''']
+regexes = ['''^G2ML_API_MAX_BODY_BYTES$''']
+
+[[allowlists]]
+description = "Not a secret: the name of one API handler function, listed in a test"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^tests/integration/zz_api_unreadable_review_434_test\.php$''']
+regexes = ['''^g2ml_apiHandleUrlsGet$''']
