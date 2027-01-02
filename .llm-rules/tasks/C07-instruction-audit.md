@@ -40,7 +40,7 @@ For non-Claude tools, use that vendor's current official guidance for the model 
 1. keep answers short (A1.2);
 2. cap document length (A1.5);
 3. say how to update the user while working (A4);
-4. hold the task scope (A2.4);
+4. hold the task scope (A2.5);
 5. limit the helpers (sub-agents) spawned (A5.7).
 
 Also check that the end-of-run report rule (A4.2) is present.

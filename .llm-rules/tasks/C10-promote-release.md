@@ -4,7 +4,7 @@
 **When:** only when the user asks to move work up a stage (for example "open the PR into alpha", "promote beta to release-candidate" or "release 1.4.0").
 **Follows:** all of Part A, and B12 (releases) and B13 (live safety).
 
-**Approvals:** the user's request covers opening the PR. Merging it, creating tags, and uploading or publishing a release each need explicit approval (A2.6), unless the request already said to do them. Merging into `main` always needs explicit approval (A7.2).
+**Approvals:** the user's request covers opening the PR. Merging it, creating tags, and uploading or publishing a release each need explicit approval (A2.7), unless the request already said to do them. Merging into `main` always needs explicit approval (A7.2).
 
 1. **Confirm the step and the version number:** which branch is moving to which (WIP → `alpha`, `alpha` → `beta`, `beta` → `release-candidate`, or `release-candidate` → `main`), and the new version number (B12.1). Never skip a stage, except for hotfixes (B12.5).
 2. **Run the quality checks** (A11) and confirm that all automated checks (B11) pass on the source branch.

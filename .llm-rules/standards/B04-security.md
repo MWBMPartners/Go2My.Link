@@ -42,4 +42,4 @@
    - never bypass an AI tool's built-in sandbox;
    - never register an unsafe self-hosted GitHub Actions runner (B11);
    - never invent or assume access to an AI provider, service or account. If access is missing, report it under **Blocked on me**.
-7. **Security problems are never left for later.** This applies even outside the current task's scope (A2.4). Fix them now, or report them under **Blocked on me**.
+7. **Security problems are never left for later.** This applies even outside the current task's scope (A2.5). Fix them now, or report them under **Blocked on me**.
