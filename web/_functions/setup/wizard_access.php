@@ -695,7 +695,8 @@ function g2ml_wizardAddressNetwork(string $address): string
 function g2ml_wizardAddressKey(string $key, string $address): string
 {
     // https://www.php.net/manual/en/function.hash-hmac.php
-    return substr(hash_hmac('sha256', g2ml_wizardAddressNetwork($address), $key), 0, 32); // Short enough, never reversible.
+    // The file does not show the address, but somebody holding this file, which also holds the key, could work it out.
+    return substr(hash_hmac('sha256', g2ml_wizardAddressNetwork($address), $key), 0, 32); // Short enough.
 }
 
 /**
@@ -797,14 +798,14 @@ function g2ml_wizardAttemptsAllow(array $record, string $address, string $kind, 
 }
 
 /**
- * PURE. Record one wrong guess; lock the sign-in when passwords from
+ * PURE. Record one wrong guess. Lock the sign-in when passwords from
  * everywhere reach the hourly limit or the daily one (#458). Each limit is
  * judged by the entries' times, and an entry dated later than $now counts as
- * made now. Wrong passwords stop being recorded once
- * the sign-in is locked. Wrong codes have no lock, so only the newest
- * G2ML_WIZARD_STORED_CODES are kept, and the file cannot grow without end.
- * Dropping old ones refuses nobody, so a stranger cannot use it to keep the
- * owner out (D-137); a code is far too long to guess either way.
+ * made now. Wrong passwords stop being recorded once the sign-in is locked.
+ * Wrong codes have no lock, so only the newest G2ML_WIZARD_STORED_CODES are
+ * kept, and the file cannot grow without end. Dropping old ones refuses
+ * nobody, so a stranger cannot use it to keep the owner out (D-137); a code
+ * is far too long to guess either way.
  *
  * @param  array<string, mixed> $record
  * @param  string               $address  The address's keyed hash.

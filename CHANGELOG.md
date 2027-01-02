@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - After an install from the staff Updates screen, the global administrators were never e-mailed: the send ran
   after the database connection had been closed. It is now the dashboard's last step, after the page.
+### 🔐 The setup wizard's sign-in also locks after 60 wrong passwords in a day (#458)
+
+- 🔒 The setup wizard's sign-in now also locks after 60 wrong passwords in a day from anywhere, as well as after 20
+  in an hour. That stops slow guessing from many addresses, which the hourly count alone never caught.
+- 🔒 Wrong passwords are remembered for a day and wrong codes for an hour.
 
 ### 🔌 A guide for our own apps (#442)
 
@@ -1080,8 +1085,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot check the second step yet, so it does not let such an account in on its password alone).
 - 🔒 Wrong guesses are counted in a file, not the database, before each guess is checked, so many requests at
   once cannot get more tries: five wrong passwords or ten wrong codes stop one connection for 15 minutes, and
-  twenty wrong passwords in an hour from anywhere lock the sign-in until a recovery code is used. The file keeps
-  no addresses, only a keyed hash of each, for an hour.
+  twenty wrong passwords in an hour, or sixty in a day, from anywhere lock the sign-in until a recovery code is
+  used (#458). The file keeps no addresses, only a keyed hash of each. Wrong passwords are kept for a day and
+  wrong codes for an hour.
 - 🔒 A stranger cannot keep the owner out (D-137): a recovery code typed while the sign-in is locked unlocks it
   and lets that person in (on a test copy it only unlocks), a new lock does not end sessions already signed in,
   and IPv6 addresses are counted by their /64 network block. The count file is replaced whole on each change, so

@@ -2454,8 +2454,8 @@ broken. The state of the site decides the way in; nobody chooses it:
   through the wizard, because it shares the live database: only a global administrator's sign-in is offered.
 
 Wrong guesses are counted in `_auth_keys/.setup_attempts` (no addresses are stored, only a keyed hash of each,
-and a wrong password is forgotten after a day, a wrong code after an hour). Five wrong passwords from one connection stop it for 15 minutes; ten
-wrong codes likewise. For IPv6 addresses "one connection" means the whole /64 network block, not one address.
+and a wrong password is forgotten after a day, a wrong code after an hour). Five wrong passwords from one
+connection stop it for 15 minutes; ten wrong codes likewise. For IPv6 addresses "one connection" means the whole /64 network block, not one address.
 **Twenty wrong passwords in an hour, or sixty in a day, from anywhere lock the wizard's sign-in**
 until somebody uses a recovery code; the lock does not end by itself. So that a stranger cannot keep the owner out
 (D-137): the recovery code unlocks the sign-in **and lets that person into the wizard** (on a test copy it only

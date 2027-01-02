@@ -455,9 +455,13 @@ test('#458 wizard: 20 wrong passwords within an hour still lock, and 20 over lon
 {
     $now = 1800000000; // A fixed moment.
 
-    // One short of the limit, then the limit.
+    // Twenty wrong passwords spread over 57 minutes: the twentieth locks the sign-in.
     assert_same($now + 3600, g2ml_swa_spread(20, $now + 3600 - (19 * 180), 180)['lockdown'], '20 within the hour lock');
+
+    // Nineteen at the start of the hour, then one an hour after the first: the first still counts, so this one locks.
     assert_same($now + 3600, g2ml_wizardAttemptsFail(g2ml_swa_spread(19, $now, 1), 'x', 'password', $now + 3600)['lockdown'], 'the first, exactly an hour old, still counts');
+
+    // The first of the nineteen is now over an hour old, so it no longer counts and this one does not lock.
     assert_same(0, g2ml_wizardAttemptsFail(g2ml_swa_spread(19, $now, 1), 'x', 'password', $now + 3620)['lockdown'], 'entries over an hour old do not count towards the hour');
 });
 
@@ -483,14 +487,14 @@ test('#458 wizard: wrong codes are forgotten after an hour, wrong passwords afte
     $now    = 1800000000; // A fixed moment.
     $record = g2ml_wizardAttemptsEmpty(str_repeat('f', 64)); // Nothing counted yet.
 
-    // Nearly a day of guesses.
+    // Three wrong guesses: two codes (one just over an hour old, one exactly an hour old) and a password just over an hour old.
     $record['failures'] = array(
         array('t' => $now - 3601, 'a' => 'x', 'k' => 'code'),
         array('t' => $now - 3600, 'a' => 'y', 'k' => 'code'),
         array('t' => $now - 3601, 'a' => 'z', 'k' => 'password'),
     );
 
-    // The edges of the day.
+    // The code just over an hour old is forgotten; the code exactly an hour old and the password are kept.
     assert_same(array('y', 'z'), array_column(g2ml_wizardAttemptsPrune($record, $now)['failures'], 'a'));
 });
 
@@ -500,7 +504,7 @@ test('#458 wizard: the recovery code lifts the lock set by the day\'s limit', fu
     $now    = 1800000000; // A fixed moment.
     $record = g2ml_swa_spread(60, $now, 190); // Locked by the day's limit.
 
-    // The 59th counted within a day.
+    // While the day's lock is on, a password is refused.
     assert_same('lockdown', g2ml_wizardAttemptsAllow($record, 'owner', 'password', $now + 12000));
     assert_same('ok', g2ml_wizardAttemptsAllow($record, 'owner', 'code', $now + 12000), 'a code can still be typed');
 
@@ -518,19 +522,21 @@ test('#458 wizard: a record file written by the earlier version still reads and 
 
     try
     {
-        $entries = array(); // 19 wrong passwords, as the earlier version wrote them.
+        $entries = array(); // The list of entries, in the shape the earlier version wrote them.
 
-        // Just over and exactly an hour old.
+        // Nineteen wrong passwords, each from its own address and made ten seconds ago.
         for ($index = 0; $index < 19; $index++)
         {
             $entries[] = array('t' => $now - 10, 'a' => 'address-' . (string) $index, 'k' => 'password');
         }
 
-        // Only the old code goes.
+        // Write the record the earlier version left: its key, the nineteen passwords and no lock.
         file_put_contents($file, json_encode(array('key' => str_repeat('a', 64), 'failures' => $entries, 'lockdown' => 0)));
 
-        // Kept: the code within the hour and the password.
+        // Reserve the twentieth wrong password: it is still allowed, and counting it sets the lock.
         assert_same('ok', g2ml_wizardAttemptsReserve($file, 'x', 'password', $now));
+
+        // Reading the record now shows the lock, which proves the earlier entries were counted.
         assert_true(g2ml_wizardAttemptsUpdate($file, null, $now)['lockdown'] > 0, 'the old entries counted towards the 20');
     }
     finally
@@ -546,7 +552,7 @@ test('#458 wizard: a clock that goes backwards is safe', function (): void
     $record = g2ml_swa_spread(59, $now, 1400); // 59 over nearly a day.
     $back   = $now - 200000; // The clock is put back over two days.
 
-    // Refused while locked; allowed after lifting.
+    // Put the clock back: all 59 entries must still be on record and count as made now.
     $pruned = g2ml_wizardAttemptsPrune($record, $back);
     assert_same(59, count($pruned['failures']), 'none is lost');
     assert_same(array($back), array_values(array_unique(array_column($pruned['failures'], 't'))), 'each counts as made now');
