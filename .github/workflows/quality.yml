@@ -17,8 +17,11 @@
 # check inside "Rendered pages" stays a warning (D-117). A job only blocks a
 # merge once the owner adds it to a ruleset as a required check.
 #
-# Two of these jobs depend on outside data, so they can start to fail with no
-# change here: a newly published library fault, or new Semgrep rules.
+# Several jobs depend on things outside this repository, so they can start to
+# fail with no change here: a newly published library fault, new Semgrep rules,
+# the packages the npm-installed checking tools depend on (not pinned), and the
+# browser and Java already on GitHub's runner. The npm tools in standards.yml
+# are the same in that way.
 #
 # WEEKLY. The weekly look at the copied libraries, the secret search and the
 # code security scan now run for all four branches in security-scan.yml

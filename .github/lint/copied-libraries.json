@@ -57,10 +57,10 @@
             "ecosystem": "npm",
             "version": "5.36.0",
             "licence": "Apache-2.0",
-            "note": "The same release as the official ready-made file, built by scripts/swagger-ui-build with DOMPurify 3.5.2 (D-162). Rebuild with: sh scripts/swagger-ui-build/build.sh. The licences of every package inside are in swagger-ui-bundle.js.LICENSES.txt.",
+            "note": "The same release as the official ready-made file, built by scripts/swagger-ui-build with DOMPurify 3.5.2 and js-yaml 4.3.3 (D-162). Rebuild with: sh scripts/swagger-ui-build/build.sh. The licences of every package inside are in swagger-ui-bundle.js.LICENSES.txt.",
             "files": {
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "e200104f26f2f49dba8bc87d02a08d255f1fb78b9a44efd79c057ab507020424",
-                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js.LICENSES.txt": "3f0fe1aefd5e6b7311536a078e048270032f791a425ac1a9e55b73713b4aa5ec",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js": "76e3aa0f7ed221d8d2a925f4760a154d0bfe6144e9b47720ef4f3f253c3544c7",
+                "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js.LICENSES.txt": "f318da3b502d807dc331553d25ed8c47635e010e75d5ff7de702b922917189b8",
                 "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
                 "web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui.css": "7eb9f5a125e4bc9b3f0b71869b66d1a3d7c501f972f53d44ef91c2ae6c5bda5e"
             }
@@ -733,7 +733,7 @@
         {
             "name": "js-yaml",
             "ecosystem": "npm",
-            "version": "4.3.2",
+            "version": "4.3.3",
             "licence": "MIT",
             "note": "Inside the swagger-ui bundle."
         },

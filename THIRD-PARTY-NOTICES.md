@@ -26,7 +26,7 @@ and the [Redoc licence](web/Go2My.Link/public_html/api/docs/vendor/redoc.LICENSE
 | `bootstrap` | 5.3.3 | MIT | The Bootstrap Authors | Page layout and styling on every page; loaded from a CDN with a local copy as the fallback | https://getbootstrap.com |
 | `@fortawesome/fontawesome-free` | 6.5.1 | CC-BY-4.0 (icons), OFL-1.1 (font files), MIT (code) | Fonticons, Inc. | The icons on every page; loaded from a CDN with a local copy as the fallback | https://fontawesome.com |
 | `chart.js` | 4.4.7 | MIT | Chart.js Contributors | The charts in the dashboard | https://www.chartjs.org |
-| `swagger-ui` (also published as `swagger-ui-dist`) | 5.36.0 | Apache-2.0 | SmartBear Software Inc. | The interactive API manual at `/api/docs/swagger/`, built by us with a fixed DOMPurify (D-162) | https://swagger.io/tools/swagger-ui/ |
+| `swagger-ui` (also published as `swagger-ui-dist`) | 5.36.0 | Apache-2.0 | SmartBear Software Inc. | The interactive API manual at `/api/docs/swagger/`, built by us with a fixed DOMPurify (D-162) and js-yaml | https://swagger.io/tools/swagger-ui/ |
 | `swagger-ui-dist` | 5.36.0 | Apache-2.0 | SmartBear Software Inc. | The same release under its other package name; the stylesheet is its file unchanged | https://www.npmjs.com/package/swagger-ui-dist |
 | `redoc` | 3.4.2 | MIT | Rebilly, Inc. and Redocly, Inc. | The readable API manual at `/api/docs/` | https://redocly.com/redoc |
 | `maxmind-db/reader` | 1.13.1 | Apache-2.0 | MaxMind, Inc. | Reads the GeoLite2 country database to work out a visitor's country | https://github.com/maxmind/MaxMind-DB-Reader-php |
@@ -143,7 +143,7 @@ of each package's own licence file.
 | `is-typed-array` | 1.1.15 | MIT | Jordan Harband |
 | `isarray` | 2.0.5 | MIT | Julian Gruber <julian@juliangruber.com> |
 | `js-file-download` | 0.4.12 | MIT | Kenneth Jiang |
-| `js-yaml` | 4.3.2 | MIT | Vitaly Puzrin |
+| `js-yaml` | 4.3.3 | MIT | Vitaly Puzrin |
 | `lodash` | 4.18.1 | MIT | OpenJS Foundation and other contributors <https://openjsf.org/> |
 | `lodash.debounce` | 4.0.8 | MIT | jQuery Foundation and other contributors |
 | `lowlight` | 1.20.0 | MIT | Titus Wormer <tituswormer@gmail.com> |

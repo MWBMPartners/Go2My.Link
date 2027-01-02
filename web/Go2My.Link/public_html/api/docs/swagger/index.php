@@ -154,7 +154,7 @@ require_once dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . '_includes' . DIRECTORY
         <p id="g2ml-swagger-loading">Loading the Go2My.Link API console…</p>
     </main>
 
-    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js?v=5.36.0-dompurify-3.5.2"></script>
+    <script src="/api/docs/swagger/vendor/swagger-ui-bundle.js?v=5.36.0-dompurify-3.5.2-js-yaml-4.3.3"></script>
     <script src="/api/docs/swagger/init.js"></script>
 </body>
 </html>

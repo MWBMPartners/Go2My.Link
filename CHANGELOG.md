@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🔒 The API test page: a known fault in one library fixed (D-162)
+
+- The Swagger UI file we build now carries `js-yaml` 4.3.3 instead of 4.3.2 (GHSA-2xrw-5p2q-h55j).
+
 ### ✅ Automatic checks now fail on a finding (#341)
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer

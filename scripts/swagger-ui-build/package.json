@@ -1,6 +1,6 @@
 {
     "name": "go2mylink-swagger-ui-build",
-    "description": "Builds the Swagger UI file of /api/docs/swagger/ with a fixed DOMPurify (D-162). Run sh build.sh.",
+    "description": "Builds the Swagger UI file of /api/docs/swagger/ with a fixed DOMPurify (D-162) and js-yaml. Run sh build.sh.",
     "version": "1.0.0",
     "private": true,
     "license": "UNLICENSED",
@@ -15,6 +15,7 @@
     },
     "overrides": {
         "dompurify": "$dompurify",
+        "js-yaml": "4.3.3",
         "react": "$react",
         "react-dom": "$react-dom"
     },

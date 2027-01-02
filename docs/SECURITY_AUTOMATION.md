@@ -54,8 +54,9 @@ itself. The updated pull request gets fresh checks and a fresh decision. If the 
 `AUTOMERGE_TOKEN`, or GitHub refused the comment), it opens, or adds to, the issue **"Dependabot update pull
 request needs bringing up to date"**, which says what to do.
 
-If the only obstacle is something still running, it asks again every minute for up to 20 minutes. Checks
-marked "warning only" may show red without stopping the merge, the same as for a person merging. GitHub is told
+If the only obstacle is something still running, it asks again every minute for up to 20 minutes. A job
+set to carry on after an error (`continue-on-error`; today the PHP 8.6 jobs and, on pull requests into `main`,
+"Commit messages") may show red without stopping the merge, the same as for a person merging. GitHub is told
 to merge only the exact commit that was checked, so a commit arriving at the last moment stops it. The pull
 request's own code is never run by the merge workflow.
 
@@ -115,7 +116,7 @@ What each adds while it is on, and what covers the same ground once it is off:
 | Paid feature | What it adds | Lasting free cover |
 |---|---|---|
 | Secret scanning and push protection | Spots secrets on every push and can **stop** a push that contains one. | gitleaks on every pull request and push (`standards.yml`) and weekly on each branch. It cannot stop a push; it reports afterwards. |
-| CodeQL (`codeql.yml`) | Code scanning of the workflow files and the JavaScript, shown on the Security tab and as checks on pull requests. **CodeQL does not read PHP.** | Semgrep (reads PHP and JavaScript) on every pull request (warning only, `quality.yml`) and weekly on each branch; actionlint for the workflow files. |
+| CodeQL (`codeql.yml`) | Code scanning of the workflow files and the JavaScript, shown on the Security tab and as checks on pull requests. **CodeQL does not read PHP.** | Semgrep (reads PHP and JavaScript) on every push and pull request (a finding fails the run, `quality.yml`) and weekly on each branch; actionlint for the workflow files. |
 | Code Security (other parts, such as dependency review) | Not used by any workflow here. | Dependabot alerts and security updates (free). |
 
 **Nothing added here depends on the paid features.** `codeql.yml` is skipped on a private repository, and there
@@ -279,7 +280,8 @@ people's pull requests; it does not change the merge workflow.
 ## 🧱 The one file we build ourselves: Swagger UI
 
 `web/Go2My.Link/public_html/api/docs/swagger/vendor/swagger-ui-bundle.js` is built from the locked packages in
-`scripts/swagger-ui-build/` (decision D-162), because the official file carries a DOMPurify with known faults.
+`scripts/swagger-ui-build/` (decision D-162), because the official file carries a DOMPurify with known faults. The same build also forces a
+fixed `js-yaml` (4.3.3, for GHSA-2xrw-5p2q-h55j), through `overrides` in `package.json`.
 **Nobody rebuilds it for us.** Dependabot is set up to offer new versions for GitHub Actions only, but GitHub's
 security updates can still propose a change to this folder's lock file once it reaches `main` (#445). Such a change does
 nothing until the file is rebuilt with `build.sh`. The weekly scan of `.github/lint/copied-libraries.json` reports
@@ -302,9 +304,10 @@ credit; accepting it formally is waiting on the owner (#445). Check both again a
 
 ## 🔎 Known findings (2026-12-14)
 
-- The 8 things gitleaks found on the working branch (all "generic-api-key") were checked on 2026-12-14: they are
-  made-up test values and the names of wording entries, and are allowed in `.gitleaks.toml`. A branch that does
-  not yet have that file's new entries will still report them.
+- What gitleaks found on the working branch (all "generic-api-key") was checked on 2026-12-14 and 2027-01-02:
+  made-up test values and names (of wording entries, a constant and a function). They are allowed in
+  `.gitleaks.toml`, and with that file gitleaks finds nothing. A branch that does not yet have the newest
+  entries will still report them.
 - A backport pull request opened with `BACKPORT_TOKEN` is opened in the token owner's name. The
   `Changelog updated` check lets it through only when it is from this repository, is named the way the backport
   workflow names it, was committed by `github-actions[bot]` and only moves action pins. A backport that carries
