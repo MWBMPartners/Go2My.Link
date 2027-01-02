@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
   only warn: each had a clean run (D-117). Page speed still only warns.
+
 ### 💬 A missing sentence no longer shows as its key name
 
 - Where the code fetches a sentence with `g2ml_words()` and there is no translation (its seed file is not
@@ -295,6 +296,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🔒 Brand kit preview page
 
 - The preview page now opens only plain file paths inside the kit (code scanning alerts, `js/xss-through-dom`).
+
 ### 🕓 go2my.link starts a session only when something needs one (#369, D-159, D-161)
 
 - 🔒 A page with no form, no sign-in and no held choice (About, Features, Pricing, Help, Info, legal pages, error pages)
@@ -472,6 +474,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ✨ A new unit test keeps html-validate out, keeps the versions pinned and the job warning only.
 - ⚠️ Not run: Java is not installed on the build Mac, so the checker has not been tried and its real problem counts are
   not known. Still warning only (D-117).
+
 ### 🔧 The product names are now spelled Go2My.Link and Lnks.Page everywhere people read them (#321)
 
 - ✨ Decision D-013 is now implemented. Text people read (page titles, descriptions, "Powered by Lnks.Page", the
@@ -492,6 +495,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Changelog updated" stays on pull requests only. Warnings are still warnings; nothing was made blocking.
 - ✨ Two new unit tests keep these triggers from being undone. `docs/CI_CHECKS.md` describes the new behaviour.
   Not yet run on GitHub.
+
 ### 🔎 A check that stops new shorthand code from being added (#341, D-053)
 
 - ✨ New check "House style (shorthand baseline)" in `quality.yml`. It finds `??`, `??=`, `match`, `? :` choices, ifs
@@ -506,6 +510,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the project does not use. Line length and "a comment on every line" stay with the reviewer.
 - 📌 #336 (convert all code to the stricter rules) must bring the saved list to empty, then delete the list and the script.
 - Not yet reviewed. The workflow job has not run on GitHub.
+
 ### 📚 Licences of the copied libraries are recorded and checked (#341)
 
 - ✨ New `THIRD-PARTY-NOTICES.md` at the top of the repository: every library and the GeoLite2 data, with version, licence,
@@ -541,6 +546,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It must be applied before the new code is uploaded (marked so in `web/_sql/steps.json`, listed in `docs/DEPLOYMENT.md`).
   Every old and new sentence is in `docs/LEGAL_REVIEW.md` boxes 8, 13 and 17 for the owner's legal review (D-014).
   The erasure code is unchanged.
+
 ### 🔒 A "remove" answer sent without its organisation is not saved (#379)
 
 - 🐛 The Delete Account page sends the organisation it asked about with the answer "remove these details" or
@@ -555,6 +561,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 🧪 Unit and database tests for both cases; the database tests that sent an answer without its organisation now
   send it, as the real page does.
 - ⚠️ Not yet reviewed by a second reviewer or by Codex, and not tried in a browser.
+
 ### 🔓 New passwords are checked against known leaked passwords (#351 point 1, D-120) and a steadier timing test (#375)
 
 - ✨ A new password is refused if it is on the Have I Been Pwned list of passwords leaked from other websites. It is
@@ -751,7 +758,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Deleting a link in My Links now switches off only that link.** Someone who owned the same short code in two
   organisations would have switched off both, and the edit page could open the wrong one.
+
 ### 🤖 Dependabot updates merge themselves, and a weekly security scan covers all four branches (D-142, D-143)
+
 ### 🔁 Dependabot merges: second up-to-date check, rebase requests, security group fixed (D-147)
 
 - 🐛 The merge now checks again, just before merging and while it is the only merge running for that branch,
@@ -1541,6 +1550,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 Custom domain limit of 0 (2026-11-30)
 
 - **A plan limit of 0 custom domains now always means none (#364).** An old, unused function that read it as "no limit" has been removed.
+
 ### 🖥️ The other pages follow the visitor's device (2026-11-30)
 
 - ♿ Pages on g2my.link and lnks.page, with their error pages and the 18-or-older step, now follow
