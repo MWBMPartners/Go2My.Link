@@ -16,12 +16,13 @@
 
 set -eu
 
+# Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
 for folder in web/_sql/schema web/_sql/procedures web/_sql/seeds
 do
     # The shell sorts the names a pattern matches.
     for sqlFile in "${folder}"/*.sql
     do
         echo "Importing ${sqlFile}"
-        mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+        mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
     done
 done

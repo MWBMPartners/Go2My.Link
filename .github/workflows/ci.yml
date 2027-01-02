@@ -262,20 +262,21 @@ jobs:
           MYSQL_PWD: "g2ml_ci_root_password"
         run: |
           set -euo pipefail
+          # Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
           for sqlFile in $(find "web/_sql/schema" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
           for sqlFile in $(find "web/_sql/procedures" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
           for sqlFile in $(find "web/_sql/seeds" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
 
       # 🔤 #196 — proves the fix above actually held, rather than trusting it
@@ -511,20 +512,21 @@ jobs:
           MYSQL_PWD: "g2ml_ci_root_password"
         run: |
           set -euo pipefail
+          # Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
           for sqlFile in $(find "web/_sql/schema" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
           for sqlFile in $(find "web/_sql/procedures" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
           for sqlFile in $(find "web/_sql/seeds" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
-            mysql --host="127.0.0.1" --port="3306" --user="root" < "${sqlFile}"
+            mysql --host="127.0.0.1" --port="3306" --user="root" --default-character-set=utf8mb4 < "${sqlFile}"
           done
 
       - name: Check database collation
