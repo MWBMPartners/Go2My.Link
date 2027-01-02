@@ -262,7 +262,7 @@ jobs:
           MYSQL_PWD: "g2ml_ci_root_password"
         run: |
           set -euo pipefail
-          # Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
+          # Every import reads its file as UTF-8. Without the flag the client picks its own default (latin1 in the MySQL image), which can garble non-ASCII seed text (#395).
           for sqlFile in $(find "web/_sql/schema" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"
@@ -512,7 +512,7 @@ jobs:
           MYSQL_PWD: "g2ml_ci_root_password"
         run: |
           set -euo pipefail
-          # Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
+          # Every import reads its file as UTF-8. Without the flag the client picks its own default (latin1 in the MySQL image), which can garble non-ASCII seed text (#395).
           for sqlFile in $(find "web/_sql/schema" -maxdepth 1 -name "*.sql" | sort)
           do
             echo "Importing ${sqlFile}"

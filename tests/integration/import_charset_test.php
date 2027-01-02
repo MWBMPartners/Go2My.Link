@@ -13,14 +13,19 @@
  * ============================================================================
  *
  * The test database is filled by importing the seed files in web/_sql/seeds
- * with the command-line database client. Before #395 that client used its
- * default character set (latin1), so any text outside plain ASCII was stored
- * garbled: an em dash (—) came out as three wrong letters, and an Arabic word
- * was stored as question marks or broken bytes.
+ * with the command-line database client. Before #395 no character set was
+ * named, so the client picked its own default (latin1 in the MySQL image;
+ * MariaDB's image uses utf8mb3, and a client installed on a machine follows
+ * its language settings). Read as latin1, text outside plain ASCII is stored
+ * as wrong Latin letters: an em dash (—) comes out as three of them, and each
+ * letter of an Arabic word as two.
  *
- * Every import now passes --default-character-set=utf8mb4. This test proves
- * the result by reading two seeded values back and comparing them, character
- * for character, with the text the seed files write:
+ * Every import now passes --default-character-set=utf8mb4. This test reads two
+ * seeded values back and compares them, character for character, with the text
+ * the seed files write. It only proves the flag on MySQL: MariaDB's default
+ * (utf8mb3) stores these two values correctly with or without it.
+ *
+ * The two values are:
  *
  *   - the Arabic native name of the Arabic language, from 005_languages.sql;
  *   - an error page title containing an em dash, from 010_phase6_translations.sql.

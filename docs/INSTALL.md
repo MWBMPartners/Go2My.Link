@@ -208,7 +208,7 @@ project folder and upload it nowhere (D-010).
     until docker logs g2ml-rehearsal-db 2>&1 | grep -q "Version:.*port: 3306"; do sleep 2; done
     for folder in schema procedures seeds; do
       for file in web/_sql/$folder/*.sql; do
-        docker exec -i g2ml-rehearsal-db mariadb -uroot < "$file" || echo "FAILED: $file"
+        docker exec -i g2ml-rehearsal-db mariadb --default-character-set=utf8mb4 -uroot < "$file" || echo "FAILED: $file"
       done
     done
     ```
@@ -219,7 +219,7 @@ project folder and upload it nowhere (D-010).
 
     ```bash
     docker exec g2ml-rehearsal-db mariadb -uroot -e 'CREATE DATABASE `g2ml_old`'
-    docker exec -i g2ml-rehearsal-db mariadb -uroot g2ml_old < "$HOME/g2ml-private/old.sql"
+    docker exec -i g2ml-rehearsal-db mariadb --default-character-set=utf8mb4 -uroot g2ml_old < "$HOME/g2ml-private/old.sql"
     ```
 
     **Check:** no error.

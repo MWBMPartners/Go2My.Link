@@ -229,7 +229,7 @@ if [ "${MODE}" = "integration" ] || [ "${MODE}" = "all" ]; then
             # Start each version from a clean database. The schema file creates
             # the database itself, so the collation still comes from the server.
             docker exec "${DB}" "${CLIENT}" --default-character-set=utf8mb4 -uroot -e "DROP DATABASE IF EXISTS mwtools_Go2MyLink" > "${LOG_PREFIX}_import_${V}_${TAG}.txt" 2>&1
-            # Every import reads its file as UTF-8 (--default-character-set=utf8mb4). Without it the client uses latin1, which garbles non-ASCII seed text (#395).
+            # Every import reads its file as UTF-8 (--default-character-set=utf8mb4). Without the flag the client picks its own default (latin1 in the MySQL image), which can garble non-ASCII seed text (#395).
             IMPORT_FAIL=0
             for DIR in schema procedures seeds; do
                 for FILE in $(find "web/_sql/${DIR}" -maxdepth 1 -name "*.sql" | sort); do

@@ -2621,7 +2621,7 @@ Running one on a live database needs the owner's approval each time.
 3. Put back the older code and stored procedures first if they read what the
    undo removes (the file's header says so).
 4. Undo the newest migration first. Select the database (the file names none):
-   `mysql DATABASE_NAME < web/_sql/migrations_undo/045_deletion_link_choice.sql`,
+   `mysql --default-character-set=utf8mb4 DATABASE_NAME < web/_sql/migrations_undo/045_deletion_link_choice.sql`,
    or choose the database in phpMyAdmin and import the file.
 5. Read each file's `outcome` line, and check that the `database` beside it is
    the one you meant. **Stop at the first `REFUSED`**: nothing was changed by that

@@ -207,7 +207,7 @@ jobs:
       - name: Import schema + procedures + seeds (fresh-install order, see docs/INSTALL.md)
         run: |
           set -euo pipefail
-          # Every import reads its file as UTF-8. Without the flag the client uses latin1, which garbles non-ASCII seed text (#395).
+          # Every import reads its file as UTF-8. Without the flag the client picks its own default (latin1 in the MySQL image), which can garble non-ASCII seed text (#395).
           for SQLDIR in schema procedures seeds
           do
               for SQLFILE in $(find "web/_sql/${SQLDIR}" -maxdepth 1 -name "*.sql" | sort)

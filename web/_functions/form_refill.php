@@ -67,6 +67,29 @@
  * ============================================================================
  */
 
+// ============================================================================
+// 🛡️ Direct Access Guard
+// ============================================================================
+// Compares the real resolved paths, not just the file names. Comparing names
+// wrongly fired when a different file with the same name was the script being
+// run (#198). realpath('') returns the current folder, hence the empty check.
+if (isset($_SERVER['SCRIPT_FILENAME'])) // The web server told us which script is running.
+{
+    $g2mlGuardRawScript = $_SERVER['SCRIPT_FILENAME']; // Use the reported path.
+}
+else // Not reported, for example when run from the command line in some set-ups.
+{
+    $g2mlGuardRawScript = ''; // Treat it as empty so the guard does nothing.
+}
+$g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
+unset($g2mlGuardRawScript); // Keep the global scope clean.
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
+{
+    header('Location: https://go2my.link');
+    exit;
+}
+unset($g2mlGuardScriptPath);
+
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
 

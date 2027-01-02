@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 🧪 Database imports and safety checks (#397, #395, #313)
+
+- Database imports now always read the SQL files as UTF-8, so text with accents, dashes or non-Latin letters
+  is no longer stored garbled (#395).
+- A test no longer reads an error message from a sign-in step that succeeded (#397).
+- A test now fails when a function file has no block that stops it being opened directly in a browser, and
+  `form_refill.php`, which had none, has one (#313).
+
 ### 🔒 The API test page: a known fault in one library fixed (D-162)
 
 - The Swagger UI file we build now carries `js-yaml` 4.3.3 instead of 4.3.2 (GHSA-2xrw-5p2q-h55j).

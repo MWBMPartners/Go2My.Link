@@ -296,12 +296,20 @@ test('direct-access guard: web/_functions/analytics.php runs past its guard when
 // ============================================================================
 
 /**
- * Says whether a PHP file carries the direct-access guard. The guard compares
- * the running script's path with this file's own path, so a file that has it
- * must mention both SCRIPT_FILENAME and __FILE__.
+ * Says whether a PHP file carries the direct-access guard. Looking for the
+ * words alone is not enough: a comment, or a text that writes another PHP file
+ * (a heredoc), would satisfy that. So the file is read as PHP tokens (the
+ * pieces PHP splits code into), comments and heredoc text are thrown away, and
+ * what is left must hold both:
+ *
+ *   - a read of $_SERVER['SCRIPT_FILENAME'], and
+ *   - an "if" block at the start of a line that compares a path with
+ *     realpath(__FILE__) using === and ends the script with exit.
+ *
+ * 📖 Reference: https://www.php.net/manual/en/function.token-get-all.php
  *
  * @param  string $path  The file to check.
- * @return bool          True when the file holds the guard words.
+ * @return bool          True when the file holds the guard.
  */
 function g2ml_directAccessGuard_fileHasGuard(string $path): bool
 {
@@ -314,8 +322,37 @@ function g2ml_directAccessGuard_fileHasGuard(string $path): bool
         return false;
     }
 
-    // Both words are needed: the server's script path and this file's own path.
-    return str_contains($contents, 'SCRIPT_FILENAME') && str_contains($contents, '__FILE__');
+    // Rebuild the code here without comments or heredoc text.
+    $code = '';
+
+    // Go through every piece of the file.
+    foreach (token_get_all($contents) as $token)
+    {
+        // A single character such as "{" arrives as plain text.
+        if (!is_array($token))
+        {
+            $code .= $token;
+            continue;
+        }
+
+        // Leave out comments and the text inside heredocs and double-quoted strings.
+        if (in_array($token[0], array(T_COMMENT, T_DOC_COMMENT, T_ENCAPSED_AND_WHITESPACE), true))
+        {
+            continue;
+        }
+
+        // Keep everything else as written.
+        $code .= $token[1];
+    }
+
+    // The guard must read the running script's path.
+    if (!str_contains($code, "\$_SERVER['SCRIPT_FILENAME']"))
+    {
+        return false;
+    }
+
+    // And must stop the script when that path is this file's own path.
+    return preg_match('/^if \([^\n{]*===\s*realpath\(__FILE__\)\)\s*\{[^{}]*\bexit;\s*\}/m', $code) === 1;
 }
 
 /**
@@ -365,16 +402,50 @@ function g2ml_directAccessGuard_listFunctionFiles(string $functionsRoot): array
 $g2mlDirectAccessGuardRunsDirectly = array();
 
 /**
- * Files known to lack the guard, as found by #313. Each is listed with its
- * reason and is allowed to stay unguarded for now, so the check can still run
- * for every other file. An entry must be removed as soon as its guard is added;
- * the test below fails if a listed file has gained the guard.
+ * Files known to lack the guard. Each is listed with its reason and is allowed
+ * to stay unguarded for now, so the check can still run for every other file.
+ * None today. An entry must be removed as soon as its guard is added, or its
+ * file is gone; the test below fails otherwise.
  *
  * @var array<string, string>  Relative path => reason.
  */
-$g2mlDirectAccessGuardKnownGaps = array(
-    'form_refill.php' => 'Found by #313: this file has no direct-access guard, so opening it directly would run its code rather than stop. Not yet decided whether to add one; reported to the owner.',
-);
+$g2mlDirectAccessGuardKnownGaps = array();
+
+/**
+ * Says which known-gap entries are out of date: the file no longer exists, or
+ * it now has the guard.
+ *
+ * @param  string                $root       The folder the paths are relative to.
+ * @param  array<string, string> $knownGaps  Relative path => reason.
+ * @return array<int, string>                The out-of-date paths.
+ */
+function g2ml_directAccessGuard_staleKnownGaps(string $root, array $knownGaps): array
+{
+    // Collect the out-of-date entries here.
+    $stale = array();
+
+    // Check each listed file.
+    foreach (array_keys($knownGaps) as $relativePath)
+    {
+        // The full path of the listed file.
+        $path = $root . DIRECTORY_SEPARATOR . $relativePath;
+
+        // A listed file that is gone must be taken off the list.
+        if (!is_file($path))
+        {
+            $stale[] = $relativePath;
+            continue;
+        }
+
+        // So must one that now has the guard.
+        if (g2ml_directAccessGuard_fileHasGuard($path))
+        {
+            $stale[] = $relativePath;
+        }
+    }
+
+    return $stale;
+}
 
 // Test: direct-access guard: every PHP file under web/_functions/, subfolders included, has the guard, except the listed known gaps (#313)
 test('direct-access guard: every PHP file under web/_functions/, subfolders included, has the guard, except the listed known gaps (#313)', function () use ($g2mlDirectAccessGuardRunsDirectly, $g2mlDirectAccessGuardKnownGaps): void
@@ -412,65 +483,275 @@ test('direct-access guard: every PHP file under web/_functions/, subfolders incl
     );
 });
 
-// Test: direct-access guard: a file listed as a known gap must still lack the guard, so the list never goes stale (#313)
-test('direct-access guard: a file listed as a known gap must still lack the guard, so the list never goes stale (#313)', function () use ($g2mlDirectAccessGuardKnownGaps): void
+// Test: direct-access guard: a file listed as a known gap must still exist and still lack the guard (#313)
+test('direct-access guard: a file listed as a known gap must still exist and still lack the guard, so the list never goes stale (#313)', function () use ($g2mlDirectAccessGuardKnownGaps): void
 {
     // The folder to check, found from this test file's own location.
     $functionsRoot = dirname(__DIR__, 2) . '/web/_functions';
 
-    // Files that have since gained the guard, and so must leave the list.
-    $stale = array();
-
-    // Check each listed file.
-    foreach (array_keys($g2mlDirectAccessGuardKnownGaps) as $relativePath)
-    {
-        // A listed file that now has the guard must be taken off the list.
-        if (g2ml_directAccessGuard_fileHasGuard($functionsRoot . DIRECTORY_SEPARATOR . $relativePath))
-        {
-            $stale[] = $relativePath;
-        }
-    }
+    // Entries whose file is gone or now guarded.
+    $stale = g2ml_directAccessGuard_staleKnownGaps($functionsRoot, $g2mlDirectAccessGuardKnownGaps);
 
     // Fail, naming each file that should be removed from the list.
     assert_true(
         count($stale) === 0,
-        'These files now have the guard, so remove them from the known-gap list: ' . implode(', ', $stale)
+        'These files are gone or now have the guard, so remove them from the known-gap list: ' . implode(', ', $stale)
+    );
+
+    // Prove both kinds of out-of-date entry are caught, using made-up entries.
+    $madeUp = array(
+        'no_such_file.php' => 'Made up: this file does not exist.',
+        'url_ascii.php'    => 'Made up: this file has the guard.',
+    );
+
+    // Both made-up entries must come back as out of date.
+    assert_true(
+        g2ml_directAccessGuard_staleKnownGaps($functionsRoot, $madeUp) === array('no_such_file.php', 'url_ascii.php'),
+        'A known-gap entry for a missing or guarded file must be reported as stale.'
     );
 });
 
 // Test: direct-access guard: a copy of a guarded file with its guard removed is flagged by the check (#313)
 test('direct-access guard: a copy of a guarded file with its guard removed is flagged by the check (#313)', function (): void
 {
-    // The real guarded file, used as the starting point for the copy.
-    $guardedPath = dirname(__DIR__, 2) . '/web/_functions/url_ascii.php';
+    // Real guarded files, used as the starting points for the copies.
+    $guardedFiles = array('url_ascii.php', 'setup/install_steps.php');
 
-    // The real file must pass the check, or the check itself is broken.
-    assert_true(g2ml_directAccessGuard_fileHasGuard($guardedPath), 'url_ascii.php should carry the guard.');
-
-    // Read the real file and take the guard words out of the copy.
-    $contents = (string) file_get_contents($guardedPath);
-    $copyText = str_replace('SCRIPT_FILENAME', 'REMOVED_GUARD_WORD', $contents);
-
-    // Write the copy to a temporary file, removed again whatever happens.
-    $copyPath = tempnam(sys_get_temp_dir(), 'g2ml_guard_copy_');
-
-    // Give up with a clear failure when the temporary file could not be made.
-    if ($copyPath === false)
+    // Check each one in turn.
+    foreach ($guardedFiles as $relativePath)
     {
-        assert_true(false, 'Could not make a temporary file for the copy.');
-        return;
+        // The full path of the real file.
+        $guardedPath = dirname(__DIR__, 2) . '/web/_functions/' . $relativePath;
+
+        // The real file must pass the check, or the check itself is broken.
+        assert_true(g2ml_directAccessGuard_fileHasGuard($guardedPath), $relativePath . ' should carry the guard.');
+
+        // Read the real file and cut the real guard block out of the copy.
+        $contents = (string) file_get_contents($guardedPath);
+        $copyText = (string) preg_replace('/^if \([^\n]*=== realpath\(__FILE__\)\)[^\n]*\n\{.*?^\}[^\n]*\n/ms', '', $contents, 1);
+
+        // The copy must differ, or nothing was removed and the check below proves nothing.
+        assert_true($copyText !== $contents, 'No guard block was removed from the copy of ' . $relativePath . '.');
+
+        // Write the copy to a temporary file, removed again whatever happens.
+        $copyPath = tempnam(sys_get_temp_dir(), 'g2ml_guard_copy_');
+
+        // Give up with a clear failure when the temporary file could not be made.
+        if ($copyPath === false)
+        {
+            assert_true(false, 'Could not make a temporary file for the copy.');
+            return;
+        }
+
+        // Write the copy, check it, and remove the copy afterwards.
+        try
+        {
+            file_put_contents($copyPath, $copyText);
+
+            // The copy without the guard block must be flagged.
+            assert_false(g2ml_directAccessGuard_fileHasGuard($copyPath), 'A copy of ' . $relativePath . ' with its guard removed was not flagged.');
+        }
+        finally
+        {
+            unlink($copyPath);
+        }
+    }
+});
+
+// ============================================================================
+// (f) — files in any _includes folder under web/ that only define functions
+//     need the guard too (#313).
+// ============================================================================
+
+/**
+ * Says whether a PHP file only defines functions. The rule: it declares at
+ * least one function, prints no HTML, and everything outside the function
+ * bodies is a require or include, declare, const or define(), or part of the
+ * direct-access guard itself (a statement naming $g2mlGuard... or
+ * SCRIPT_FILENAME). Any other statement means the file also does work when
+ * loaded, such as a page or a page set-up file.
+ *
+ * @param  string $contents  The file's PHP code.
+ * @return bool              True when the file only defines functions.
+ */
+function g2ml_directAccessGuard_onlyDefinesFunctions(string $contents): bool
+{
+    // The pieces PHP splits the code into.
+    $tokens = token_get_all($contents);
+
+    // How many functions were seen, and the statements found outside them.
+    $functionCount = 0;
+    $statements    = array();
+
+    // The statement being collected, and how many braces are open inside it.
+    $statement = '';
+    $depth     = 0;
+
+    // True while inside a function declared at the top level.
+    $inFunction = false;
+
+    // Go through every piece of the file.
+    foreach ($tokens as $token)
+    {
+        // Split the token into its kind and its text.
+        if (is_array($token))
+        {
+            $kind = $token[0];
+            $text = $token[1];
+        }
+        else
+        {
+            $kind = null;
+            $text = $token;
+        }
+
+        // Comments and tags are not statements.
+        if (in_array($kind, array(T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG), true))
+        {
+            continue;
+        }
+
+        // Any visible text outside PHP tags means the file prints a page.
+        if ($kind === T_INLINE_HTML)
+        {
+            if (trim($text) !== '')
+            {
+                return false;
+            }
+            continue;
+        }
+
+        // A "function" word at the top level starts a function declaration.
+        if ($kind === T_FUNCTION && $depth === 0 && trim($statement) === '')
+        {
+            $inFunction = true;
+            $functionCount++;
+        }
+
+        // Keep the text of the current statement.
+        $statement .= $text;
+
+        // Count opening braces, including the two kinds used inside strings.
+        if ($text === '{' || $kind === T_CURLY_OPEN || $kind === T_DOLLAR_OPEN_CURLY_BRACES)
+        {
+            $depth++;
+            continue;
+        }
+
+        // A closing brace that returns to the top level ends a block.
+        if ($text === '}')
+        {
+            $depth--;
+
+            if ($depth === 0)
+            {
+                // A finished function is dropped; any other block is kept.
+                if (!$inFunction)
+                {
+                    $statements[] = trim($statement);
+                }
+                $inFunction = false;
+                $statement  = '';
+            }
+            continue;
+        }
+
+        // A semicolon at the top level ends a simple statement.
+        if ($text === ';' && $depth === 0)
+        {
+            $statements[] = trim($statement);
+            $statement    = '';
+        }
     }
 
-    // Write the copy, check it, and remove the copy afterwards.
-    try
+    // A file with no functions is not a library of functions.
+    if ($functionCount === 0)
     {
-        file_put_contents($copyPath, $copyText);
+        return false;
+    }
 
-        // The copy without the guard words must be flagged.
-        assert_false(g2ml_directAccessGuard_fileHasGuard($copyPath), 'A copy with its guard removed was not flagged.');
-    }
-    finally
+    // Every statement outside the functions must be of an allowed kind.
+    foreach ($statements as $found)
     {
-        unlink($copyPath);
+        // Loading other files, declarations and constants only define things.
+        if (preg_match('/^(require|require_once|include|include_once|declare|const|define)\b/', $found) === 1)
+        {
+            continue;
+        }
+
+        // The guard's own statements.
+        if (str_contains($found, '$g2mlGuard') || str_contains($found, 'SCRIPT_FILENAME'))
+        {
+            continue;
+        }
+
+        // Any other statement means the file does work when loaded.
+        return false;
     }
+
+    return true;
+}
+
+// Test: direct-access guard: every file in an _includes folder under web/ that only defines functions has the guard (#313)
+test('direct-access guard: every file in an _includes folder under web/ that only defines functions has the guard (#313)', function (): void
+{
+    // The web folder, found from this test file's own location.
+    $webRoot = dirname(__DIR__, 2) . '/web';
+
+    // The function-only files found, and those of them with no guard.
+    $checked = array();
+    $missing = array();
+
+    // Look at every PHP file under web/.
+    foreach (g2ml_directAccessGuard_listFunctionFiles($webRoot) as $relativePath)
+    {
+        // Use forward slashes so the folder test works everywhere.
+        $normalised = '/' . str_replace('\\', '/', $relativePath);
+
+        // Only files in an _includes folder, and never the copied libraries.
+        if (!str_contains($normalised, '/_includes/') || str_contains($normalised, '_libraries'))
+        {
+            continue;
+        }
+
+        // The full path of the file.
+        $path = $webRoot . DIRECTORY_SEPARATOR . $relativePath;
+
+        // Skip files that do more than define functions.
+        if (!g2ml_directAccessGuard_onlyDefinesFunctions((string) file_get_contents($path)))
+        {
+            continue;
+        }
+
+        // Count it, so the test can show it checked something.
+        $checked[] = $relativePath;
+
+        // Record the file when it has no guard.
+        if (!g2ml_directAccessGuard_fileHasGuard($path))
+        {
+            $missing[] = $relativePath;
+        }
+    }
+
+    // The rule must match at least one real file, or it is checking nothing.
+    assert_true(count($checked) > 0, 'No function-only file was found in any _includes folder.');
+
+    // Fail, naming every file without the guard.
+    assert_true(
+        count($missing) === 0,
+        'These function-only files in _includes folders have no direct-access guard: ' . implode(', ', $missing)
+    );
+});
+
+// Test: direct-access guard: the "only defines functions" rule tells a function library from a file that does work (#313)
+test('direct-access guard: the "only defines functions" rule tells a function library from a file that does work (#313)', function (): void
+{
+    // A file that only loads another file and declares a function.
+    $library = "<?php\nrequire_once 'a.php';\nfunction g2mlExample(): string\n{\n    return 'x';\n}\n";
+
+    // The library must be recognised.
+    assert_true(g2ml_directAccessGuard_onlyDefinesFunctions($library), 'A function library was not recognised.');
+
+    // The same file with a statement that does work when loaded.
+    assert_false(g2ml_directAccessGuard_onlyDefinesFunctions($library . "g2mlExample();\n"), 'A file that calls a function was treated as a library.');
 });
