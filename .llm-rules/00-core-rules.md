@@ -741,7 +741,7 @@ other). It extends and, where it differs, replaces the older "one job per docume
    reliance on a particular tool's memory, every pointer a file path, issue number or commit hash. Keep them current AS THE
    WORK HAPPENS (at every landing and every change of a package's state), not in a sweep afterwards. They are the single
    point of tracking that makes switching models and platforms accurate and cheap, and they support orchestration: a plan
-   names which tier does which step (D-202), and the handoff names the boundary a new session starts from. One handoff per
+   names which tier does which step, and the handoff names the boundary a new session starts from. One handoff per
    project, never one per tool; a tool's own memory or instruction folder carries POINTERS to it, never a copy.
 2. **A repository tracker that is the source of truth for what is and is not done.** Where a repository exists (Git, GitHub,
    GitLab or any other), its **issues** (and every deferral and open decision as an issue, in the same action that decides it)
