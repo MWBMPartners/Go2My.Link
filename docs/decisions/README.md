@@ -195,3 +195,7 @@ number beside a dated decision. It cannot tell whether a record is still true.
 | [D-172](D-172-emergency-access.md) | 2026-12-24 | Emergency access: the reset link may be shown on screen after the server-file code; no outsiders as organisation administrators yet; a second-administrator page is its own issue | In force |
 | [D-173](D-173-global-administrator-page.md) | 2026-12-24 | A staff page adds and removes global administrators; a removal always leaves another one who can sign in, and the only one's own erasure is held | In force |
 | [D-174](D-174-a-limit-on-links-one-api-key-may-make.md) | 2026-12-24 | One API key may make at most 1,000 links an hour; the number can be changed or the limit switched off | In force |
+| [D-175](D-175-next-pull-request-after-all-pre-launch-building.md) | 2027-01-02 | The next pull request into alpha waits until all pre-launch building is done | In force |
+| [D-176](D-176-dangerous-link-check-on-at-launch.md) | 2027-01-02 | The dangerous-link check is built and switched on for launch, sending addresses to Google | In force |
+| [D-177](D-177-make-the-api-count-faster-then-make-the-limit-exact.md) | 2027-01-02 | Make the API's 24-hour count faster, then add the exact daily limit | In force |
+| [D-178](D-178-rehearse-the-wizard-no-by-hand-install.md) | 2027-01-02 | No by-hand install route: the owner rehearses the setup wizard on a test copy | In force |
