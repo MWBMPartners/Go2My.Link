@@ -12,16 +12,12 @@
 # B11-automated-checks.md) that ci.yml does not already run. The full list, with
 # what is still missing, is in docs/CI_CHECKS.md.
 #
-# MEANT TO BLOCK: "Secret scan", "Changelog updated" and "Commit messages"
-# (the last one only warns on a pull request into main: two old commits that are
-# not yet on main have first lines in the wrong form). A job only blocks a merge
-# once the owner adds it to a ruleset as a required check.
-#
-# WARNING ONLY (job-level continue-on-error: true): "JavaScript lint", "CSS
-# lint", "HTML and CSS validity", "Third-party notices and licences" and "Libraries
-# loaded from a CDN". The first three have never been run on this code, so
-# whether it passes is not known. The last two are offline PHP checks that pass
-# on a developer's machine (#341) but have not run on GitHub.
+# MEANT TO BLOCK: every job. "Commit messages" only warns on a pull request into
+# main: two old commits that are not yet on main have first lines in the wrong
+# form. "JavaScript lint", "CSS lint", "HTML and CSS validity", "Third-party
+# notices and licences" and "Libraries loaded from a CDN" warned only until
+# their first clean run on GitHub (D-117); each had one on commit d80e6a0. A job
+# only blocks a merge once the owner adds it to a ruleset as a required check.
 #
 # TOOLS. No action is used except the checkout and Node set-up already pinned in
 # ci.yml. gitleaks is built with "go install" at one version, which Go checks
@@ -161,9 +157,8 @@ jobs:
         run: sh scripts/ci-check-commits.sh "${START_SHA}" "${HEAD_SHA}" "${HEAD_BRANCH}" "${PR_AUTHOR}"
 
   javascript-lint:
-    name: JavaScript lint (warning only)
+    name: JavaScript lint
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -192,9 +187,8 @@ jobs:
           "${tools}/node_modules/.bin/eslint" --config .github/lint/eslint.config.mjs "${files[@]}"
 
   css-lint:
-    name: CSS lint (warning only)
+    name: CSS lint
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -234,9 +228,8 @@ jobs:
   # valid modern CSS that the checker does not know yet are listed, each with
   # its reason, in .github/lint/vnu-filter.txt (B03.2).
   html-validity:
-    name: HTML and CSS validity (warning only)
+    name: HTML and CSS validity
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -269,17 +262,14 @@ jobs:
           java -jar "${vnu}" --css --errors-only --filterfile .github/lint/vnu-filter.txt "${css_files[@]}" || failed=1
           exit "${failed}"
 
-  # Two checks on the copied libraries (B14), both offline. Each is tried on a
-  # developer's machine, not yet on GitHub, so they warn only (as D-117 sets
-  # for any new check) until their first clean run there.
+  # Two checks on the copied libraries (B14), both offline.
   #
   # Licences: every entry in .github/lint/copied-libraries.json has a licence;
   # one that is not on the approved list has an owner decision number; and
   # THIRD-PARTY-NOTICES.md names every entry with its version.
   third-party-notices:
-    name: Third-party notices and licences (warning only)
+    name: Third-party notices and licences
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -297,9 +287,8 @@ jobs:
   # CDN links: a library the pages load from jsDelivr or cdnjs must be an entry
   # in the same list, with the same version.
   library-cdn-links:
-    name: Libraries loaded from a CDN are listed (warning only)
+    name: Libraries loaded from a CDN are listed
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

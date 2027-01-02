@@ -439,7 +439,7 @@ test('commit messages and changed code coverage also run on a push, from the mer
     assert_contains("if: github.event_name == 'pull_request'", $changelog, 'Changelog updated stays pull-request only'); // Unchanged.
 });
 
-test('HTML and CSS validity uses the W3C Nu checker, pinned, and stays warning only (#341, D-117)', function (): void
+test('HTML and CSS validity uses the W3C Nu checker, pinned, and blocks after its clean run (#341, D-117)', function (): void
 {
     $folder    = dirname(__DIR__, 2) . '/.github/workflows'; // Where the workflows are.
     $standards = (string) file_get_contents($folder . '/standards.yml'); // Its text.
@@ -464,8 +464,8 @@ test('HTML and CSS validity uses the W3C Nu checker, pinned, and stays warning o
     $start = strpos($standards, "\n  html-validity:"); // The job.
     assert_true($start !== false, 'the job exists'); // Found.
     $block = substr($standards, (int) $start, 700); // Top of the job.
-    assert_contains('name: HTML and CSS validity (warning only)', $block, 'the job has its new name'); // Renamed.
-    assert_contains('continue-on-error: true', $block, 'the job stays warning only (D-117)'); // Warning only.
+    assert_contains('name: HTML and CSS validity', $block, 'the job has its new name'); // Renamed.
+    assert_false(str_contains($block, 'continue-on-error'), 'the job fails the run on a finding (D-117)'); // Blocking.
 
     $config = (string) file_get_contents(dirname(__DIR__, 2) . '/.github/lint/stylelintrc.json'); // The rules file.
     assert_contains('stylelint-config-recommended', $config, 'Stylelint uses the recommended set'); // Switched.

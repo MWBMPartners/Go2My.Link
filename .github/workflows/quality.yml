@@ -11,14 +11,14 @@
 # More of the checks the owner's standing rules ask for (.llm-rules/standards/
 # B11-automated-checks.md). The full list is in docs/CI_CHECKS.md.
 #
-# MEANT TO BLOCK: "Copied libraries listed" and "House style (shorthand, headers and comments baseline)". It needs no network and was
-# tried on a developer's machine. A job only blocks a merge once the owner adds
-# it to a ruleset as a required check.
+# MEANT TO BLOCK: every job. "Copied library vulnerabilities", "Changed code
+# coverage", "Rendered pages" and "PHP security scan" warned only until their
+# first clean run on GitHub (D-117); each had one on commit d80e6a0. The speed
+# check inside "Rendered pages" stays a warning (D-117). A job only blocks a
+# merge once the owner adds it to a ruleset as a required check.
 #
-# WARNING ONLY (job-level continue-on-error): "Copied library vulnerabilities",
-# "Changed code coverage", "Rendered pages" and "PHP security scan". NONE of
-# these four has ever run as a whole. Decision D-117: each new check becomes
-# blocking after its first clean run on GitHub; the speed check stays a warning.
+# Two of these jobs depend on outside data, so they can start to fail with no
+# change here: a newly published library fault, or new Semgrep rules.
 #
 # WEEKLY. The weekly look at the copied libraries, the secret search and the
 # code security scan now run for all four branches in security-scan.yml
@@ -30,7 +30,7 @@
 # rule sets are fetched when it runs, so they can change. No job is given a
 # secret, and nothing is deployed or uploaded.
 #
-# OUTSIDE HOSTS these jobs contact, as far as is known (nothing here has run):
+# OUTSIDE HOSTS these jobs contact, as far as is known (not checked against a network log):
 #   api.osv.dev         sent library names and versions (accepted, D-118)
 #   semgrep.dev         asked for its rule sets, usage reporting off (D-118)
 #   registry.npmjs.org  the page checking tools
@@ -171,13 +171,11 @@ jobs:
             fi
           fi
 
-  # On a pull request or push a finding only warns. The weekly scan in
-  # security-scan.yml fails its run on a finding, so that it is noticed.
+  # A finding fails the run, here and in the weekly scan in security-scan.yml.
   library-vulnerabilities:
     name: Copied library vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -197,10 +195,9 @@ jobs:
   # run, then asks whether at least 80% of the lines this pull request adds or
   # alters were among them.
   changed-code-coverage:
-    name: Changed code coverage (warning only)
+    name: Changed code coverage
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    continue-on-error: true
     services:
       mysql:
         image: "mysql:8"
@@ -294,10 +291,9 @@ jobs:
 
   # HTML validity, accessibility and speed of pages the site really builds.
   rendered-pages:
-    name: Rendered pages (warning only)
+    name: Rendered pages
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    continue-on-error: true
     services:
       mysql:
         image: "mysql:8"
@@ -363,12 +359,11 @@ jobs:
   # A PHP-capable security scanner. CodeQL does not read PHP; it has its own
   # workflow, codeql.yml (D-167).
   php-security-scan:
-    name: PHP security scan (warning only)
+    name: PHP security scan
     # Semgrep 1.99.0 needs pkg_resources, which setuptools 81 and later no
     # longer ship, and it does not start on Python 3.14. ubuntu-24.04 has 3.12.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -51,9 +51,9 @@ D-023, D-042, D-046, D-049, D-061, D-068 and D-078). The register is the full li
   recorded as done.
 - **Item 4 is open.** The data list (`13121f7`, #338), the security contact file (`2b2f046`, #339)
   and the undo scripts (`5d2fe8a`, #340) are committed; the contact file still needs a mailbox that
-  receives. The further checks (#341) are committed on the main line (`4527a08`), but they **have
-  never run on GitHub and block nothing yet**, and [CI_CHECKS.md](CI_CHECKS.md) lists what is still
-  partial or missing. D-117 says when they start to block.
+  receives. The further checks (#341) are committed on the main line (`4527a08`) and run on GitHub.
+  A finding now fails the run (D-117; speed only warns), but a merge is only stopped for the checks
+  the owner makes required. [CI_CHECKS.md](CI_CHECKS.md) lists what is still partial or missing.
 
 [PLAN.md](PLAN.md) gives the order.
 

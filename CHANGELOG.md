@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ✅ Automatic checks now fail on a finding (#341)
+
+- The JavaScript, CSS, HTML, licence, library, coverage, built-page and PHP security checks no longer
+  only warn: each had a clean run (D-117). Page speed still only warns.
+
 ### 🔌 A guide for our own apps (#442)
 
 - `docs/API_INTEGRATION.md`: how to hold keys, when to retry, privacy, keeping in step, test sites and the

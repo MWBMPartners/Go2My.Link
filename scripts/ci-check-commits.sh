@@ -56,9 +56,9 @@ then
     exit 2
 fi
 
-# Two commits already on the shared working branch were written before this check
-# existed and cannot be reworded without rewriting history, which is not allowed.
-# Their full hashes are listed in .github/lint/commit-message-exceptions.txt (one
+# A few commits already on the shared working branch have first lines in the wrong
+# form and cannot be reworded without rewriting history, which is not allowed.
+# Their full hashes are listed, each with a reason, in .github/lint/commit-message-exceptions.txt (one
 # per line, "#" starts a comment). They are skipped; nothing else is.
 EXCEPTIONS_FILE=".github/lint/commit-message-exceptions.txt"
 if [ -f "${EXCEPTIONS_FILE}" ]

@@ -3,3 +3,8 @@
 # rewriting history. Full 40-character hash first, then a reason.
 4ff51bbbd1cd1e5dd38b29a5056f597809ae015c wip commit made before the check existed (#341)
 93cacb8131d307fc175ffe61cb0234e642887964 wip commit made before the check existed (#341)
+4aa1ab654d9dd3517486f0c195b0c55a89bca7e1 already shared; first line starts "API batch 3:", not a type (#440, #441)
+b1e40bb1ee9936ffd99b4d0dff4a86b384c2cec7 already shared; first line starts "API batch 3:", not a type (#440, #441, #442)
+0a17edea747fd0c91e22e110df70697c977ee0ea already shared; first line starts "Docs:" with a capital (#442)
+a1914cdf87c2abe3d512fcf31163d417f594175f already shared; first line starts "API:", not a type (#441)
+86a26dca157856f366f90d3200ada08e6a04846a already shared; first line starts "API:", not a type (#440)
