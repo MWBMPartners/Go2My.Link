@@ -58,15 +58,17 @@
  *   - 5 wrong passwords from one address in 15 minutes stop that address
  *     for the rest of those 15 minutes;
  *   - 10 wrong codes from one address in 15 minutes do the same for codes;
- *   - 20 wrong passwords in an hour from anywhere LOCK the wizard's sign-in
- *     until somebody types a recovery code (which only a person with the
- *     server's files can read). The lock does not end by itself.
+ *   - 20 wrong passwords in an hour, or 60 in a day, from anywhere LOCK the
+ *     wizard's sign-in until somebody types a recovery code (which only a
+ *     person with the server's files can read). The lock does not end by
+ *     itself. The day's limit stops slow guessing from many addresses (#458).
  * So that a stranger can never keep the owner out (D-137): the recovery code
  * typed while locked also lets the person in (not on a test copy), a new lock
  * does not end sessions already signed in, and IPv6 addresses are counted by
  * their /64 block. The file holds no address: each address (or block) is kept
- * as a keyed hash, and every entry is forgotten after an hour. The file is
- * replaced whole on each change, so a full disk cannot leave it half written.
+ * as a keyed hash. A wrong password is forgotten after a day and a wrong code
+ * after an hour. The file is replaced whole on each change, so a full disk
+ * cannot leave it half written.
  *
  * THE WIZARD'S OWN SESSION. A cookie of its own ("g2ml_setup", only for
  * /setup/, HTTPS only, not readable by scripts, never sent from another
@@ -170,7 +172,7 @@ if (!defined('G2ML_WIZARD_STORED_CODES')) // Unless a test set it first.
     define('G2ML_WIZARD_STORED_CODES', 500); // Five hundred.
 }
 
-// The window in which wrong passwords from everywhere are counted (seconds).
+// The shorter window in which wrong passwords from everywhere are counted (seconds).
 if (!defined('G2ML_WIZARD_OVERALL_WINDOW')) // Unless a test set it first.
 {
     define('G2ML_WIZARD_OVERALL_WINDOW', 3600); // One hour.
@@ -185,6 +187,18 @@ if (!defined('G2ML_WIZARD_CLOCK_SLACK')) // Unless a test set it first.
 if (!defined('G2ML_WIZARD_OVERALL_PASSWORDS')) // Unless a test set it first.
 {
     define('G2ML_WIZARD_OVERALL_PASSWORDS', 20); // Twenty.
+}
+
+// The longer window in which wrong passwords from everywhere are counted (seconds, #458).
+if (!defined('G2ML_WIZARD_DAY_WINDOW')) // Unless a test set it first.
+{
+    define('G2ML_WIZARD_DAY_WINDOW', 86400); // One day.
+}
+
+// Wrong passwords from everywhere in that longer window that lock the sign-in (#458).
+if (!defined('G2ML_WIZARD_DAY_PASSWORDS')) // Unless a test set it first.
+{
+    define('G2ML_WIZARD_DAY_PASSWORDS', 60); // Sixty.
 }
 
 // The session's place in $_SESSION.
@@ -685,7 +699,8 @@ function g2ml_wizardAddressKey(string $key, string $address): string
 }
 
 /**
- * PURE. Forget entries older than an hour.
+ * PURE. Forget old entries: wrong passwords after a day, because they count
+ * towards the day's limit (#458), and wrong codes after an hour.
  *
  * An entry with a time later than $now is NOT forgotten (#408). Each request
  * reads the clock when it starts and then waits its turn for the file lock, so
@@ -714,7 +729,14 @@ function g2ml_wizardAttemptsPrune(array $record, int $now): array
             $entry['t'] = $now; // Counted as made just now, never forgotten.
         }
 
-        if (($now - $entry['t']) <= G2ML_WIZARD_OVERALL_WINDOW) // Within the hour.
+        $window = G2ML_WIZARD_OVERALL_WINDOW; // Codes are kept for an hour.
+
+        if ($entry['k'] === 'password') // Passwords count towards the day's limit too.
+        {
+            $window = G2ML_WIZARD_DAY_WINDOW; // Kept for a day.
+        }
+
+        if (($now - $entry['t']) <= $window) // Still recent enough.
         {
             $kept[] = $entry; // Kept.
         }
@@ -776,7 +798,9 @@ function g2ml_wizardAttemptsAllow(array $record, string $address, string $kind, 
 
 /**
  * PURE. Record one wrong guess; lock the sign-in when passwords from
- * everywhere reach the hourly limit. Wrong passwords stop being recorded once
+ * everywhere reach the hourly limit or the daily one (#458). Each limit is
+ * judged by the entries' times, and an entry dated later than $now counts as
+ * made now. Wrong passwords stop being recorded once
  * the sign-in is locked. Wrong codes have no lock, so only the newest
  * G2ML_WIZARD_STORED_CODES are kept, and the file cannot grow without end.
  * Dropping old ones refuses nobody, so a stranger cannot use it to keep the
@@ -817,17 +841,30 @@ function g2ml_wizardAttemptsFail(array $record, string $address, string $kind, i
 
     if ($kind === 'password') // Passwords count towards the lock.
     {
-        $total = 0; // Wrong passwords from everywhere in the hour.
+        $hour = 0; // Wrong passwords from everywhere in the hour.
+        $day  = 0; // And in the day.
 
         foreach ($record['failures'] as $entry) // Each entry.
         {
-            if ($entry['k'] === 'password') // A password.
+            if ($entry['k'] !== 'password') // Codes never lock.
             {
-                $total = $total + 1; // Counted.
+                continue; // Not counted here.
+            }
+
+            if ($entry['t'] > $now || ($now - $entry['t']) <= G2ML_WIZARD_OVERALL_WINDOW) // Later than this request's clock, or within the hour.
+            {
+                $hour = $hour + 1; // One more.
+            }
+
+            if ($entry['t'] > $now || ($now - $entry['t']) <= G2ML_WIZARD_DAY_WINDOW) // Later than this request's clock, or within the day.
+            {
+                $day = $day + 1; // One more.
             }
         }
 
-        if ($total >= G2ML_WIZARD_OVERALL_PASSWORDS && $record['lockdown'] === 0) // The limit is reached.
+        $reached = $hour >= G2ML_WIZARD_OVERALL_PASSWORDS || $day >= G2ML_WIZARD_DAY_PASSWORDS; // Either limit.
+
+        if ($reached === true && $record['lockdown'] === 0) // A limit is reached.
         {
             $record['lockdown'] = $now; // Locked until a recovery code is typed.
         }

@@ -382,10 +382,10 @@ test('W7a limits: twenty wrong passwords in an hour from anywhere lock the sign-
     assert_same('lockdown', g2ml_wizardAttemptsAllow($record, $fresh, 'password', $now + 40));
     assert_same('ok', g2ml_wizardAttemptsAllow($record, $fresh, 'code', $now + 40), 'a code can still be typed to lift it');
 
-    // The lock does not end by itself, even after every wrong guess is forgotten.
-    $later = g2ml_wizardAttemptsPrune($record, $now + 7200);
+    // The lock does not end by itself, even after every wrong guess is forgotten (a day later).
+    $later = g2ml_wizardAttemptsPrune($record, $now + 90000);
     assert_same(0, count($later['failures']));
-    assert_same('lockdown', g2ml_wizardAttemptsAllow($later, $fresh, 'password', $now + 7200));
+    assert_same('lockdown', g2ml_wizardAttemptsAllow($later, $fresh, 'password', $now + 90000));
 
     // Lifting the lock must let passwords through again.
     $lifted = g2ml_wizardAttemptsLift($record);
@@ -399,21 +399,163 @@ test('W7a limits: old entries are forgotten, later-dated ones count as now (#408
     $now    = 1800000000;
     $record = g2ml_wizardAttemptsEmpty(str_repeat('c', 64));
     $record['failures'] = array(
-        array('t' => $now - 4000, 'a' => 'x', 'k' => 'password'),
+        array('t' => $now - 90000, 'a' => 'x', 'k' => 'password'),
         array('t' => $now + 4000, 'a' => 'x', 'k' => 'password'),
         array('t' => $now - 10, 'a' => 'x', 'k' => 'password'),
     );
 
-    // Prune the record; only the old entry must go, and the later-dated entry must go an hour later.
+    // Prune the record; only the old entry must go, and the later-dated entry must go a day later.
     $pruned = g2ml_wizardAttemptsPrune($record, $now);
     assert_same(2, count($pruned['failures']), 'only the old entry is forgotten');
     assert_same($now, $pruned['failures'][0]['t'], 'a later-dated entry counts as made now, so it goes after the usual time (D-137)');
-    assert_same(0, count(g2ml_wizardAttemptsPrune($pruned, $now + 3601)['failures']), 'and it is gone an hour later');
+    assert_same(0, count(g2ml_wizardAttemptsPrune($pruned, $now + 86401)['failures']), 'and it is gone a day later');
     assert_same(null, g2ml_wizardAttemptsShape('nonsense'));
     assert_same(null, g2ml_wizardAttemptsShape(array('key' => 'short', 'failures' => array(), 'lockdown' => 0)));
     assert_same(null, g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(array('t' => 'soon')), 'lockdown' => 0)));
     assert_same(null, g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(), 'lockdown' => '0')));
     assert_true(is_array(g2ml_wizardAttemptsShape(array('key' => str_repeat('d', 64), 'failures' => array(), 'lockdown' => 0))));
+});
+
+/**
+ * A record holding wrong passwords, each from a different address, one every
+ * $gap seconds, counted one at a time as the wizard counts them (#458).
+ *
+ * @param  int $number  How many wrong passwords.
+ * @param  int $start   When the first was made.
+ * @param  int $gap     Seconds between one and the next.
+ * @return array<string, mixed>
+ */
+function g2ml_swa_spread(int $number, int $start, int $gap): array
+{
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('e', 64)); // Nothing counted yet.
+
+    for ($index = 0; $index < $number; $index++) // Each guess.
+    {
+        $record = g2ml_wizardAttemptsFail($record, 'address-' . (string) $index, 'password', $start + ($index * $gap)); // Counted.
+    }
+
+    return $record; // The record afterwards.
+}
+
+// Check that guessing slowly (19 an hour) locks the sign-in at the 60th wrong password in a day (#458).
+test('#458 wizard: 19 wrong passwords an hour lock the sign-in at the 60th in a day', function (): void
+{
+    $now = 1800000000; // A fixed moment.
+
+    // 19 an hour is one every 190 seconds: never 20 within any hour.
+    $record = g2ml_swa_spread(59, $now, 190); // One short of the day's limit.
+    assert_same(0, $record['lockdown'], '59 are not yet enough');
+
+    $record = g2ml_wizardAttemptsFail($record, 'one-more', 'password', $now + (59 * 190)); // The 60th.
+    assert_same($now + (59 * 190), $record['lockdown'], 'the 60th locks');
+});
+
+// Check the hour's limit is judged by each entry's time, not only by what has been forgotten (#458).
+test('#458 wizard: 20 wrong passwords within an hour still lock, and 20 over longer do not', function (): void
+{
+    $now = 1800000000; // A fixed moment.
+
+    // One short of the limit, then the limit.
+    assert_same($now + 3600, g2ml_swa_spread(20, $now + 3600 - (19 * 180), 180)['lockdown'], '20 within the hour lock');
+    assert_same($now + 3600, g2ml_wizardAttemptsFail(g2ml_swa_spread(19, $now, 1), 'x', 'password', $now + 3600)['lockdown'], 'the first, exactly an hour old, still counts');
+    assert_same(0, g2ml_wizardAttemptsFail(g2ml_swa_spread(19, $now, 1), 'x', 'password', $now + 3620)['lockdown'], 'entries over an hour old do not count towards the hour');
+});
+
+// Check that 59 in a day do not lock, and that entries over a day old are forgotten (#458).
+test('#458 wizard: 59 wrong passwords in a day do not lock, and they are forgotten after a day', function (): void
+{
+    $now    = 1800000000; // A fixed moment.
+    $record = g2ml_swa_spread(59, $now, 1400); // Spread over nearly 23 hours.
+
+    // Judged by the times of the entries.
+    assert_same(0, $record['lockdown'], '59 in a day do not lock');
+    assert_same(59, count($record['failures']), 'all of them are still on record');
+    assert_same(59, count(g2ml_wizardAttemptsPrune($record, $now + 86400)['failures']), 'the first is kept for a full day');
+    assert_same(58, count(g2ml_wizardAttemptsPrune($record, $now + 86401)['failures']), 'and forgotten just after');
+
+    $later = g2ml_wizardAttemptsFail($record, 'x', 'password', $now + 86401); // The first has gone, so this is the 59th.
+    assert_same(0, $later['lockdown'], 'a forgotten entry no longer counts');
+});
+
+// Check that recovery and install codes are still forgotten after an hour (#458).
+test('#458 wizard: wrong codes are forgotten after an hour, wrong passwords after a day', function (): void
+{
+    $now    = 1800000000; // A fixed moment.
+    $record = g2ml_wizardAttemptsEmpty(str_repeat('f', 64)); // Nothing counted yet.
+
+    // Nearly a day of guesses.
+    $record['failures'] = array(
+        array('t' => $now - 3601, 'a' => 'x', 'k' => 'code'),
+        array('t' => $now - 3600, 'a' => 'y', 'k' => 'code'),
+        array('t' => $now - 3601, 'a' => 'z', 'k' => 'password'),
+    );
+
+    // The edges of the day.
+    assert_same(array('y', 'z'), array_column(g2ml_wizardAttemptsPrune($record, $now)['failures'], 'a'));
+});
+
+// Check that a recovery code lifts the day's lock, and the count starts again (#458).
+test('#458 wizard: the recovery code lifts the lock set by the day\'s limit', function (): void
+{
+    $now    = 1800000000; // A fixed moment.
+    $record = g2ml_swa_spread(60, $now, 190); // Locked by the day's limit.
+
+    // The 59th counted within a day.
+    assert_same('lockdown', g2ml_wizardAttemptsAllow($record, 'owner', 'password', $now + 12000));
+    assert_same('ok', g2ml_wizardAttemptsAllow($record, 'owner', 'code', $now + 12000), 'a code can still be typed');
+
+    $lifted = g2ml_wizardAttemptsLift($record); // The code was right.
+    assert_same('ok', g2ml_wizardAttemptsAllow($lifted, 'owner', 'password', $now + 12000));
+    assert_same(0, g2ml_wizardAttemptsFail($lifted, 'owner', 'password', $now + 12000)['lockdown'], 'one mistake does not lock it again');
+});
+
+// Check that a record file written before this change still reads, and its entries count (#458).
+test('#458 wizard: a record file written by the earlier version still reads and counts', function (): void
+{
+    $folder = g2ml_swa_folder(); // A throwaway folder.
+    $file   = $folder . '/.setup_attempts'; // The record.
+    $now    = time(); // Now.
+
+    try
+    {
+        $entries = array(); // 19 wrong passwords, as the earlier version wrote them.
+
+        // Just over and exactly an hour old.
+        for ($index = 0; $index < 19; $index++)
+        {
+            $entries[] = array('t' => $now - 10, 'a' => 'address-' . (string) $index, 'k' => 'password');
+        }
+
+        // Only the old code goes.
+        file_put_contents($file, json_encode(array('key' => str_repeat('a', 64), 'failures' => $entries, 'lockdown' => 0)));
+
+        // Kept: the code within the hour and the password.
+        assert_same('ok', g2ml_wizardAttemptsReserve($file, 'x', 'password', $now));
+        assert_true(g2ml_wizardAttemptsUpdate($file, null, $now)['lockdown'] > 0, 'the old entries counted towards the 20');
+    }
+    finally
+    {
+        g2ml_swh_remove($folder);
+    }
+});
+
+// Check that after the server's clock is put back, later-dated entries count as now and are not kept for longer than a day (#458).
+test('#458 wizard: a clock that goes backwards is safe', function (): void
+{
+    $now    = 1800000000; // A fixed moment.
+    $record = g2ml_swa_spread(59, $now, 1400); // 59 over nearly a day.
+    $back   = $now - 200000; // The clock is put back over two days.
+
+    // Refused while locked; allowed after lifting.
+    $pruned = g2ml_wizardAttemptsPrune($record, $back);
+    assert_same(59, count($pruned['failures']), 'none is lost');
+    assert_same(array($back), array_values(array_unique(array_column($pruned['failures'], 't'))), 'each counts as made now');
+    assert_true(g2ml_wizardAttemptsFail($record, 'x', 'password', $back)['lockdown'] > 0, 'they still count, so the limit holds');
+    assert_same(0, count(g2ml_wizardAttemptsPrune($pruned, $back + 86401)['failures']), 'and they go a day later');
+
+    // An entry only slightly ahead keeps its own time and still counts.
+    $near = g2ml_swa_spread(19, $now + 60, 0);
+    assert_true(g2ml_wizardAttemptsFail($near, 'x', 'password', $now)['lockdown'] > 0);
 });
 
 // Check that a guess is counted before it is checked, and that a damaged file locks the sign-in.
