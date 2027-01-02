@@ -857,7 +857,12 @@ test('#368 review 2: creating, joining or leaving an organisation never lowers a
         $handle  = 'o368' . bin2hex(random_bytes(3)); // A new organisation.
         $orgs[]  = $handle; // Removed afterwards.
         $created = createOrganisation('Org 368', $handle); // Created.
-        assert_true($created['success'], (string) $created['error']); // Worked.
+        $createdError = ''; // The reason the call gave, kept only when it failed.
+        if (!$created['success'] && isset($created['error'])) // Only a failed call has a reason to read.
+        {
+            $createdError = (string) $created['error']; // Keep it as text.
+        }
+        assert_true($created['success'], $createdError); // Worked.
         assert_same('GlobalAdmin', $db->query('SELECT `role` FROM `tblUsers` WHERE `userUID` = ' . $founder['uid'])->fetch_row()[0], 'Creating an organisation lowered a global administrator'); // Kept.
 
         foreach (['GlobalAdmin' => 'GlobalAdmin', 'User' => 'Admin'] as $startRole => $expected) // A global administrator, then an ordinary account.
@@ -872,13 +877,23 @@ test('#368 review 2: creating, joining or leaving an organisation never lowers a
 
             $signIn($invitee, $startRole); // The invitee signs in.
             $accepted = acceptInvitation($token); // Accepts.
-            assert_true($accepted['success'], (string) $accepted['error']); // Worked.
+            $acceptedError = ''; // The reason the call gave, kept only when it failed.
+            if (!$accepted['success'] && isset($accepted['error'])) // Only a failed call has a reason to read.
+            {
+                $acceptedError = (string) $accepted['error']; // Keep it as text.
+            }
+            assert_true($accepted['success'], $acceptedError); // Worked.
             assert_same($expected, $db->query('SELECT `role` FROM `tblUsers` WHERE `userUID` = ' . $invitee['uid'])->fetch_row()[0], $startRole . ' after joining'); // Kept, or given the invitation's role.
             assert_same($expected, $_SESSION['user_role'], $startRole . ' in the session'); // The same in the session.
 
             $signIn($founder, 'GlobalAdmin'); // The organisation's founder removes them.
             $removed = removeMember($handle, $invitee['uid']); // Removed.
-            assert_true($removed['success'], (string) $removed['error']); // Worked.
+            $removedError = ''; // The reason the call gave, kept only when it failed.
+            if (!$removed['success'] && isset($removed['error'])) // Only a failed call has a reason to read.
+            {
+                $removedError = (string) $removed['error']; // Keep it as text.
+            }
+            assert_true($removed['success'], $removedError); // Worked.
 
             if ($startRole === 'GlobalAdmin') // A global administrator.
             {
