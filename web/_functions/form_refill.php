@@ -83,12 +83,12 @@ else // Not reported, for example when run from the command line in some set-ups
 }
 $g2mlGuardScriptPath = (string) $g2mlGuardRawScript; // Always a string for the path comparison below.
 unset($g2mlGuardRawScript); // Keep the global scope clean.
-if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__))
+if ($g2mlGuardScriptPath !== '' && realpath($g2mlGuardScriptPath) === realpath(__FILE__)) // Opened directly.
 {
-    header('Location: https://go2my.link');
-    exit;
+    header('Location: https://go2my.link'); // Send the visitor to the site.
+    exit; // And stop.
 }
-unset($g2mlGuardScriptPath);
+unset($g2mlGuardScriptPath); // Keep the global scope clean.
 
 // g2ml_serverLog(): the server's log, with e-mail addresses masked (#347)
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'log_redaction.php';
